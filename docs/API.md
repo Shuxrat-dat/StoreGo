@@ -1,0 +1,65 @@
+# API.md — контракты API (черновик)
+
+Базовый путь: `/api/v1`. Формат: JSON. Все ответы об ошибках: `{ "error": { "code": "STRING", "message": "..." } }`.
+Аутентификация: серверная сессия (cookie). Каждый запрос выполняется в контексте tenant из сессии; `tenant_id` НИКОГДА не принимается из тела запроса.
+Деньги и количества передаются строками (`"12500.00"`, `"0.350"`), чтобы не терять точность.
+
+Коды ошибок: `UNAUTHENTICATED` 401 · `FORBIDDEN` 403 · `NOT_FOUND` 404 · `VALIDATION_ERROR` 422 · `CONFLICT` 409.
+
+## Auth
+| Метод | Путь | Описание |
+|---|---|---|
+| POST | /auth/register | Создать tenant и владельца |
+| POST | /auth/login | Вход |
+| POST | /auth/logout | Выход |
+| GET | /auth/me | Текущий пользователь и права |
+
+## Пользователи (Владелец; Админ — только кассиры/кладовщики)
+GET/POST /users · PATCH /users/:id · DELETE /users/:id (деактивация)
+
+## Каталог
+| Метод | Путь | Роли |
+|---|---|---|
+| GET/POST | /categories, /units | OWNER, ADMIN |
+| GET | /products?search=&barcode=&page= | все (закупочная цена скрыта для CASHIER) |
+| POST/PATCH | /products, /products/:id | OWNER, ADMIN |
+| POST | /products/:id/barcodes | OWNER, ADMIN |
+| POST | /products/import | OWNER, ADMIN — multipart CSV/XLSX; ответ: `{created, updated, errors:[{row, message}]}` |
+| GET | /products/by-barcode/:code | все — для кассы; разбирает весовой код |
+
+## Закупки и склад
+| Метод | Путь | Описание |
+|---|---|---|
+| GET/POST | /suppliers | OWNER, ADMIN, STOREKEEPER |
+| POST | /purchases | Тело: `{supplierId, date, items:[{productId, qty, unitCost}]}`. Создаёт приход, движения, обновляет остаток и avg_cost |
+| GET | /purchases, /purchases/:id | |
+| GET | /stock?search=&negative=true | Остатки |
+| GET | /stock/movements?productId= | История движений |
+
+## Смены
+| POST | /shifts/open | `{registerId, openingCash}` |
+| POST | /shifts/:id/close | `{countedCash}` → ответ с ожидаемой суммой и расхождением |
+| GET | /shifts/current | Текущая смена кассира |
+
+## Продажи
+POST /sales — тело:
+```json
+{
+  "clientUuid": "uuid-v4, создан на кассе",
+  "shiftId": "uuid",
+  "items": [{ "productId": "uuid", "qty": "0.350", "unitPrice": "42000.00" }],
+  "payments": [{ "method": "CASH", "amount": "14700.00" }]
+}
+```
+Ответ 201: чек `{id, number, total, items[], payments[], fiscalStatus: "NOT_FISCAL"}`.
+Повторный запрос с тем же `clientUuid` возвращает 200 с уже созданным чеком (идемпотентность).
+Ошибки: `VALIDATION_ERROR` (сумма платежей ≠ итогу, закрытая смена), `FORBIDDEN`.
+Остаток НЕ блокирует продажу.
+GET /sales, GET /sales/:id
+
+## Отчёты (OWNER, ADMIN; прибыль — по настройке)
+GET /reports/summary?from=&to= → `{revenue, cost, profit, receiptsCount}`
+GET /reports/daily?from=&to= · GET /reports/products?from=&to=
+
+## Аудит
+GET /audit?userId=&from=&to= (OWNER, ADMIN — просмотр)
