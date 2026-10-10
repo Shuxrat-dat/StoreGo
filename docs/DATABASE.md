@@ -1,0 +1,69 @@
+# DATABASE.md — модель данных (черновик, согласовать перед schema.prisma)
+
+Все таблицы данных магазина имеют `tenant_id` (кроме `Tenant`). Все `id` — UUID. Есть `created_at`, `updated_at`.
+
+## ER-диаграмма
+```mermaid
+erDiagram
+  Tenant ||--o{ Store : has
+  Tenant ||--o{ User : has
+  Tenant ||--o{ Product : has
+  Tenant ||--o{ Supplier : has
+  Store ||--o{ Register : has
+  Store ||--o{ StockBalance : has
+  User ||--o{ Shift : opens
+  Register ||--o{ Shift : has
+  Shift ||--o{ Sale : contains
+  Sale ||--|{ SaleItem : has
+  Sale ||--|{ Payment : has
+  Product ||--o{ Barcode : has
+  Product }o--|| Category : in
+  Product }o--|| Unit : measured_in
+  Product ||--o{ SaleItem : sold_as
+  Supplier ||--o{ Purchase : supplies
+  Purchase ||--|{ PurchaseItem : has
+  Product ||--o{ PurchaseItem : received_as
+  Product ||--o{ StockMovement : moves
+  Store ||--o{ StockMovement : in
+  User ||--o{ AuditLog : acts
+```
+
+## Сущности
+| Таблица | Основные поля |
+|---|---|
+| Tenant | name, plan (поле заложено), status |
+| Store | tenant_id, name, address |
+| User | tenant_id, email/login, password_hash, full_name, role (OWNER/ADMIN/STOREKEEPER/CASHIER), store_id?, is_active |
+| Category | tenant_id, name, parent_id? |
+| Unit | tenant_id, code (шт, кг, л), allows_fraction |
+| Product | tenant_id, name, category_id, unit_id, is_weighed, sale_price NUMERIC(14,2), avg_cost NUMERIC(14,2), is_active |
+| Barcode | tenant_id, product_id, code (уникален в tenant) |
+| Supplier | tenant_id, name, phone |
+| Purchase | tenant_id, store_id, supplier_id, number, date, created_by |
+| PurchaseItem | purchase_id, product_id, qty NUMERIC(14,3), unit_cost NUMERIC(14,2) |
+| StockMovement | tenant_id, store_id, product_id, type (PURCHASE/SALE/WRITE_OFF/RETURN/ADJUST), qty (±) NUMERIC(14,3), unit_cost, ref_type, ref_id, created_at, created_by |
+| StockBalance | tenant_id, store_id, product_id, qty NUMERIC(14,3) — уникальный ключ (store, product) |
+| Register | tenant_id, store_id, name |
+| Shift | tenant_id, register_id, user_id, opened_at, closed_at, opening_cash, expected_cash, counted_cash |
+| Sale | tenant_id, store_id, shift_id, client_uuid, number, total NUMERIC(14,2), status (COMPLETED), fiscal_status (NOT_FISCAL), created_at, created_by |
+| SaleItem | sale_id, product_id, qty, unit_price, cost_at_sale, line_total |
+| Payment | sale_id, method (CASH/CARD), amount |
+| AuditLog | tenant_id, user_id, action, entity, entity_id, details (JSON), created_at |
+
+## Ограничения и индексы
+- UNIQUE (tenant_id, client_uuid) на Sale — защита от дублей.
+- UNIQUE (tenant_id, code) на Barcode.
+- UNIQUE (store_id, product_id) на StockBalance.
+- Индексы: Sale(tenant_id, created_at), StockMovement(tenant_id, product_id, created_at), Product(tenant_id, name).
+- CHECK: qty > 0 в PurchaseItem и SaleItem; суммы ≥ 0.
+- RLS-политика на каждую таблицу с `tenant_id`.
+
+## Правила целостности
+1. Продажа атомарна (см. ARCHITECTURE.md).
+2. Проведённый чек не меняется; исправление — документ возврата (позже).
+3. Остаток обновляется атомарным UPDATE; есть пересчёт из журнала.
+4. Себестоимость фиксируется в SaleItem.
+5. Удаление товара — только «мягкое» (is_active=false), если есть история.
+
+## Заложено на будущее (в демо не реализуем)
+Batch (партии, сроки), SerialNumber (IMEI), ProductVariant, Customer, LoyaltyAccount, Expense, Branch-перемещения, Subscription.
