@@ -1,0 +1,6 @@
+docs
+CLAUDE.md
+.next
+node_modules
+package-lock.json
+src/generated
