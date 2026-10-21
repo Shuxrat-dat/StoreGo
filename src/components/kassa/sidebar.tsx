@@ -1,16 +1,11 @@
 "use client";
 
 import {
-  ChartColumn,
   House,
   LogOut,
   Package,
-  Receipt,
-  Settings,
   ShoppingCart,
   Store,
-  UserCog,
-  Users,
   Warehouse,
   type LucideIcon,
 } from "lucide-react";
@@ -25,16 +20,12 @@ import { formatTime } from "./time";
 
 type NavItem = { key: string; icon: LucideIcon; href?: string; hotkey: string };
 
+// Только разделы с готовой страницей. Чеки, клиенты, отчёты, сотрудники и настройки вернуть вместе с их страницами.
 const NAV: NavItem[] = [
   { key: "home", icon: House, href: "/app", hotkey: "" },
-  { key: "kassa", icon: ShoppingCart, href: "/app/kassa", hotkey: "F1" },
-  { key: "sales", icon: Receipt, hotkey: "F2" },
-  { key: "products", icon: Package, href: "/app/products", hotkey: "F3" },
-  { key: "stock", icon: Warehouse, href: "/app/stock", hotkey: "F4" },
-  { key: "customers", icon: Users, hotkey: "F5" },
-  { key: "reports", icon: ChartColumn, hotkey: "F6" },
-  { key: "staff", icon: UserCog, hotkey: "F7" },
-  { key: "settings", icon: Settings, hotkey: "F8" },
+  { key: "kassa", icon: ShoppingCart, href: "/app/kassa", hotkey: "" },
+  { key: "products", icon: Package, href: "/app/products", hotkey: "" },
+  { key: "stock", icon: Warehouse, href: "/app/stock", hotkey: "" },
 ];
 
 export function Sidebar({
