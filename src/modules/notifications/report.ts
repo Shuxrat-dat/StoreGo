@@ -1,4 +1,4 @@
-import type { Prisma } from "@/generated/prisma/client";
+import { Prisma } from "@/generated/prisma/client";
 import type { Locale } from "@/lib/i18n/config";
 import { formatMoney } from "@/lib/format";
 import { unitLabel } from "@/lib/i18n/messages";
@@ -26,10 +26,13 @@ export type DailyReportSnapshot = {
   revenue: string;
   cash: string;
   card: string;
+  // Возвраты за дату (по дате возврата): выручка, наличные и карта уже уменьшены на них.
+  refundsCount?: number;
+  refundsTotal?: string;
   lowStock: LowStockItem[];
 };
 
-// Продажи магазина за дату (по Ташкенту) и оплаты наличными и картой. Возвратов в системе пока нет.
+// Продажи магазина за дату (по Ташкенту) и оплаты наличными и картой, за вычетом возвратов этой даты.
 export async function buildSnapshot(
   tx: TenantTx,
   args: { storeId: string; storeName: string; reportDate: string; now?: Date },
@@ -44,7 +47,19 @@ export async function buildSnapshot(
     FROM payments p JOIN sales s ON s.id = p.sale_id
     WHERE s.store_id = ${storeId}::uuid AND (s.created_at AT TIME ZONE 'Asia/Tashkent')::date = ${reportDate}::date
     GROUP BY p.method`;
-  const byMethod = Object.fromEntries(pays.map((r) => [r.method, r.amount.toFixed(2)]));
+  const refundTotals = await tx.$queryRaw<{ cnt: bigint; total: Prisma.Decimal }[]>`
+    SELECT count(*) AS cnt, COALESCE(sum(total), 0) AS total
+    FROM refunds
+    WHERE store_id = ${storeId}::uuid AND (created_at AT TIME ZONE 'Asia/Tashkent')::date = ${reportDate}::date`;
+  const refundPays = await tx.$queryRaw<{ method: string; amount: Prisma.Decimal }[]>`
+    SELECT p.method::text AS method, COALESCE(sum(p.amount), 0) AS amount
+    FROM refund_payments p JOIN refunds r ON r.id = p.refund_id
+    WHERE r.store_id = ${storeId}::uuid AND (r.created_at AT TIME ZONE 'Asia/Tashkent')::date = ${reportDate}::date
+    GROUP BY p.method`;
+  const zero = new Prisma.Decimal(0);
+  const paidBy = (rows: { method: string; amount: Prisma.Decimal }[], method: string) => rows.find((r) => r.method === method)?.amount ?? zero;
+  const refundsTotal = refundTotals[0]?.total ?? zero;
+  const refundsCount = Number(refundTotals[0]?.cnt ?? 0);
   const low = await lowStockRows(tx, storeId);
   return {
     version: 1,
@@ -52,9 +67,10 @@ export async function buildSnapshot(
     reportDate,
     generatedAt: (args.now ?? new Date()).toISOString(),
     salesCount: Number(totals[0]?.cnt ?? 0),
-    revenue: totals[0] ? totals[0].total.toFixed(2) : "0.00",
-    cash: byMethod.CASH ?? "0.00",
-    card: byMethod.CARD ?? "0.00",
+    revenue: (totals[0]?.total ?? zero).minus(refundsTotal).toFixed(2),
+    cash: paidBy(pays, "CASH").minus(paidBy(refundPays, "CASH")).toFixed(2),
+    card: paidBy(pays, "CARD").minus(paidBy(refundPays, "CARD")).toFixed(2),
+    ...(refundsCount > 0 ? { refundsCount, refundsTotal: refundsTotal.toFixed(2) } : {}),
     lowStock: low.map((r) => ({
       productId: r.id,
       name: r.name,
@@ -84,6 +100,7 @@ export function renderReportForRole(args: { snapshot: DailyReportSnapshot; role:
     t("report.cash", { amount: money(s.cash) }),
     t("report.card", { amount: money(s.card) }),
   ];
+  if (s.refundsCount) lines.push(t("report.refunds", { count: s.refundsCount, amount: money(s.refundsTotal ?? "0.00") }));
   if (s.lowStock.length === 0) {
     lines.push(t("report.lowNone"));
   } else {

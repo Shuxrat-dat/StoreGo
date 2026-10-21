@@ -76,5 +76,8 @@ erDiagram
 ## Уведомления Telegram (умный склад, этап Б) — с `tenant_id` и RLS
 `notification_recipients` (user_id уникально, enabled — разрешение для кладовщика, chat_id, locale), `telegram_link_codes` (SHA-256 кода, срок 15 минут, одноразовый), `daily_reports` (снимок на магазин и дату, уникально по `store_id + report_date`, без закупочных цен и прибыли), `notification_outbox` (сообщение на получателя, статус, попытки, `next_attempt_at`, `locked_until`, безопасный `last_error`, уникально по `report_id + user_id`). Вне tenant: `telegram_poll_state` (смещение опроса; у `pos_app` нет прав). Для рабочего процесса и бота — функции SECURITY DEFINER: `notify_claim_due` (SKIP LOCKED), `notify_unreported_shifts`, `telegram_link_confirm`, `telegram_poll_offset`, `telegram_poll_save`.
 
+## Возвраты (T12b) — с `tenant_id` и RLS
+`refunds` (id, tenant_id, store_id, sale_id, shift_id, client_uuid, number, total > 0, reason 3–200, fiscal_status = NOT_FISCAL, created_by, created_at; уникальны (tenant_id, client_uuid) и (tenant_id, number)), `refund_items` (refund_id, sale_item_id, product_id, qty > 0, unit_price, cost_at_sale, line_total), `refund_payments` (refund_id, method CASH/CARD, amount > 0). Приложению запрещены UPDATE и DELETE. Триггер `refund_items_check` под advisory-блокировкой позиции чека не даёт суммарно вернуть больше проданного количества и суммы позиции. `users.refund_allowed` — разрешение кассиру на возвраты. Складское движение — `stock_movements` типа RETURN (ref_type = refund).
+
 ## Заложено на будущее (в демо не реализуем)
 Batch (партии, сроки), SerialNumber (IMEI), ProductVariant, Customer, LoyaltyAccount, Expense, Branch-перемещения, Subscription.

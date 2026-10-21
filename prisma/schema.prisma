@@ -45,6 +45,9 @@ model Tenant {
   telegramLinkCodes      TelegramLinkCode[]
   dailyReports           DailyReport[]
   notificationOutbox     NotificationOutbox[]
+  refunds                Refund[]
+  refundItems            RefundItem[]
+  refundPayments         RefundPayment[]
   @@map("tenants")
 }
 
@@ -64,6 +67,7 @@ model Store {
   stockBalances  StockBalance[]
   sales          Sale[]
   dailyReports DailyReport[]
+  refunds Refund[]
 
   // Нужен для составного FK User -> Store (магазин пользователя из того же tenant).
   @@unique([id, tenantId])
@@ -80,6 +84,8 @@ model User {
   role         Role
   storeId      String?  @map("store_id") @db.Uuid
   isActive     Boolean  @default(true) @map("is_active")
+  // Кассиру возвраты разрешает владелец; владелец и администратор оформляют возвраты всегда.
+  refundAllowed Boolean @default(false) @map("refund_allowed")
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -94,6 +100,7 @@ model User {
   notificationRecipients NotificationRecipient[]
   telegramLinkCodes      TelegramLinkCode[]
   notificationOutbox     NotificationOutbox[]
+  refunds                Refund[]
 
   // Нужен для составного FK Session -> User (сессия того же tenant, что и пользователь).
   @@unique([id, tenantId])
@@ -194,6 +201,7 @@ model Product {
   stockBalances  StockBalance[]
   saleItems      SaleItem[]
 
+  refundItems    RefundItem[]
   @@unique([id, tenantId])
   @@index([tenantId, name])
   @@map("products")
@@ -251,6 +259,7 @@ model Shift {
   user     User     @relation(fields: [userId, tenantId], references: [id, tenantId], onDelete: Restrict)
   sales    Sale[]
 
+  refunds  Refund[]
   @@unique([id, tenantId])
   @@index([tenantId, openedAt])
   @@map("shifts")
@@ -396,6 +405,7 @@ model Sale {
   items    SaleItem[]
   payments Payment[]
 
+  refunds  Refund[]
   @@unique([id, tenantId])
   @@unique([tenantId, clientUuid])
   @@unique([tenantId, number])
@@ -419,6 +429,7 @@ model SaleItem {
   sale    Sale    @relation(fields: [saleId, tenantId], references: [id, tenantId], onDelete: Restrict)
   product Product @relation(fields: [productId, tenantId], references: [id, tenantId], onDelete: Restrict)
 
+  refundItems RefundItem[]
   @@index([saleId])
   @@map("sale_items")
 }
@@ -610,4 +621,72 @@ model TelegramPollState {
   lastUpdateId BigInt @default(0) @map("last_update_id")
 
   @@map("telegram_poll_state")
+}
+
+// ---- Возвраты (T12b). Документ неизменяем: приложению запрещены UPDATE и DELETE. Правило D25: tenant_id + RLS. ----
+
+model Refund {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId     String   @map("tenant_id") @db.Uuid
+  storeId      String   @map("store_id") @db.Uuid
+  saleId       String   @map("sale_id") @db.Uuid
+  shiftId      String   @map("shift_id") @db.Uuid
+  clientUuid   String   @map("client_uuid") @db.Uuid
+  number       Int
+  total        Decimal  @db.Decimal(14, 2)
+  reason       String
+  fiscalStatus String   @default("NOT_FISCAL") @map("fiscal_status")
+  createdBy    String   @map("created_by") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  tenant   Tenant          @relation(fields: [tenantId], references: [id])
+  store    Store           @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  sale     Sale            @relation(fields: [saleId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  shift    Shift           @relation(fields: [shiftId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  creator  User            @relation(fields: [createdBy, tenantId], references: [id, tenantId], onDelete: Restrict)
+  items    RefundItem[]
+  payments RefundPayment[]
+
+  @@unique([tenantId, clientUuid])
+  @@unique([tenantId, number])
+  @@unique([id, tenantId])
+  @@index([saleId])
+  @@index([shiftId])
+  @@index([tenantId, createdAt])
+  @@map("refunds")
+}
+
+model RefundItem {
+  id         String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId   String  @map("tenant_id") @db.Uuid
+  refundId   String  @map("refund_id") @db.Uuid
+  saleItemId String  @map("sale_item_id") @db.Uuid
+  productId  String  @map("product_id") @db.Uuid
+  qty        Decimal @db.Decimal(14, 3)
+  unitPrice  Decimal @map("unit_price") @db.Decimal(14, 2)
+  costAtSale Decimal @map("cost_at_sale") @db.Decimal(14, 2)
+  lineTotal  Decimal @map("line_total") @db.Decimal(14, 2)
+
+  tenant   Tenant   @relation(fields: [tenantId], references: [id])
+  refund   Refund   @relation(fields: [refundId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  saleItem SaleItem @relation(fields: [saleItemId], references: [id])
+  product  Product  @relation(fields: [productId, tenantId], references: [id, tenantId], onDelete: Restrict)
+
+  @@index([refundId])
+  @@index([saleItemId])
+  @@map("refund_items")
+}
+
+model RefundPayment {
+  id       String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId String        @map("tenant_id") @db.Uuid
+  refundId String        @map("refund_id") @db.Uuid
+  method   PaymentMethod
+  amount   Decimal       @db.Decimal(14, 2)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  refund Refund @relation(fields: [refundId, tenantId], references: [id, tenantId], onDelete: Restrict)
+
+  @@index([refundId])
+  @@map("refund_payments")
 }

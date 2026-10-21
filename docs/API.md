@@ -62,6 +62,22 @@ POST /sales — тело:
 Остаток НЕ блокирует продажу.
 GET /sales, GET /sales/:id
 
+### Возврат (T12b)
+`POST /sales/:id/refunds` — тело:
+```json
+{
+  "clientUuid": "uuid-v4",
+  "shiftId": "uuid текущей открытой смены того, кто возвращает",
+  "reason": "3–200 символов",
+  "items": [{ "saleItemId": "uuid позиции чека", "qty": "1.000" }],
+  "payments": [{ "method": "CASH", "amount": "5000.00" }]
+}
+```
+Ответ 201: документ возврата `{id, number, saleId, shiftId, total, reason, items[], payments[{method, amount, manual}], fiscalStatus: "NOT_FISCAL"}`; повтор с тем же `clientUuid` — 200 с тем же документом, чужой `clientUuid` или другой чек — 409.
+Права: `sales.refund` (владелец, администратор; кассир только с разрешением владельца) — иначе 403. Ошибки 422: смена закрыта или чужая, количество больше проданного/возвращённого, дробное для штучного, сумма оплат ≠ итогу или больше оплаченного этим способом. 404 — чек не найден. Платёж `CARD` помечен `manual: true`: возврат на карту выполняется вне системы.
+`GET /sales/:id/refunds` — `{saleId, items[{saleItemId, productId, name, qty, refundedQty, remainingQty}], refunds[]}`; права как у чека (`revenue.view`).
+`PATCH /users/:id/refund-permission` — `{ "allowed": true|false }`, только владелец, только для кассира своего магазина.
+
 ## Заявки с лендинга (публичный приём, этап 2)
 POST /leads — вызывает только сервер лендинга. Заголовки: `x-lead-api-key` (= `LEADS_API_KEY`), `x-client-ip` (IP посетителя). Сессия не нужна.
 Тело: `{ name, phone, storeName, city, productsRange: "small|medium|large|opening", comment?, intent: "demo|callback", plan?: "start|business|pro" }`. Телефон приводится к `+998XXXXXXXXX`; лишние поля игнорируются.

@@ -19,6 +19,7 @@ export const ACTIONS = [
   "audit.view", // журнал действий
   "notifications.receive", // получать отчёты в Telegram (кладовщик — только если владелец разрешил)
   "notifications.manage", // смотреть получателей и историю отправок, повторять отправку (выдаёт разрешения только владелец)
+  "sales.refund", // возврат по чеку: владелец и администратор; кассир — только с отдельным разрешением владельца
 ] as const;
 
 export type Action = (typeof ACTIONS)[number];
@@ -31,6 +32,7 @@ export type PermissionResource = {
   targetRole?: Role; // users.manage: роль управляемого пользователя
   adminProfitEnabled?: boolean; // profit.view: владелец включил прибыль для админа (по умолчанию нет, D19)
   notificationsGranted?: boolean; // notifications.receive: владелец разрешил кладовщику получать отчёты
+  refundGranted?: boolean; // sales.refund: владелец разрешил кассиру оформлять возвраты
 };
 
 const MANAGED_BY_ADMIN: readonly Role[] = ["CASHIER", "STOREKEEPER"];
@@ -63,6 +65,9 @@ export function can(actor: Actor, action: Action, resource: PermissionResource =
       return role === "STOREKEEPER" && resource.notificationsGranted === true;
     case "notifications.manage":
       return role === "OWNER" || role === "ADMIN";
+    case "sales.refund":
+      if (role === "OWNER" || role === "ADMIN") return true;
+      return role === "CASHIER" && resource.refundGranted === true;
     default:
       return false;
   }

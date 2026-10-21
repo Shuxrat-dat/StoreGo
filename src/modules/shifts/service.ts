@@ -3,7 +3,7 @@ import { AppError } from "@/lib/errors";
 import { assertCan } from "@/lib/permissions";
 import { withTenant, type TenantTx } from "@/lib/tenant-context";
 import type { CurrentUser } from "@/modules/auth/service";
-import { cashSalesTotal, findOpenShiftOfUser, findRegister, findShift, listRegisters, shiftSelect } from "./queries";
+import { cashRefundsTotal, cashSalesTotal, findOpenShiftOfUser, findRegister, findShift, listRegisters, shiftSelect } from "./queries";
 import { tryEnqueueDailyReport } from "@/modules/notifications/enqueue";
 import { closeShiftSchema, openShiftSchema, shiftIdSchema } from "./schema";
 
@@ -100,7 +100,7 @@ export async function closeShift(actor: CurrentUser, rawId: string, raw: unknown
     if (actor.role === "CASHIER" && shift.userId !== actor.id) throw new AppError("FORBIDDEN", "Forbidden");
     if (shift.closedAt) throw new AppError("CONFLICT", "Shift already closed");
 
-    const expected = shift.openingCash.plus(await cashSalesTotal(tx, shift.id));
+    const expected = shift.openingCash.plus(await cashSalesTotal(tx, shift.id)).minus(await cashRefundsTotal(tx, shift.id));
     const { count } = await tx.shift.updateMany({
       where: { id, closedAt: null },
       data: { closedAt: new Date(), expectedCash: expected, countedCash: input.countedCash },

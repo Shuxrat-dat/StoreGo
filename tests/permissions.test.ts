@@ -13,8 +13,8 @@ const actor = (role: Role, id = `${role}-1`): Actor => ({ id, role });
 
 // Безусловные права по матрице (docs/REQUIREMENTS.md). Записано независимо от кода.
 const UNCONDITIONAL: Record<Role, Action[]> = {
-  OWNER: ["sales.create", "shift.manage", "catalog.view", "catalog.edit", "stock.manage", "cost.view", "revenue.view", "profit.view", "users.manage", "audit.view", "notifications.receive", "notifications.manage"],
-  ADMIN: ["sales.create", "shift.manage", "catalog.view", "catalog.edit", "stock.manage", "cost.view", "revenue.view", "audit.view", "notifications.receive", "notifications.manage"],
+  OWNER: ["sales.create", "shift.manage", "catalog.view", "catalog.edit", "stock.manage", "cost.view", "revenue.view", "profit.view", "users.manage", "audit.view", "notifications.receive", "notifications.manage", "sales.refund"],
+  ADMIN: ["sales.create", "shift.manage", "catalog.view", "catalog.edit", "stock.manage", "cost.view", "revenue.view", "audit.view", "notifications.receive", "notifications.manage", "sales.refund"],
   STOREKEEPER: ["catalog.view", "stock.manage", "cost.view"],
   CASHIER: ["sales.create", "shift.manage", "catalog.view"],
 };
@@ -94,6 +94,18 @@ describe("notifications.receive: кладовщику нужно разреше�
   });
 });
 
+describe("sales.refund: кассиру нужно разрешение владельца", () => {
+  it("владелец и администратор оформляют возвраты всегда", () => {
+    expect(can(actor("OWNER"), "sales.refund")).toBe(true);
+    expect(can(actor("ADMIN"), "sales.refund")).toBe(true);
+  });
+  it("кассир — только с разрешением, кладовщик — никогда", () => {
+    expect(can(actor("CASHIER"), "sales.refund")).toBe(false);
+    expect(can(actor("CASHIER"), "sales.refund", { refundGranted: true })).toBe(true);
+    expect(can(actor("STOREKEEPER"), "sales.refund", { refundGranted: true })).toBe(false);
+  });
+});
+
 describe("assertCan()", () => {
   it("бросает FORBIDDEN для запрещённого действия", () => {
     expect(() => assertCan(actor("CASHIER"), "stock.manage")).toThrow(
@@ -111,7 +123,7 @@ describe("permissionsFor()", () => {
     expect(permissionsFor(actor("CASHIER"))).toEqual(["sales.create", "shift.manage", "catalog.view", "revenue.view"]);
     expect(permissionsFor(actor("ADMIN"))).toEqual([
       "sales.create", "shift.manage", "catalog.view", "catalog.edit", "stock.manage",
-      "cost.view", "revenue.view", "users.manage", "audit.view", "notifications.receive", "notifications.manage",
+      "cost.view", "revenue.view", "users.manage", "audit.view", "notifications.receive", "notifications.manage", "sales.refund",
     ]);
     expect(permissionsFor(actor("OWNER"))).toEqual([...ACTIONS]);
     expect(permissionsFor(actor("STOREKEEPER"))).toEqual(["catalog.view", "stock.manage", "cost.view"]);
