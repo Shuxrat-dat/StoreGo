@@ -13,8 +13,8 @@ const actor = (role: Role, id = `${role}-1`): Actor => ({ id, role });
 
 // Безусловные права по матрице (docs/REQUIREMENTS.md). Записано независимо от кода.
 const UNCONDITIONAL: Record<Role, Action[]> = {
-  OWNER: ["sales.create", "shift.manage", "catalog.view", "catalog.edit", "stock.manage", "cost.view", "revenue.view", "profit.view", "users.manage", "audit.view"],
-  ADMIN: ["sales.create", "shift.manage", "catalog.view", "catalog.edit", "stock.manage", "cost.view", "revenue.view", "audit.view"],
+  OWNER: ["sales.create", "shift.manage", "catalog.view", "catalog.edit", "stock.manage", "cost.view", "revenue.view", "profit.view", "users.manage", "audit.view", "notifications.receive", "notifications.manage"],
+  ADMIN: ["sales.create", "shift.manage", "catalog.view", "catalog.edit", "stock.manage", "cost.view", "revenue.view", "audit.view", "notifications.receive", "notifications.manage"],
   STOREKEEPER: ["catalog.view", "stock.manage", "cost.view"],
   CASHIER: ["sales.create", "shift.manage", "catalog.view"],
 };
@@ -78,6 +78,22 @@ describe("can(): условные права", () => {
   });
 });
 
+describe("notifications.receive: кладовщику нужно разрешение владельца", () => {
+  it("кладовщик получает уведомления только с разрешением", () => {
+    expect(can(actor("STOREKEEPER"), "notifications.receive")).toBe(false);
+    expect(can(actor("STOREKEEPER"), "notifications.receive", { notificationsGranted: true })).toBe(true);
+  });
+  it("кассир не получает уведомления даже с разрешением", () => {
+    expect(can(actor("CASHIER"), "notifications.receive", { notificationsGranted: true })).toBe(false);
+  });
+  it("управляют получателями владелец и администратор, но не кладовщик и кассир", () => {
+    expect(can(actor("OWNER"), "notifications.manage")).toBe(true);
+    expect(can(actor("ADMIN"), "notifications.manage")).toBe(true);
+    expect(can(actor("STOREKEEPER"), "notifications.manage", { notificationsGranted: true })).toBe(false);
+    expect(can(actor("CASHIER"), "notifications.manage")).toBe(false);
+  });
+});
+
 describe("assertCan()", () => {
   it("бросает FORBIDDEN для запрещённого действия", () => {
     expect(() => assertCan(actor("CASHIER"), "stock.manage")).toThrow(
@@ -95,7 +111,7 @@ describe("permissionsFor()", () => {
     expect(permissionsFor(actor("CASHIER"))).toEqual(["sales.create", "shift.manage", "catalog.view", "revenue.view"]);
     expect(permissionsFor(actor("ADMIN"))).toEqual([
       "sales.create", "shift.manage", "catalog.view", "catalog.edit", "stock.manage",
-      "cost.view", "revenue.view", "users.manage", "audit.view",
+      "cost.view", "revenue.view", "users.manage", "audit.view", "notifications.receive", "notifications.manage",
     ]);
     expect(permissionsFor(actor("OWNER"))).toEqual([...ACTIONS]);
     expect(permissionsFor(actor("STOREKEEPER"))).toEqual(["catalog.view", "stock.manage", "cost.view"]);

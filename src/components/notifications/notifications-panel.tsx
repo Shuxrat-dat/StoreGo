@@ -1,0 +1,201 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import type { Locale } from "@/lib/i18n/config";
+import { notifyTranslate, type NotifyKey } from "@/lib/i18n/notify-messages";
+
+export type PanelState = {
+  telegram: { configured: boolean; botUsername: string | null };
+  me: { userId: string; enabled: boolean; linked: boolean; locale: Locale };
+  recipients: { userId: string; fullName: string; role: string; enabled: boolean; linked: boolean }[] | null;
+};
+export type OutboxItem = {
+  id: string;
+  status: string;
+  attempts: number;
+  lastError: string | null;
+  createdAt: string;
+  reportDate: string;
+  recipient: string;
+};
+
+type Message = { kind: "ok" | "error"; text: string };
+
+export function NotificationsPanel({
+  locale,
+  state,
+  outbox,
+  canGrant,
+}: {
+  locale: Locale;
+  state: PanelState;
+  outbox: OutboxItem[] | null;
+  canGrant: boolean;
+}) {
+  const router = useRouter();
+  const t = (key: NotifyKey, vars?: Record<string, string | number>) => notifyTranslate(locale, key, vars);
+  const [pending, setPending] = useState(false);
+  const [message, setMessage] = useState<Message | null>(null);
+  const [link, setLink] = useState<string | null>(null);
+
+  async function act(method: string, path: string, body?: unknown, onOk?: (data: unknown) => void, okText?: string) {
+    setPending(true);
+    setMessage(null);
+    try {
+      const res = await fetch(`/api/v1/notifications${path}`, {
+        method,
+        headers: { "content-type": "application/json" },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok) {
+        onOk?.(data);
+        if (okText) setMessage({ kind: "ok", text: okText });
+        router.refresh();
+      } else {
+        const msg: string = data?.error?.message ?? "";
+        const key: NotifyKey =
+          res.status === 403
+            ? "settings.error.forbidden"
+            : msg.includes("not configured")
+              ? "settings.error.notConfigured"
+              : msg.includes("not linked")
+                ? "settings.error.notLinked"
+                : msg.includes("delivery failed")
+                  ? "settings.error.sendFailed"
+                  : "settings.error.generic";
+        setMessage({ kind: "error", text: t(key) });
+      }
+    } catch {
+      setMessage({ kind: "error", text: t("settings.error.network") });
+    }
+    setPending(false);
+  }
+
+  return (
+    <div className="flex flex-col gap-8">
+      <p className="text-neutral-600">{t("settings.intro")}</p>
+
+      {!state.telegram.configured && (
+        <p role="alert" className="rounded-md bg-amber-50 p-3 text-sm text-amber-800">
+          {t("settings.notConfigured")}
+        </p>
+      )}
+
+      <section className="flex flex-col gap-3">
+        <h2 className="text-xl font-semibold">{t("settings.me")}</h2>
+        <p className="text-base">
+          {state.me.linked ? t("settings.linked") : t("settings.notLinked")}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            size="lg"
+            disabled={pending || !state.telegram.configured}
+            onClick={() => act("POST", "/telegram/link", undefined, (d) => setLink((d as { url: string }).url))}
+          >
+            {t("settings.connect")}
+          </Button>
+          {state.me.linked && (
+            <>
+              <Button type="button" size="lg" variant="outline" disabled={pending} onClick={() => act("POST", "/test", undefined, undefined, t("settings.testSent"))}>
+                {t("settings.test")}
+              </Button>
+              <Button type="button" size="lg" variant="outline" disabled={pending} onClick={() => act("DELETE", "/telegram/link")}>
+                {t("settings.disconnect")}
+              </Button>
+            </>
+          )}
+        </div>
+        {link && (
+          <div className="flex flex-col gap-1 rounded-md border p-3 text-sm">
+            <a href={link} target="_blank" rel="noopener noreferrer" className="break-all underline underline-offset-4">
+              {link}
+            </a>
+            <span className="text-neutral-500">{t("settings.linkOpen")}</span>
+          </div>
+        )}
+        <label className="flex items-center gap-3 text-base">
+          {t("settings.language")}
+          <select
+            value={state.me.locale}
+            disabled={pending}
+            onChange={(e) => act("PATCH", `/recipients/${state.me.userId}`, { locale: e.target.value })}
+            className="h-10 rounded-lg border border-input bg-background px-2"
+          >
+            <option value="ru">Русский</option>
+            <option value="uz-Latn">O‘zbekcha</option>
+          </select>
+        </label>
+        {message && (
+          <p role={message.kind === "error" ? "alert" : "status"} className={`text-sm ${message.kind === "error" ? "text-red-600" : "text-green-700"}`}>
+            {message.text}
+          </p>
+        )}
+      </section>
+
+      {state.recipients && (
+        <section className="flex flex-col gap-3">
+          <h2 className="text-xl font-semibold">{t("settings.recipients")}</h2>
+          <p className="text-sm text-neutral-500">{t("settings.storekeeperNote")}</p>
+          <ul className="flex flex-col divide-y rounded-lg border">
+            {state.recipients.map((r) => (
+              <li key={r.userId} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                <span>
+                  <span className="block font-medium">{r.fullName}</span>
+                  <span className="block text-sm text-neutral-500">
+                    {t(`settings.role.${r.role}` as NotifyKey)} ·{" "}
+                    {!r.enabled ? t("settings.recipient.disabled") : r.linked ? t("settings.recipient.linked") : t("settings.recipient.notLinked")}
+                  </span>
+                </span>
+                {canGrant && r.role !== "OWNER" && r.userId !== state.me.userId && (
+                  <Button
+                    type="button"
+                    size="lg"
+                    variant={r.enabled ? "outline" : "default"}
+                    disabled={pending}
+                    onClick={() => act("PATCH", `/recipients/${r.userId}`, { enabled: !r.enabled })}
+                  >
+                    {r.enabled ? t("settings.revoke") : t("settings.grant")}
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {outbox && (
+        <section className="flex flex-col gap-3">
+          <h2 className="text-xl font-semibold">{t("settings.outbox")}</h2>
+          {outbox.length === 0 ? (
+            <p className="text-neutral-500">{t("settings.outbox.empty")}</p>
+          ) : (
+            <ul className="flex flex-col divide-y rounded-lg border">
+              {outbox.map((o) => (
+                <li key={o.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                  <span>
+                    <span className="block font-medium">
+                      {o.reportDate} · {o.recipient}
+                    </span>
+                    <span className="block text-sm text-neutral-500">
+                      {t(`settings.status.${o.status}` as NotifyKey)} · {t("settings.attempts", { count: o.attempts })}
+                      {o.lastError ? ` · ${o.lastError}` : ""}
+                    </span>
+                  </span>
+                  {o.status === "FAILED" && (
+                    <Button type="button" size="lg" variant="outline" disabled={pending} onClick={() => act("POST", `/outbox/${o.id}/retry`)}>
+                      {t("settings.retry")}
+                    </Button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+    </div>
+  );
+}

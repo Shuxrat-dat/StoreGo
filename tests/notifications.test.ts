@@ -1,0 +1,759 @@
+import { randomUUID } from "node:crypto";
+import { Client } from "pg";
+import { POST as registerRoute } from "@/app/api/v1/auth/register/route";
+import { GET as stateGet } from "@/app/api/v1/notifications/route";
+import { GET as outboxGet } from "@/app/api/v1/notifications/outbox/route";
+import { POST as retryPost } from "@/app/api/v1/notifications/outbox/[id]/retry/route";
+import { PATCH as recipientPatch } from "@/app/api/v1/notifications/recipients/[userId]/route";
+import { DELETE as linkDelete, POST as linkPost } from "@/app/api/v1/notifications/telegram/link/route";
+import { POST as testPost } from "@/app/api/v1/notifications/test/route";
+import { POST as dispatchRoute } from "@/app/api/internal/notifications/dispatch/route";
+import { POST as productsPost } from "@/app/api/v1/products/route";
+import { POST as purchasesPost } from "@/app/api/v1/purchases/route";
+import { GET as registersGet } from "@/app/api/v1/registers/route";
+import { POST as salesPost } from "@/app/api/v1/sales/route";
+import { POST as closePost } from "@/app/api/v1/shifts/[id]/close/route";
+import { POST as openPost } from "@/app/api/v1/shifts/open/route";
+import { GET as unitsGet } from "@/app/api/v1/units/route";
+import { prisma } from "@/lib/db";
+import { LOCALES } from "@/lib/i18n/config";
+import { notifyMessages, type NotifyKey } from "@/lib/i18n/notify-messages";
+import { withTenant } from "@/lib/tenant-context";
+import { hashToken } from "@/modules/auth/service";
+import { BACKOFF_MINUTES, dispatchDue, MAX_ATTEMPTS, nextDelayMs } from "@/modules/notifications/dispatch";
+import { enqueueDailyReportForShift } from "@/modules/notifications/enqueue";
+import { handleUpdate, pollUpdates } from "@/modules/notifications/link";
+import { renderReportForRole, tashkentDate, type DailyReportSnapshot } from "@/modules/notifications/report";
+import { createTelegramClient, getTelegramClient, sanitizeError, type SendResult, type TelegramClient, type TelegramUpdate } from "@/modules/notifications/telegram";
+import { runCycle } from "@/modules/notifications/worker";
+import { getTestUrls } from "./test-env.cjs";
+
+const { ownerUrl, dbName } = getTestUrls();
+let db: Client;
+
+const TOKEN = "123456789:TEST_TOKEN_ABCDEFGHIJKLMNOPQRSTUV";
+const NBSP = "\u00a0";
+
+// Вместо настоящего Telegram: очередь ответов на отправку и список принятых сообщений.
+class FakeTelegram implements TelegramClient {
+  sent: { chatId: string; text: string }[] = [];
+  queue: SendResult[] = [];
+  updates: TelegramUpdate[] = [];
+  polled: number[] = [];
+  async sendMessage(chatId: string, text: string): Promise<SendResult> {
+    const r = this.queue.shift() ?? { ok: true };
+    if (r.ok) this.sent.push({ chatId, text });
+    return r;
+  }
+  async getUpdates(offset: number): Promise<TelegramUpdate[]> {
+    this.polled.push(offset);
+    const u = this.updates;
+    this.updates = [];
+    return u;
+  }
+}
+
+type Handler = (r: Request) => Promise<Response>;
+
+function req(method: string, path: string, cookie?: string, body?: unknown, headers: Record<string, string> = {}) {
+  return new Request(`http://localhost${path}`, {
+    method,
+    headers: { "content-type": "application/json", ...(cookie ? { cookie } : {}), ...headers },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+}
+const call = (h: Handler, method: string, path: string, cookie?: string, body?: unknown) => h(req(method, path, cookie, body));
+
+let counter = 0;
+
+async function registerOwner(login: string) {
+  const res = await registerRoute(
+    req("POST", "/api/v1/auth/register", undefined, { tenantName: `T ${login}`, storeName: "Магазин Барака", fullName: "Owner", login, password: "correct-horse-battery" }),
+  );
+  expect(res.status).toBe(201);
+  const { user } = await res.json();
+  return { cookie: res.headers.get("set-cookie")!.split(";")[0], tenantId: user.tenantId as string, userId: user.id as string };
+}
+
+async function makeUser(tenantId: string, role: "ADMIN" | "STOREKEEPER" | "CASHIER", active = true) {
+  counter += 1;
+  const { rows } = await db.query(
+    `INSERT INTO users (tenant_id, login, password_hash, full_name, role, store_id, is_active, updated_at)
+     VALUES ($1, $2, 'x', $3, $4::role, (SELECT id FROM stores WHERE tenant_id = $1 LIMIT 1), $5, now()) RETURNING id`,
+    [tenantId, `${role.toLowerCase()}-${counter}@example.com`, `${role} ${counter}`, role, active],
+  );
+  const token = `token-${role}-${counter}-${tenantId}`;
+  await db.query("INSERT INTO sessions (user_id, tenant_id, token_hash, expires_at) VALUES ($1, $2, $3, now() + interval '1 hour')", [rows[0].id, tenantId, hashToken(token)]);
+  return { cookie: `session=${token}`, userId: rows[0].id as string };
+}
+
+async function link(tenantId: string, userId: string, chatId: number, enabled = true) {
+  await db.query(
+    `INSERT INTO notification_recipients (tenant_id, user_id, chat_id, linked_at, enabled, updated_at) VALUES ($1, $2, $3, now(), $4, now())
+     ON CONFLICT (user_id) DO UPDATE SET chat_id = EXCLUDED.chat_id, enabled = EXCLUDED.enabled`,
+    [tenantId, userId, chatId, enabled],
+  );
+}
+
+async function createProduct(cookie: string, name: string, minStock = "0") {
+  const { items } = await (await call(unitsGet, "GET", "/api/v1/units", cookie)).json();
+  const res = await call(productsPost, "POST", "/api/v1/products", cookie, {
+    name,
+    unitId: items.find((u: { code: string }) => u.code === "pcs").id,
+    salePrice: "15000",
+    minStock,
+  });
+  expect(res.status).toBe(201);
+  return (await res.json()).id as string;
+}
+
+async function receive(cookie: string, productId: string, qty: string) {
+  expect((await call(purchasesPost, "POST", "/api/v1/purchases", cookie, { items: [{ productId, qty, unitCost: "100" }] })).status).toBe(201);
+}
+
+async function openShift(cookie: string) {
+  const registerId = (await (await call(registersGet, "GET", "/api/v1/registers", cookie)).json())[0].id;
+  const res = await call(openPost, "POST", "/api/v1/shifts/open", cookie, { registerId, openingCash: "0" });
+  expect(res.status).toBe(201);
+  return (await res.json()).id as string;
+}
+
+const sell = async (cookie: string, shiftId: string, productId: string, qty: string, method: "CASH" | "CARD") => {
+  const amount = qty === "2" ? "30000.00" : "15000.00";
+  const res = await call(salesPost, "POST", "/api/v1/sales", cookie, {
+    clientUuid: randomUUID(),
+    shiftId,
+    items: [{ productId, qty, unitPrice: "15000.00" }],
+    payments: [{ method, amount }],
+  });
+  expect(res.status).toBe(201);
+};
+
+const closeShift = (cookie: string, id: string, countedCash: string) =>
+  closePost(req("POST", `/api/v1/shifts/${id}/close`, cookie, { countedCash }), { params: Promise.resolve({ id }) });
+
+// День магазина: приход, продажи (2 шт наличными + 1 шт картой = 45 000), товар «Молоко» с минимумом 30, закрытие смены.
+async function runDay(owner: { cookie: string }, minStock = "30") {
+  const milk = await createProduct(owner.cookie, "Молоко", minStock);
+  await receive(owner.cookie, milk, "20");
+  const shiftId = await openShift(owner.cookie);
+  await sell(owner.cookie, shiftId, milk, "2", "CASH");
+  await sell(owner.cookie, shiftId, milk, "1", "CARD");
+  const res = await closeShift(owner.cookie, shiftId, "30000");
+  expect(res.status).toBe(200);
+  return { shiftId, milk };
+}
+
+const outbox = async () =>
+  (
+    await db.query(
+      `SELECT o.id, o.status, o.attempts, o.last_error, o.next_attempt_at, u.role::text AS role, u.id AS user_id
+       FROM notification_outbox o JOIN users u ON u.id = o.user_id ORDER BY u.role::text, u.full_name`,
+    )
+  ).rows;
+const reports = async () => (await db.query("SELECT id, report_date::text AS d, snapshot FROM daily_reports")).rows;
+const due = () => db.query("UPDATE notification_outbox SET next_attempt_at = now() - interval '1 second' WHERE status = 'PENDING'");
+
+let owner: { cookie: string; tenantId: string; userId: string };
+let savedEnv: Record<string, string | undefined>;
+
+beforeAll(async () => {
+  db = new Client({ connectionString: ownerUrl });
+  await db.connect();
+  savedEnv = { t: process.env.TELEGRAM_BOT_TOKEN, u: process.env.TELEGRAM_BOT_USERNAME, k: process.env.NOTIFY_CRON_KEY };
+});
+
+beforeEach(async () => {
+  if (!dbName.endsWith("_test")) throw new Error("Очистка разрешена только в *_test");
+  await db.query("TRUNCATE sessions, login_attempts, users, stores, tenants RESTART IDENTITY CASCADE");
+  await db.query("UPDATE telegram_poll_state SET last_update_id = 0");
+  process.env.TELEGRAM_BOT_TOKEN = TOKEN;
+  process.env.TELEGRAM_BOT_USERNAME = "StoreGoTestBot";
+  delete process.env.NOTIFY_CRON_KEY;
+  owner = await registerOwner("owner@example.com");
+});
+
+afterAll(async () => {
+  for (const [name, v] of [["TELEGRAM_BOT_TOKEN", savedEnv.t], ["TELEGRAM_BOT_USERNAME", savedEnv.u], ["NOTIFY_CRON_KEY", savedEnv.k]] as const) {
+    if (v === undefined) delete process.env[name];
+    else process.env[name] = v;
+  }
+  await db.end();
+  await prisma.$disconnect();
+});
+
+describe("ежедневный отчёт: постановка в очередь", () => {
+  it("первое закрытие смены: отчёт со снимком и сообщения только владельцу, администратору и кладовщику с разрешением", async () => {
+    const admin = await makeUser(owner.tenantId, "ADMIN");
+    const keeperOk = await makeUser(owner.tenantId, "STOREKEEPER");
+    const keeperNo = await makeUser(owner.tenantId, "STOREKEEPER");
+    const cashier = await makeUser(owner.tenantId, "CASHIER");
+    const inactive = await makeUser(owner.tenantId, "ADMIN", false);
+    await makeUser(owner.tenantId, "ADMIN"); // без Telegram
+    await link(owner.tenantId, owner.userId, 1001);
+    await link(owner.tenantId, admin.userId, 1002);
+    await link(owner.tenantId, keeperOk.userId, 1003, true);
+    await link(owner.tenantId, keeperNo.userId, 1004, false);
+    await link(owner.tenantId, cashier.userId, 1005, true);
+    await link(owner.tenantId, inactive.userId, 1006, true);
+
+    await runDay(owner);
+
+    const rows = await outbox();
+    expect(rows.map((r) => r.role).sort()).toEqual(["ADMIN", "OWNER", "STOREKEEPER"]);
+    expect(rows.every((r) => r.status === "PENDING")).toBe(true);
+    const ids = new Set(rows.map((r) => r.user_id));
+    expect(ids.has(admin.userId) && ids.has(keeperOk.userId) && ids.has(owner.userId)).toBe(true);
+    expect(ids.has(cashier.userId) || ids.has(keeperNo.userId) || ids.has(inactive.userId)).toBe(false);
+
+    const [report, ...rest] = await reports();
+    expect(rest).toHaveLength(0);
+    expect(report.d).toBe(tashkentDate(new Date()));
+    expect(report.snapshot).toMatchObject({ version: 1, storeName: "Магазин Барака", salesCount: 2, revenue: "45000.00", cash: "30000.00", card: "15000.00" });
+    expect(report.snapshot.lowStock).toEqual([{ productId: expect.any(String), name: "Молоко", unitCode: "pcs", qty: "17.000", minStock: "30.000" }]);
+    expect(JSON.stringify(report.snapshot)).not.toMatch(/cost|profit|avg/i);
+  });
+
+  it("вторая смена в тот же день и повторное закрытие не создают отчёт заново", async () => {
+    await link(owner.tenantId, owner.userId, 1001);
+    const { shiftId } = await runDay(owner);
+    expect(await reports()).toHaveLength(1);
+    expect(await outbox()).toHaveLength(1);
+
+    expect((await closeShift(owner.cookie, shiftId, "30000")).status).toBe(409);
+    const second = await openShift(owner.cookie);
+    expect((await closeShift(owner.cookie, second, "0")).status).toBe(200);
+    expect(await reports()).toHaveLength(1);
+    expect(await outbox()).toHaveLength(1);
+  });
+
+  it("параллельная постановка по одной смене даёт один отчёт и одно сообщение", async () => {
+    await link(owner.tenantId, owner.userId, 1001);
+    const { shiftId } = await runDay(owner);
+    await db.query("DELETE FROM daily_reports");
+    const results = await Promise.all(Array.from({ length: 5 }, () => enqueueDailyReportForShift(owner.tenantId, shiftId)));
+    expect(results.filter((r) => r.created)).toHaveLength(1);
+    expect(await reports()).toHaveLength(1);
+    expect(await outbox()).toHaveLength(1);
+  });
+
+  it("дата отчёта — по открытию смены (Asia/Tashkent)", async () => {
+    await link(owner.tenantId, owner.userId, 1001);
+    const { shiftId } = await runDay(owner);
+    await db.query("DELETE FROM daily_reports");
+    await db.query("UPDATE shifts SET opened_at = now() - interval '30 hours' WHERE id = $1", [shiftId]);
+    await enqueueDailyReportForShift(owner.tenantId, shiftId);
+    const { rows } = await db.query("SELECT (opened_at AT TIME ZONE 'Asia/Tashkent')::date::text AS d FROM shifts WHERE id = $1", [shiftId]);
+    expect((await reports())[0].d).toBe(rows[0].d);
+  });
+
+  it("сбой очереди не мешает закрытию смены; рабочий процесс доделывает пропущенный отчёт", async () => {
+    await link(owner.tenantId, owner.userId, 1001);
+    await db.query(`CREATE OR REPLACE FUNCTION test_notify_fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'boom'; END $$`);
+    await db.query("CREATE TRIGGER test_notify_fail BEFORE INSERT ON daily_reports FOR EACH ROW EXECUTE FUNCTION test_notify_fail()");
+    try {
+      await runDay(owner); // runDay проверяет, что закрытие вернуло 200
+      expect(await reports()).toHaveLength(0);
+    } finally {
+      await db.query("DROP TRIGGER test_notify_fail ON daily_reports");
+      await db.query("DROP FUNCTION test_notify_fail()");
+    }
+    const fake = new FakeTelegram();
+    const cycle = await runCycle(fake);
+    expect(cycle.swept).toBe(1);
+    expect(await reports()).toHaveLength(1);
+    expect(cycle.sent).toBe(1);
+  });
+
+  it("без подключённых получателей отчёт создаётся, сообщений нет", async () => {
+    await runDay(owner);
+    expect(await reports()).toHaveLength(1);
+    expect(await outbox()).toHaveLength(0);
+  });
+});
+
+describe("отправка", () => {
+  async function threeRecipients() {
+    const admin = await makeUser(owner.tenantId, "ADMIN");
+    const keeper = await makeUser(owner.tenantId, "STOREKEEPER");
+    await link(owner.tenantId, owner.userId, 1001);
+    await link(owner.tenantId, admin.userId, 1002);
+    await link(owner.tenantId, keeper.userId, 1003);
+    return { admin, keeper };
+  }
+
+  it("владелец и администратор получают деньги и «мало», кладовщик только «мало»; закупочных цен нет", async () => {
+    await threeRecipients();
+    await runDay(owner);
+    const fake = new FakeTelegram();
+    const summary = await dispatchDue(fake);
+    expect(summary).toMatchObject({ claimed: 3, sent: 3 });
+
+    const byChat = Object.fromEntries(fake.sent.map((m) => [m.chatId, m.text]));
+    for (const chat of ["1001", "1002"]) {
+      const text = byChat[chat];
+      expect(text).toContain("Продаж: 2");
+      expect(text).toContain(`Выручка: 45${NBSP}000${NBSP}сум`);
+      expect(text).toContain(`Наличные: 30${NBSP}000${NBSP}сум`);
+      expect(text).toContain(`Карта (по данным кассы): 15${NBSP}000${NBSP}сум`);
+      expect(text).toContain("Мало товара (1):");
+      expect(text).toContain("Молоко — 17 шт (минимум 30)");
+    }
+    expect(byChat["1003"]).toContain("Склад: мало товара");
+    expect(byChat["1003"]).toContain("Молоко — 17 шт (минимум 30)");
+    expect(byChat["1003"]).not.toMatch(/Выручка|Наличные|Карта|сум/);
+    for (const m of fake.sent) expect(m.text).not.toMatch(/закуп|прибыл|себестоим|cost|profit/i);
+
+    expect((await outbox()).every((r) => r.status === "SENT")).toBe(true);
+    expect(await dispatchDue(fake)).toMatchObject({ claimed: 0, sent: 0 });
+    expect(fake.sent).toHaveLength(3);
+  });
+
+  it("нет товара «мало»: владельцу отчёт «мало: нет», кладовщику ничего (отменено)", async () => {
+    await threeRecipients();
+    await runDay(owner, "0");
+    const fake = new FakeTelegram();
+    const summary = await dispatchDue(fake);
+    expect(summary).toMatchObject({ sent: 2, cancelled: 1 });
+    expect(fake.sent.find((m) => m.chatId === "1001")!.text).toContain("Мало товара: нет");
+    expect(fake.sent.find((m) => m.chatId === "1003")).toBeUndefined();
+    const keeperRow = (await outbox()).find((r) => r.role === "STOREKEEPER")!;
+    expect(keeperRow.status).toBe("CANCELLED");
+  });
+
+  it("Telegram недоступен: ошибка записана, повтор с паузой, затем успех", async () => {
+    await link(owner.tenantId, owner.userId, 1001);
+    await runDay(owner);
+    const fake = new FakeTelegram();
+    fake.queue.push({ ok: false, kind: "retry", error: "Telegram 502: Bad Gateway" });
+    expect(await dispatchDue(fake)).toMatchObject({ claimed: 1, retried: 1, sent: 0 });
+    let [row] = await outbox();
+    expect(row.status).toBe("PENDING");
+    expect(row.attempts).toBe(1);
+    expect(row.last_error).toContain("502");
+    expect(new Date(row.next_attempt_at).getTime()).toBeGreaterThan(Date.now() + (BACKOFF_MINUTES[0] - 0.5) * 60_000);
+
+    expect(await dispatchDue(fake)).toMatchObject({ claimed: 0 }); // срок повтора ещё не наступил
+    await due();
+    expect(await dispatchDue(fake)).toMatchObject({ claimed: 1, sent: 1 });
+    [row] = await outbox();
+    expect(row).toMatchObject({ status: "SENT", attempts: 2 });
+  });
+
+  it("после 8 неудач сообщение FAILED; повтор вручную возвращает в очередь и отправляет", async () => {
+    await link(owner.tenantId, owner.userId, 1001);
+    await runDay(owner);
+    const fake = new FakeTelegram();
+    for (let i = 0; i < MAX_ATTEMPTS; i++) {
+      fake.queue.push({ ok: false, kind: "retry", error: "Telegram 500: oops" });
+      await due();
+      await dispatchDue(fake);
+    }
+    let [row] = await outbox();
+    expect(row).toMatchObject({ status: "FAILED", attempts: MAX_ATTEMPTS });
+
+    const retry = await retryPost(req("POST", `/api/v1/notifications/outbox/${row.id}/retry`, owner.cookie), { params: Promise.resolve({ id: row.id }) });
+    expect(retry.status).toBe(200);
+    [row] = await outbox();
+    expect(row).toMatchObject({ status: "PENDING", attempts: 0 });
+    expect(await dispatchDue(fake)).toMatchObject({ sent: 1 });
+    expect((await outbox())[0].status).toBe("SENT");
+  });
+
+  it("повтор вручную: не FAILED — 409, чужое или несуществующее — 404", async () => {
+    await link(owner.tenantId, owner.userId, 1001);
+    await runDay(owner);
+    const [row] = await outbox();
+    const retry = (id: string, cookie: string) => retryPost(req("POST", `/api/v1/notifications/outbox/${id}/retry`, cookie), { params: Promise.resolve({ id }) });
+    expect((await retry(row.id, owner.cookie)).status).toBe(409);
+    expect((await retry(randomUUID(), owner.cookie)).status).toBe(404);
+    const stranger = await registerOwner("stranger@example.com");
+    expect((await retry(row.id, stranger.cookie)).status).toBe(404);
+  });
+
+  it("429: пауза не меньше retry_after; 403: FAILED и отвязка чата; постоянная ошибка: FAILED без повторов", async () => {
+    await link(owner.tenantId, owner.userId, 1001);
+    await runDay(owner);
+    const fake = new FakeTelegram();
+
+    fake.queue.push({ ok: false, kind: "retry", retryAfterSec: 3600, error: "Telegram 429: Too Many Requests" });
+    await dispatchDue(fake);
+    let [row] = await outbox();
+    expect(new Date(row.next_attempt_at).getTime()).toBeGreaterThan(Date.now() + 3500 * 1000);
+
+    await due();
+    fake.queue.push({ ok: false, kind: "blocked", error: "Telegram 403: bot was blocked by the user" });
+    await dispatchDue(fake);
+    [row] = await outbox();
+    expect(row.status).toBe("FAILED");
+    const rec = await db.query("SELECT chat_id FROM notification_recipients WHERE user_id = $1", [owner.userId]);
+    expect(rec.rows[0].chat_id).toBeNull();
+    expect(fake.sent).toHaveLength(0);
+
+    await link(owner.tenantId, owner.userId, 1001);
+    await db.query("UPDATE notification_outbox SET status = 'PENDING', attempts = 0, next_attempt_at = now()");
+    fake.queue.push({ ok: false, kind: "permanent", error: "Telegram 400: bad request" });
+    await dispatchDue(fake);
+    [row] = await outbox();
+    expect(row).toMatchObject({ status: "FAILED", attempts: 1 });
+  });
+
+  it("зависшее SENDING возвращается в очередь; с неистёкшей блокировкой не берётся", async () => {
+    await link(owner.tenantId, owner.userId, 1001);
+    await runDay(owner);
+    const fake = new FakeTelegram();
+    await db.query("UPDATE notification_outbox SET status = 'SENDING', locked_until = now() + interval '5 minutes', attempts = 1");
+    expect(await dispatchDue(fake)).toMatchObject({ claimed: 0 });
+    await db.query("UPDATE notification_outbox SET locked_until = now() - interval '1 minute'");
+    expect(await dispatchDue(fake)).toMatchObject({ claimed: 1, sent: 1 });
+    expect((await outbox())[0]).toMatchObject({ status: "SENT", attempts: 2 });
+  });
+
+  it("два рабочих процесса одновременно: каждое сообщение уходит ровно один раз", async () => {
+    await threeRecipients();
+    await runDay(owner);
+    const a = new FakeTelegram();
+    const b = new FakeTelegram();
+    const [ra, rb] = await Promise.all([dispatchDue(a), dispatchDue(b)]);
+    expect(ra.sent + rb.sent).toBe(3);
+    expect(a.sent.length + b.sent.length).toBe(3);
+    expect(new Set([...a.sent, ...b.sent].map((m) => m.chatId)).size).toBe(3);
+  });
+
+  it("получатель изменился после постановки: отвязан или деактивирован — сообщение отменяется", async () => {
+    const { admin } = await threeRecipients();
+    await runDay(owner);
+    await db.query("UPDATE notification_recipients SET chat_id = NULL WHERE user_id = $1", [owner.userId]);
+    await db.query("UPDATE users SET is_active = false WHERE id = $1", [admin.userId]);
+    const fake = new FakeTelegram();
+    const summary = await dispatchDue(fake);
+    expect(summary).toMatchObject({ cancelled: 2, sent: 1 });
+    expect(fake.sent.map((m) => m.chatId)).toEqual(["1003"]);
+  });
+
+  it("язык сообщения берётся из профиля получателя", async () => {
+    await link(owner.tenantId, owner.userId, 1001);
+    const res = await recipientPatch(req("PATCH", `/api/v1/notifications/recipients/${owner.userId}`, owner.cookie, { locale: "uz-Latn" }), { params: Promise.resolve({ userId: owner.userId }) });
+    expect(res.status).toBe(200);
+    await runDay(owner);
+    const fake = new FakeTelegram();
+    await dispatchDue(fake);
+    expect(fake.sent[0].text).toContain("hisoboti");
+    expect(fake.sent[0].text).toContain("Tushum:");
+  });
+});
+
+describe("клиент Telegram", () => {
+  const jsonResponse = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  const withFetch = (impl: () => Promise<Response>) => createTelegramClient(TOKEN, impl as unknown as typeof fetch);
+
+  it("классификация ответов", async () => {
+    expect(await withFetch(async () => jsonResponse(200, { ok: true, result: {} })).sendMessage("1", "x")).toEqual({ ok: true });
+    expect(await withFetch(async () => jsonResponse(429, { ok: false, error_code: 429, description: "Too Many Requests", parameters: { retry_after: 7 } })).sendMessage("1", "x")).toMatchObject({ ok: false, kind: "retry", retryAfterSec: 7 });
+    expect(await withFetch(async () => jsonResponse(403, { ok: false, error_code: 403, description: "Forbidden: bot was blocked" })).sendMessage("1", "x")).toMatchObject({ kind: "blocked" });
+    expect(await withFetch(async () => jsonResponse(400, { ok: false, error_code: 400, description: "Bad Request: chat not found" })).sendMessage("1", "x")).toMatchObject({ kind: "blocked" });
+    expect(await withFetch(async () => jsonResponse(400, { ok: false, error_code: 400, description: "Bad Request: message is too long" })).sendMessage("1", "x")).toMatchObject({ kind: "permanent" });
+    expect(await withFetch(async () => jsonResponse(502, { ok: false, error_code: 502, description: "Bad Gateway" })).sendMessage("1", "x")).toMatchObject({ kind: "retry" });
+    expect(
+      await withFetch(async () => {
+        throw new Error("fetch failed");
+      }).sendMessage("1", "x"),
+    ).toMatchObject({ kind: "retry" });
+  });
+
+  it("токен не попадает в ошибки", async () => {
+    const leakyNetwork = withFetch(async () => {
+      throw new Error(`request to https://api.telegram.org/bot${TOKEN}/sendMessage failed`);
+    });
+    const leakyApi = withFetch(async () => jsonResponse(500, { ok: false, error_code: 500, description: `oops ${TOKEN}` }));
+    for (const r of [await leakyNetwork.sendMessage("1", "x"), await leakyApi.sendMessage("1", "x")]) {
+      expect(r.ok).toBe(false);
+      if (!r.ok) {
+        expect(r.error).not.toContain(TOKEN);
+        expect(r.error).not.toMatch(/bot\d+:/);
+      }
+    }
+    expect(sanitizeError("GET /bot111222333:SECRET_part-1/x")).not.toContain("SECRET");
+    expect(sanitizeError("x".repeat(500)).length).toBe(200);
+  });
+
+  it("getUpdates разбирает сообщения; ошибка API — исключение без токена", async () => {
+    const ok = withFetch(async () =>
+      jsonResponse(200, { ok: true, result: [{ update_id: 7, message: { chat: { id: 55, type: "private" }, text: "/start abc" } }, { update_id: 8, edited_message: {} }] }),
+    );
+    expect(await ok.getUpdates(1)).toEqual([
+      { updateId: 7, chatId: "55", chatType: "private", text: "/start abc" },
+      { updateId: 8, chatId: "", chatType: "", text: null },
+    ]);
+    const bad = withFetch(async () => jsonResponse(401, { ok: false, description: `Unauthorized ${TOKEN}` }));
+    const error = await bad.getUpdates(1).catch((e: Error) => e);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toMatch(/Unauthorized/);
+    expect((error as Error).message).not.toContain(TOKEN);
+  });
+
+  it("без токена или имени бота клиента нет", () => {
+    delete process.env.TELEGRAM_BOT_TOKEN;
+    expect(getTelegramClient()).toBeNull();
+    process.env.TELEGRAM_BOT_TOKEN = "short";
+    expect(getTelegramClient()).toBeNull();
+  });
+
+  it("паузы повторов: таблица и приоритет retry_after", () => {
+    expect(BACKOFF_MINUTES).toEqual([1, 5, 15, 60, 180, 360, 720]);
+    expect(nextDelayMs(1)).toBe(60_000);
+    expect(nextDelayMs(3)).toBe(15 * 60_000);
+    expect(nextDelayMs(20)).toBe(720 * 60_000);
+    expect(nextDelayMs(1, 600)).toBe(600_000);
+  });
+});
+
+describe("привязка Telegram", () => {
+  const codeFrom = async (cookie: string) => {
+    const res = await call(linkPost, "POST", "/api/v1/notifications/telegram/link", cookie);
+    expect(res.status).toBe(201);
+    const { url } = await res.json();
+    expect(url).toMatch(/^https:\/\/t\.me\/StoreGoTestBot\?start=[A-Za-z0-9_-]{20,}$/);
+    return (url as string).split("start=")[1];
+  };
+  const start = (code: string, chatId = "5001", chatType = "private", updateId = 1): TelegramUpdate => ({ updateId, chatId, chatType, text: `/start ${code}` });
+  const state = async (cookie: string) => (await call(stateGet, "GET", "/api/v1/notifications", cookie)).json();
+
+  it("ссылка с одноразовым кодом: в БД только хэш, новый код заменяет старый", async () => {
+    const first = await codeFrom(owner.cookie);
+    const second = await codeFrom(owner.cookie);
+    const { rows } = await db.query("SELECT code_hash FROM telegram_link_codes");
+    expect(rows).toHaveLength(1);
+    expect(rows[0].code_hash).toBe(hashToken(second));
+    expect(JSON.stringify(rows)).not.toContain(second);
+
+    const fake = new FakeTelegram();
+    await handleUpdate(fake, start(first));
+    expect(fake.sent[0].text).toContain("Код недействителен");
+    await handleUpdate(fake, start(second));
+    expect(fake.sent[1].text).toContain("Telegram подключён к пользователю Owner");
+    expect((await state(owner.cookie)).me.linked).toBe(true);
+  });
+
+  it("код одноразовый, истекает, чужие чаты и группы не подходят", async () => {
+    const fake = new FakeTelegram();
+    const used = await codeFrom(owner.cookie);
+    await handleUpdate(fake, start(used, "5001", "group"));
+    expect(fake.sent).toHaveLength(0);
+    expect((await db.query("SELECT used_at FROM telegram_link_codes")).rows[0].used_at).toBeNull();
+
+    await handleUpdate(fake, start(used));
+    await handleUpdate(fake, start(used, "5002"));
+    expect(fake.sent[1].text).toContain("Код недействителен");
+    expect((await db.query("SELECT chat_id::text FROM notification_recipients")).rows).toEqual([{ chat_id: "5001" }]);
+
+    const expired = await codeFrom(owner.cookie);
+    await db.query("UPDATE telegram_link_codes SET expires_at = now() - interval '1 minute'");
+    await handleUpdate(fake, start(expired, "5003"));
+    expect(fake.sent[2].text).toContain("Код недействителен");
+    await handleUpdate(fake, start("A".repeat(24), "5004"));
+    expect(fake.sent[3].text).toContain("Код недействителен");
+  });
+
+  it("чат уже подключён к другому пользователю магазина — отказ, код не расходуется", async () => {
+    const admin = await makeUser(owner.tenantId, "ADMIN");
+    await link(owner.tenantId, owner.userId, 777);
+    const code = await codeFrom(admin.cookie);
+    const fake = new FakeTelegram();
+    await handleUpdate(fake, start(code, "777"));
+    expect(fake.sent[0].text).toContain("уже подключён");
+    expect((await db.query("SELECT used_at FROM telegram_link_codes")).rows[0].used_at).toBeNull();
+    expect((await db.query("SELECT 1 FROM notification_recipients WHERE user_id = $1", [admin.userId])).rows).toHaveLength(0);
+  });
+
+  it("магазины изолированы: тот же чат у другого tenant подключается независимо", async () => {
+    const other = await registerOwner("other@example.com");
+    const fake = new FakeTelegram();
+    await handleUpdate(fake, start(await codeFrom(owner.cookie), "9001"));
+    await handleUpdate(fake, start(await codeFrom(other.cookie), "9001", "private", 2));
+    expect((await state(owner.cookie)).me.linked).toBe(true);
+    expect((await state(other.cookie)).me.linked).toBe(true);
+    const { rows } = await db.query("SELECT tenant_id FROM notification_recipients WHERE chat_id = 9001");
+    expect(new Set(rows.map((r) => r.tenant_id))).toEqual(new Set([owner.tenantId, other.tenantId]));
+  });
+
+  it("кассиру и кладовщику без разрешения код не выдаётся; отозванное разрешение отменяет код", async () => {
+    const cashier = await makeUser(owner.tenantId, "CASHIER");
+    const keeper = await makeUser(owner.tenantId, "STOREKEEPER");
+    expect((await call(linkPost, "POST", "/x", cashier.cookie)).status).toBe(403);
+    expect((await call(linkPost, "POST", "/x", keeper.cookie)).status).toBe(403);
+
+    const grant = (enabled: boolean) =>
+      recipientPatch(req("PATCH", `/api/v1/notifications/recipients/${keeper.userId}`, owner.cookie, { enabled }), { params: Promise.resolve({ userId: keeper.userId }) });
+    expect((await grant(true)).status).toBe(200);
+    const code = await codeFrom(keeper.cookie);
+    expect((await grant(false)).status).toBe(200);
+    const fake = new FakeTelegram();
+    await handleUpdate(fake, start(code, "6001"));
+    expect(fake.sent[0].text).toContain("Код недействителен");
+    expect((await db.query("SELECT chat_id FROM notification_recipients WHERE user_id = $1", [keeper.userId])).rows[0].chat_id).toBeNull();
+  });
+
+  it("опрос Telegram: сообщение обрабатывается, смещение сохраняется в БД", async () => {
+    const fake = new FakeTelegram();
+    fake.updates = [start(await codeFrom(owner.cookie), "5001", "private", 5), { updateId: 6, chatId: "5001", chatType: "private", text: "привет" }];
+    expect(await pollUpdates(fake)).toBe(2);
+    expect(fake.sent).toHaveLength(1);
+    expect((await db.query("SELECT last_update_id::text AS v FROM telegram_poll_state")).rows[0].v).toBe("6");
+    await pollUpdates(fake);
+    expect(fake.polled).toEqual([1, 7]);
+  });
+
+  it("/start без кода в личном чате даёт подсказку; прочий текст и группы игнорируются", async () => {
+    const fake = new FakeTelegram();
+    await handleUpdate(fake, { updateId: 1, chatId: "1", chatType: "private", text: "/start" });
+    expect(fake.sent).toHaveLength(1);
+    expect(fake.sent[0].text).toContain("бот StoreGo");
+    await handleUpdate(fake, { updateId: 2, chatId: "1", chatType: "private", text: "hello" });
+    await handleUpdate(fake, { updateId: 3, chatId: "1", chatType: "group", text: "/start" });
+    expect(fake.sent).toHaveLength(1);
+  });
+
+  it("Telegram не настроен: ссылка и тест — 500, состояние это показывает", async () => {
+    delete process.env.TELEGRAM_BOT_TOKEN;
+    expect((await call(linkPost, "POST", "/x", owner.cookie)).status).toBe(500);
+    expect((await call(testPost, "POST", "/x", owner.cookie)).status).toBe(500);
+    expect((await state(owner.cookie)).telegram).toEqual({ configured: false, botUsername: null });
+  });
+
+  it("тестовое сообщение без привязки — 409; отвязка снимает чат", async () => {
+    expect((await call(testPost, "POST", "/x", owner.cookie)).status).toBe(409);
+    await link(owner.tenantId, owner.userId, 1001);
+    expect((await call(linkDelete, "DELETE", "/x", owner.cookie)).status).toBe(200);
+    expect((await db.query("SELECT chat_id FROM notification_recipients WHERE user_id = $1", [owner.userId])).rows[0].chat_id).toBeNull();
+    expect((await call(testPost, "POST", "/x", owner.cookie)).status).toBe(409);
+  });
+});
+
+describe("API и права", () => {
+  it("кассир и кладовщик без разрешения: всё запрещено", async () => {
+    const cashier = await makeUser(owner.tenantId, "CASHIER");
+    const keeper = await makeUser(owner.tenantId, "STOREKEEPER");
+    for (const who of [cashier, keeper]) {
+      expect((await call(stateGet, "GET", "/x", who.cookie)).status).toBe(403);
+      expect((await call(outboxGet, "GET", "/x", who.cookie)).status).toBe(403);
+      expect((await call(linkDelete, "DELETE", "/x", who.cookie)).status).toBe(403);
+      const patch = await recipientPatch(req("PATCH", `/x/${who.userId}`, who.cookie, { locale: "ru" }), { params: Promise.resolve({ userId: who.userId }) });
+      expect(patch.status).toBe(403);
+    }
+    expect((await call(stateGet, "GET", "/x")).status).toBe(401);
+  });
+
+  it("кладовщик с разрешением видит своё состояние, но не получателей и историю", async () => {
+    const keeper = await makeUser(owner.tenantId, "STOREKEEPER");
+    await link(owner.tenantId, keeper.userId, 3001, true);
+    const res = await call(stateGet, "GET", "/x", keeper.cookie);
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.recipients).toBeNull();
+    expect(body.me.linked).toBe(true);
+    expect((await call(outboxGet, "GET", "/x", keeper.cookie)).status).toBe(403);
+  });
+
+  it("выдаёт и отзывает разрешение только владелец; администратор, самому себе и владельцу — нельзя", async () => {
+    const admin = await makeUser(owner.tenantId, "ADMIN");
+    const keeper = await makeUser(owner.tenantId, "STOREKEEPER");
+    const patch = (cookie: string, userId: string, body: unknown) =>
+      recipientPatch(req("PATCH", `/x/${userId}`, cookie, body), { params: Promise.resolve({ userId }) });
+
+    expect((await patch(admin.cookie, keeper.userId, { enabled: true })).status).toBe(403);
+    expect((await patch(owner.cookie, owner.userId, { enabled: false })).status).toBe(403);
+    expect((await patch(owner.cookie, keeper.userId, {})).status).toBe(422);
+    expect((await patch(owner.cookie, keeper.userId, { locale: "en" })).status).toBe(422);
+    expect((await patch(owner.cookie, keeper.userId, { locale: "uz-Latn" })).status).toBe(403); // язык меняет только сам получатель
+    expect((await patch(owner.cookie, randomUUID(), { enabled: true })).status).toBe(404);
+
+    expect((await patch(owner.cookie, keeper.userId, { enabled: true })).status).toBe(200);
+    await link(owner.tenantId, keeper.userId, 3002, true);
+    expect((await patch(owner.cookie, keeper.userId, { enabled: false })).status).toBe(200);
+    expect((await db.query("SELECT enabled, chat_id FROM notification_recipients WHERE user_id = $1", [keeper.userId])).rows[0]).toEqual({ enabled: false, chat_id: null });
+  });
+
+  it("получатели и история: без chat_id и без текста отчётов; администратор видит", async () => {
+    const admin = await makeUser(owner.tenantId, "ADMIN");
+    await link(owner.tenantId, owner.userId, 1001);
+    await runDay(owner);
+
+    const state = await (await call(stateGet, "GET", "/x", admin.cookie)).json();
+    expect(state.recipients.map((r: { role: string }) => r.role)).toEqual(["OWNER", "ADMIN"]);
+    expect(JSON.stringify(state)).not.toMatch(/chat/i);
+
+    const list = await (await call(outboxGet, "GET", "/x", admin.cookie)).json();
+    expect(list.items).toHaveLength(1);
+    expect(list.items[0]).toMatchObject({ status: "PENDING", recipient: "Owner", role: "OWNER" });
+    expect(JSON.stringify(list)).not.toMatch(/snapshot|revenue|Выручка/);
+  });
+
+  it("изоляция: чужой магазин не видит очередь, RLS без контекста пуст, у pos_app нет прав на состояние опроса", async () => {
+    await link(owner.tenantId, owner.userId, 1001);
+    await runDay(owner);
+    const stranger = await registerOwner("stranger@example.com");
+    expect((await (await call(outboxGet, "GET", "/x", stranger.cookie)).json()).items).toEqual([]);
+    expect(await withTenant(stranger.tenantId, (tx) => tx.notificationOutbox.findMany())).toEqual([]);
+    expect(await prisma.notificationOutbox.findMany()).toEqual([]);
+    expect(await prisma.dailyReport.findMany()).toEqual([]);
+    await expect(prisma.$queryRaw`SELECT * FROM telegram_poll_state`).rejects.toThrow(/permission denied/i);
+  });
+
+  it("внутренний запуск цикла: без ключа и с неверным ключом отклоняется", async () => {
+    const run = (key?: string) => dispatchRoute(req("POST", "/api/internal/notifications/dispatch", undefined, undefined, key ? { "x-notify-key": key } : {}));
+    expect((await run("whatever-key-0123456789")).status).toBe(500); // ключ на сервере не задан
+    process.env.NOTIFY_CRON_KEY = "cron-key-0123456789abcdef";
+    expect((await run()).status).toBe(401);
+    expect((await run("wrong-key-0123456789abcdef")).status).toBe(401);
+    delete process.env.TELEGRAM_BOT_TOKEN;
+    expect((await run("cron-key-0123456789abcdef")).status).toBe(500); // ключ верный, Telegram не настроен
+  });
+});
+
+describe("текст по ролям и словарь", () => {
+  const snapshot: DailyReportSnapshot = {
+    version: 1,
+    storeName: "Барака",
+    reportDate: "2026-10-21",
+    generatedAt: "2026-10-21T16:05:00.000Z",
+    salesCount: 3,
+    revenue: "1250000.00",
+    cash: "900000.00",
+    card: "350000.00",
+    lowStock: [{ productId: "p1", name: "Мука 1 кг", unitCode: "pcs", qty: "2.000", minStock: "5.000" }],
+  };
+
+  it("владелец и администратор — с деньгами, время по Ташкенту; кладовщик и кассир — только «мало»", () => {
+    const text = renderReportForRole({ snapshot, role: "OWNER", locale: "ru" })!;
+    expect(text.split("\n")[0]).toBe("Отчёт за 21.10.2026 · Барака (данные на 21:05)");
+    expect(text).toContain(`Выручка: 1${NBSP}250${NBSP}000${NBSP}сум`);
+    expect(renderReportForRole({ snapshot, role: "ADMIN", locale: "ru" })).toBe(text);
+    for (const role of ["STOREKEEPER", "CASHIER"] as const) {
+      const low = renderReportForRole({ snapshot, role, locale: "ru" })!;
+      expect(low).toBe("Склад: мало товара (Барака, 21.10.2026)\nМука 1 кг — 2 шт (минимум 5)");
+    }
+    expect(renderReportForRole({ snapshot: { ...snapshot, lowStock: [] }, role: "STOREKEEPER", locale: "ru" })).toBeNull();
+    expect(renderReportForRole({ snapshot: { ...snapshot, lowStock: [] }, role: "OWNER", locale: "ru" })).toContain("Мало товара: нет");
+  });
+
+  it("узбекский текст и хвост «ещё N» при большом списке", () => {
+    const many = Array.from({ length: 35 }, (_, i) => ({ productId: String(i), name: `T${i}`, unitCode: "pcs", qty: "1.000", minStock: "9.000" }));
+    const lines = renderReportForRole({ snapshot: { ...snapshot, lowStock: many }, role: "OWNER", locale: "uz-Latn" })!.split("\n");
+    expect(lines.join("\n")).toContain("Tushum:");
+    expect(lines.join("\n")).toContain("Tovar kam (35):");
+    expect(lines[lines.length - 1]).toBe("… yana 5 ta");
+  });
+
+  it("словарь: одинаковые ключи, плейсхолдеры и нет пустых строк", () => {
+    const keys = Object.keys(notifyMessages.ru) as NotifyKey[];
+    const placeholders = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort();
+    for (const locale of LOCALES) {
+      expect(Object.keys(notifyMessages[locale]).sort()).toEqual([...keys].sort());
+      for (const key of keys) {
+        expect(notifyMessages[locale][key].trim()).not.toBe("");
+        expect(placeholders(notifyMessages[locale][key])).toEqual(placeholders(notifyMessages.ru[key]));
+      }
+    }
+  });
+});

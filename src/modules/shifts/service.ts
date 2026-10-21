@@ -4,6 +4,7 @@ import { assertCan } from "@/lib/permissions";
 import { withTenant, type TenantTx } from "@/lib/tenant-context";
 import type { CurrentUser } from "@/modules/auth/service";
 import { cashSalesTotal, findOpenShiftOfUser, findRegister, findShift, listRegisters, shiftSelect } from "./queries";
+import { tryEnqueueDailyReport } from "@/modules/notifications/enqueue";
 import { closeShiftSchema, openShiftSchema, shiftIdSchema } from "./schema";
 
 type ShiftRow = {
@@ -108,6 +109,8 @@ export async function closeShift(actor: CurrentUser, rawId: string, raw: unknown
     const closed = await findShift(tx, id);
     return closed!;
   });
+  // Ежедневный отчёт в очередь: один на магазин и день, ошибка очереди закрытие смены не отменяет.
+  await tryEnqueueDailyReport(actor.tenantId, id);
   return toShiftDto(row);
 }
 

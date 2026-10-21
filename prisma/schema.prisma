@@ -41,6 +41,10 @@ model Tenant {
   saleItems      SaleItem[]
   payments       Payment[]
 
+  notificationRecipients NotificationRecipient[]
+  telegramLinkCodes      TelegramLinkCode[]
+  dailyReports           DailyReport[]
+  notificationOutbox     NotificationOutbox[]
   @@map("tenants")
 }
 
@@ -59,6 +63,7 @@ model Store {
   stockMovements StockMovement[]
   stockBalances  StockBalance[]
   sales          Sale[]
+  dailyReports DailyReport[]
 
   // Нужен для составного FK User -> Store (магазин пользователя из того же tenant).
   @@unique([id, tenantId])
@@ -86,6 +91,9 @@ model User {
   purchases      Purchase[]
   stockMovements StockMovement[]
   sales          Sale[]
+  notificationRecipients NotificationRecipient[]
+  telegramLinkCodes      TelegramLinkCode[]
+  notificationOutbox     NotificationOutbox[]
 
   // Нужен для составного FK Session -> User (сессия того же tenant, что и пользователь).
   @@unique([id, tenantId])
@@ -512,4 +520,94 @@ model PlatformAudit {
   @@index([adminId, createdAt])
   @@index([leadId])
   @@map("platform_audit")
+}
+
+// ---- Telegram-уведомления (умный склад, этап Б). Правило D25: tenant_id + RLS. ----
+
+model NotificationRecipient {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId  String    @map("tenant_id") @db.Uuid
+  userId    String    @unique @map("user_id") @db.Uuid
+  // Для кладовщика: разрешение владельца. Для владельца и администратора — по умолчанию включено.
+  enabled   Boolean   @default(true)
+  chatId    BigInt?   @map("chat_id")
+  locale    String    @default("ru")
+  linkedAt  DateTime? @map("linked_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  user   User   @relation(fields: [userId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  @@unique([id, tenantId])
+  @@unique([tenantId, chatId])
+  @@map("notification_recipients")
+}
+
+model TelegramLinkCode {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId  String    @map("tenant_id") @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  // В БД только SHA-256 кода; сам код виден пользователю один раз (в ссылке на бота).
+  codeHash  String    @unique @map("code_hash")
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  user   User   @relation(fields: [userId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("telegram_link_codes")
+}
+
+// Снимок ежедневного отчёта: один на магазин и дату (дата по открытию смены, Asia/Tashkent).
+model DailyReport {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  storeId    String   @map("store_id") @db.Uuid
+  reportDate DateTime @map("report_date") @db.Date
+  shiftId    String?  @map("shift_id") @db.Uuid
+  snapshot   Json
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  tenant Tenant               @relation(fields: [tenantId], references: [id])
+  store  Store                @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  outbox NotificationOutbox[]
+
+  @@unique([storeId, reportDate])
+  @@unique([id, tenantId])
+  @@map("daily_reports")
+}
+
+model NotificationOutbox {
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId      String    @map("tenant_id") @db.Uuid
+  reportId      String    @map("report_id") @db.Uuid
+  userId        String    @map("user_id") @db.Uuid
+  status        String    @default("PENDING")
+  attempts      Int       @default(0)
+  nextAttemptAt DateTime  @default(now()) @map("next_attempt_at") @db.Timestamptz(3)
+  lockedUntil   DateTime? @map("locked_until") @db.Timestamptz(3)
+  lastError     String?   @map("last_error")
+  sentAt        DateTime? @map("sent_at") @db.Timestamptz(3)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant Tenant      @relation(fields: [tenantId], references: [id])
+  report DailyReport @relation(fields: [reportId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  user   User        @relation(fields: [userId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  @@unique([reportId, userId])
+  @@index([status, nextAttemptAt])
+  @@index([tenantId, createdAt])
+  @@map("notification_outbox")
+}
+
+// Смещение опроса Telegram. Одна строка, без данных магазинов; у pos_app нет прав (функции telegram_poll_*).
+model TelegramPollState {
+  id           Int    @id @default(1) @db.SmallInt
+  lastUpdateId BigInt @default(0) @map("last_update_id")
+
+  @@map("telegram_poll_state")
 }
