@@ -443,10 +443,71 @@ model Lead {
   status        String   @default("NEW")
   source        String   @default("landing")
   ipHash        String   @map("ip_hash")
+  adminNote     String   @default("") @map("admin_note")
+  handledBy     String?  @map("handled_by") @db.Uuid
+  handledAt     DateTime? @map("handled_at") @db.Timestamptz(3)
   createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  handler PlatformAdmin? @relation(fields: [handledBy], references: [id], onDelete: SetNull)
 
   @@index([ipHash, createdAt])
   @@index([status, createdAt])
   @@map("leads")
+}
+
+// Администраторы продукта (этап 3): отдельная личность, не пользователи магазинов, без tenant_id.
+// У pos_app нет прав на эти таблицы; доступ только через функции admin_* (миграция platform_admin).
+model PlatformAdmin {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  login        String   @unique
+  passwordHash String   @map("password_hash")
+  fullName     String   @map("full_name")
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  sessions PlatformSession[]
+  audits   PlatformAudit[]
+  leads    Lead[]
+
+  @@map("platform_admins")
+}
+
+model PlatformSession {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  adminId    String   @map("admin_id") @db.Uuid
+  tokenHash  String   @unique @map("token_hash")
+  expiresAt  DateTime @map("expires_at") @db.Timestamptz(3)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  lastSeenAt DateTime @default(now()) @map("last_seen_at") @db.Timestamptz(3)
+
+  admin PlatformAdmin @relation(fields: [adminId], references: [id], onDelete: Cascade)
+
+  @@index([adminId])
+  @@map("platform_sessions")
+}
+
+model PlatformLoginAttempt {
+  login       String    @id
+  failedCount Int       @default(0) @map("failed_count")
+  lockedUntil DateTime? @map("locked_until") @db.Timestamptz(3)
+  updatedAt   DateTime  @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@map("platform_login_attempts")
+}
+
+model PlatformAudit {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  adminId   String   @map("admin_id") @db.Uuid
+  action    String
+  leadId    String?  @map("lead_id") @db.Uuid
+  detail    Json?    @db.JsonB
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  admin PlatformAdmin @relation(fields: [adminId], references: [id], onDelete: Restrict)
+
+  @@index([adminId, createdAt])
+  @@index([leadId])
+  @@map("platform_audit")
 }

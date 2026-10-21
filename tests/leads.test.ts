@@ -35,7 +35,7 @@ function post(body: unknown, headers: Record<string, string | null> = {}) {
 }
 
 async function rows() {
-  const { rows: r } = await db.query("SELECT * FROM leads ORDER BY created_at");
+  const { rows: r } = await db.query("SELECT * FROM leads WHERE source = 'landing' ORDER BY created_at");
   return r;
 }
 
@@ -52,7 +52,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   process.env.LEADS_API_KEY = KEY;
-  await db.query("DELETE FROM leads");
+  await db.query("DELETE FROM leads WHERE source = 'landing'");
 });
 
 describe("POST /api/v1/leads", () => {
@@ -89,7 +89,7 @@ describe("POST /api/v1/leads", () => {
   it("телефон принимается в разных форматах и приводится к +998XXXXXXXXX", async () => {
     let ip = 0;
     for (const phone of ["901234567", "998901234567", "+998-90-123-45-67", "(90) 123 45 67"]) {
-      await db.query("DELETE FROM leads");
+      await db.query("DELETE FROM leads WHERE source = 'landing'");
       const res = await post({ ...GOOD, phone }, { "x-client-ip": `198.51.100.${++ip}` });
       expect(res.status).toBe(201);
       expect((await rows())[0].phone).toBe("+998901234567");
@@ -155,16 +155,16 @@ describe("POST /api/v1/leads", () => {
 
   it("заявка в работе (IN_PROGRESS) тоже считается открытой", async () => {
     await post(GOOD);
-    await db.query("UPDATE leads SET status = 'IN_PROGRESS'");
+    await db.query("UPDATE leads SET status = 'IN_PROGRESS' WHERE source = 'landing'");
     await post(GOOD, { "x-client-ip": "198.51.100.9" });
     expect(await rows()).toHaveLength(1);
   });
 
   it("после CONNECTED или REJECTED тот же телефон может подать новую заявку", async () => {
     await post(GOOD);
-    await db.query("UPDATE leads SET status = 'REJECTED'");
+    await db.query("UPDATE leads SET status = 'REJECTED' WHERE source = 'landing'");
     await post(GOOD, { "x-client-ip": "198.51.100.9" });
-    await db.query("UPDATE leads SET status = 'CONNECTED' WHERE status = 'NEW'");
+    await db.query("UPDATE leads SET status = 'CONNECTED' WHERE source = 'landing' AND status = 'NEW'");
     await post(GOOD, { "x-client-ip": "198.51.100.10" });
     const all = await rows();
     expect(all).toHaveLength(3);
@@ -187,7 +187,7 @@ describe("POST /api/v1/leads", () => {
 
   it("заявки старше часа в лимит не входят", async () => {
     for (let i = 0; i < 5; i++) await post({ ...GOOD, phone: `9012345${i}0` });
-    await db.query("UPDATE leads SET created_at = now() - interval '2 hours'");
+    await db.query("UPDATE leads SET created_at = now() - interval '2 hours' WHERE source = 'landing'");
     expect((await post({ ...GOOD, phone: "901234599" })).status).toBe(201);
   });
 

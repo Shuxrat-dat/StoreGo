@@ -69,5 +69,8 @@ erDiagram
 Таблица `leads` принадлежит продукту, а не магазину, поэтому `tenant_id` нет. Поля: name, phone (`+998XXXXXXXXX`), store_name, city, products_range (small/medium/large/opening), comment (≤ 1000), intent (demo/callback), plan (start/business/pro или NULL), status (NEW/IN_PROGRESS/CONNECTED/REJECTED), source, ip_hash (HMAC, не сам IP), created_at, updated_at.
 Защита: RLS включена без политик, у роли `pos_app` прав на таблицу нет; запись только через `lead_create()` (SECURITY DEFINER). Частичный уникальный индекс по phone для статусов NEW и IN_PROGRESS (одна открытая заявка на телефон). Лимит 5 новых заявок в час на ip_hash проверяется внутри функции. Заявки содержат персональные данные — срок хранения: Q23.
 
+## Администраторы продукта (PlatformAdmin) — вне tenant
+Таблицы `platform_admins` (login, password_hash argon2id, full_name, is_active), `platform_sessions` (token_hash SHA-256, expires_at, last_seen_at), `platform_login_attempts` (блокировка после 5 неудач на 15 минут), `platform_audit` (admin_id, action, lead_id, detail JSONB). `tenant_id` нет. RLS включена без политик, у роли `pos_app` прав на таблицы нет; доступ только через функции `admin_*` (SECURITY DEFINER), которые сами проверяют сессию по хэшу токена (внутренняя `admin_require` для `pos_app` недоступна). В `leads` добавлены `admin_note` (≤ 2000), `handled_by`, `handled_at`.
+
 ## Заложено на будущее (в демо не реализуем)
 Batch (партии, сроки), SerialNumber (IMEI), ProductVariant, Customer, LoyaltyAccount, Expense, Branch-перемещения, Subscription.

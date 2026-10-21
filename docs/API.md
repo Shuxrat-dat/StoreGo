@@ -67,6 +67,17 @@ POST /leads — вызывает только сервер лендинга. З�
 Ошибки: `UNAUTHENTICATED` 401 (нет или неверный ключ), `VALIDATION_ERROR` 422, `RATE_LIMITED` 429 (не более 5 новых заявок в час с одного IP), `INTERNAL` 500 (ключ на сервере не задан — приём выключен).
 Чтение заявок и смена статусов — будущая админка продукта (в этом этапе нет).
 
+## Админка продукта (этап 3)
+Отдельная личность: администратор продукта, не пользователь магазина. Cookie `admin_session` (HttpOnly, SameSite=Strict), сессия 8 часов без продления. Изменяющие запросы (POST, PATCH) требуют заголовок `Origin` того же хоста, иначе `FORBIDDEN` 403. Регистрации через API нет: первого администратора создаёт команда `npm run admin:create` на сервере.
+| Метод | Путь | Описание |
+|---|---|---|
+| POST | /admin/auth/login | `{login, password}` → `{admin:{id,login,fullName}}` + cookie. Неверные данные — `UNAUTHENTICATED` (одинаково для логина и пароля), 5 неудач — `RATE_LIMITED` 15 минут |
+| POST | /admin/auth/logout | Гасит сессию |
+| GET | /admin/auth/me | Текущий администратор |
+| GET | /admin/leads?status=&q=&page= | Заявки (по 20, новые сверху): `{items, total, page, pageSize, counts}`; `q` — подстрока имени, телефона, магазина или города |
+| PATCH | /admin/leads/:id | `{status?, note?}` — статус и/или заметка (до 2000). Вручную: NEW↔IN_PROGRESS, NEW или IN_PROGRESS → REJECTED, REJECTED → NEW; CONNECTED вручную нельзя (422); недопустимый переход или занятый телефон — `CONFLICT` 409 |
+Страницы: `/admin/login`, `/admin/leads` (ru и uz-Latn). Все изменения пишутся в журнал `platform_audit`.
+
 ## Отчёты (OWNER, ADMIN; прибыль — по настройке)
 GET /reports/summary?from=&to= → `{revenue, cost, profit, receiptsCount}`
 GET /reports/daily?from=&to= · GET /reports/products?from=&to=
