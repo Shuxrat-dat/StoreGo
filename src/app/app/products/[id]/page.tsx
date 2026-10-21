@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { ProductForm } from "@/components/catalog/product-form";
 import { AppError } from "@/lib/errors";
+import { getStockAlertT } from "@/lib/i18n/stockalert-server";
 import { can } from "@/lib/permissions";
 import { getSessionUser } from "@/lib/session";
 import { getCategories, getProduct, getUnits } from "@/modules/catalog/service";
@@ -19,9 +20,15 @@ export default async function EditProductPage({ params }: PageProps<"/app/produc
   if (!product) notFound();
 
   const [units, categories] = await Promise.all([getUnits(user), getCategories(user)]);
+  const { t: ta } = await getStockAlertT();
   return (
     <main className="mx-auto w-full max-w-md flex-1 px-4 py-6">
-      <ProductForm units={units} categories={categories} product={product} />
+      <ProductForm
+        units={units}
+        categories={categories}
+        product={product}
+        minStockLabels={{ label: ta("minStock.label"), hint: ta("minStock.hint"), error: ta("minStock.error") }}
+      />
     </main>
   );
 }

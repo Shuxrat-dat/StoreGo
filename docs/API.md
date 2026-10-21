@@ -24,6 +24,7 @@ GET/POST /users · PATCH /users/:id · DELETE /users/:id (деактивация
 | GET | /products?search=&barcode=&page= | все (закупочная цена скрыта для CASHIER) |
 | POST/PATCH | /products, /products/:id | OWNER, ADMIN |
 | POST | /products/:id/barcodes | OWNER, ADMIN |
+| — | поле `minStock` в POST и PATCH /products | Минимальный остаток (по умолчанию `"0"` — не контролировать); для штучных единиц только целое |
 | POST | /products/import | OWNER, ADMIN — multipart CSV/XLSX; ответ: `{created, updated, errors:[{row, message}]}` |
 | GET | /products/by-barcode/:code | все — для кассы; разбирает весовой код |
 
@@ -36,6 +37,7 @@ GET/POST /users · PATCH /users/:id · DELETE /users/:id (деактивация
 | GET | /stock?search=&negative=true | Остатки |
 | GET | /stock/movements?productId= | История движений (OWNER, ADMIN, STOREKEEPER) |
 | POST | /stock/recalc | Пересчёт остатков магазина из журнала движений → `{fixed}` |
+| GET | /stock/low | Товары, у которых остаток не больше минимального (`minStock` > 0): `{items:[{productId,name,unitCode,qty,minStock}], total}`, сначала с большей нехваткой (OWNER, ADMIN, STOREKEEPER). Закупочных цен нет |
 
 ## Смены
 | GET | /registers | Кассы магазина пользователя (OWNER, ADMIN, CASHIER) |

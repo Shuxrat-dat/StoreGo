@@ -6,7 +6,7 @@ import { requestJson } from "@/components/auth/api";
 import { FormField } from "@/components/auth/form-field";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/lib/i18n/client";
-import { moneySchema } from "@/modules/catalog/schema";
+import { moneySchema, quantitySchema } from "@/modules/catalog/schema";
 import { SelectField } from "./select-field";
 
 export type UnitOption = { id: string; code: string; allowsFraction: boolean };
@@ -18,16 +18,18 @@ export type ProductValues = {
   unitId: string;
   isWeighed: boolean;
   salePrice: string;
+  minStock: string;
   isActive: boolean;
   barcodes: string[];
 };
+export type MinStockLabels = { label: string; hint: string; error: string };
 
-type Props = { units: UnitOption[]; categories: CategoryOption[]; product?: ProductValues };
-type Errors = Partial<Record<"name" | "salePrice" | "unitId" | "barcodes" | "newBarcode" | "form", string>>;
+type Props = { units: UnitOption[]; categories: CategoryOption[]; product?: ProductValues; minStockLabels: MinStockLabels };
+type Errors = Partial<Record<"name" | "salePrice" | "minStock" | "unitId" | "barcodes" | "newBarcode" | "form", string>>;
 
 const BARCODE_RE = /^[0-9A-Za-z-]{4,32}$/;
 
-export function ProductForm({ units, categories, product }: Props) {
+export function ProductForm({ units, categories, product, minStockLabels }: Props) {
   const router = useRouter();
   const { t, unit } = useT();
   const [name, setName] = useState(product?.name ?? "");
@@ -35,6 +37,7 @@ export function ProductForm({ units, categories, product }: Props) {
   const [unitId, setUnitId] = useState(product?.unitId ?? units.find((u) => u.code === "pcs")?.id ?? units[0]?.id ?? "");
   const [isWeighed, setIsWeighed] = useState(product?.isWeighed ?? false);
   const [salePrice, setSalePrice] = useState(product?.salePrice ?? "");
+  const [minStock, setMinStock] = useState(product?.minStock ?? "0");
   const [isActive, setIsActive] = useState(product?.isActive ?? true);
   const [barcodesText, setBarcodesText] = useState("");
   const [barcodes, setBarcodes] = useState(product?.barcodes ?? []);
@@ -48,6 +51,7 @@ export function ProductForm({ units, categories, product }: Props) {
     const next: Errors = {};
     if (!name.trim()) next.name = t("error.field.required");
     if (!moneySchema.safeParse(salePrice).success) next.salePrice = t("error.field.price");
+    if (!quantitySchema.safeParse(minStock).success) next.minStock = minStockLabels.error;
     if (isWeighed && !selectedUnit?.allowsFraction) next.unitId = t("error.field.weighedUnit");
     if (!product) {
       const lines = barcodesText.split("\n").map((l) => l.trim()).filter(Boolean);
@@ -63,7 +67,7 @@ export function ProductForm({ units, categories, product }: Props) {
     if (Object.keys(next).length > 0) return;
 
     setPending(true);
-    const common = { name, categoryId: categoryId || null, unitId, isWeighed, salePrice };
+    const common = { name, categoryId: categoryId || null, unitId, isWeighed, salePrice, minStock };
     const result = product
       ? await requestJson("PATCH", `products/${product.id}`, { ...common, isActive })
       : await requestJson("POST", "products", {
@@ -140,6 +144,15 @@ export function ProductForm({ units, categories, product }: Props) {
         value={salePrice}
         onChange={setSalePrice}
         error={errors.salePrice}
+        disabled={pending}
+      />
+      <FormField
+        id="minStock"
+        label={minStockLabels.label}
+        hint={minStockLabels.hint}
+        value={minStock}
+        onChange={setMinStock}
+        error={errors.minStock}
         disabled={pending}
       />
       {product ? (

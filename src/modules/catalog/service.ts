@@ -13,6 +13,7 @@ import {
   createProductSchema,
   createUnitSchema,
   idParamSchema,
+  isQuantityAllowed,
   listProductsSchema,
   updateProductSchema,
 } from "./schema";
@@ -25,6 +26,7 @@ type ProductRow = {
   unitId: string;
   isWeighed: boolean;
   salePrice: Money;
+  minStock: Money;
   avgCost?: Money;
   isActive: boolean;
   imageUrl: string | null;
@@ -43,6 +45,7 @@ function toProductDto(row: ProductRow) {
     allowsFraction: row.unit.allowsFraction,
     isWeighed: row.isWeighed,
     salePrice: row.salePrice.toFixed(2),
+    minStock: row.minStock.toFixed(3),
     ...(row.avgCost ? { avgCost: row.avgCost.toFixed(2) } : {}),
     isActive: row.isActive,
     imageUrl: row.imageUrl,
@@ -150,6 +153,9 @@ export async function createProduct(actor: CurrentUser, raw: unknown) {
       if (input.isWeighed && !unit.allowsFraction) {
         throw new AppError("VALIDATION_ERROR", "A weighed product needs a unit that allows fractions");
       }
+      if (!isQuantityAllowed(unit.allowsFraction, input.minStock)) {
+        throw new AppError("VALIDATION_ERROR", "Minimum stock is not allowed for the product unit");
+      }
       if (input.categoryId && !(await findCategory(tx, input.categoryId))) {
         throw new AppError("VALIDATION_ERROR", "Unknown category");
       }
@@ -161,6 +167,7 @@ export async function createProduct(actor: CurrentUser, raw: unknown) {
           unitId: input.unitId,
           isWeighed: input.isWeighed,
           salePrice: input.salePrice,
+          minStock: input.minStock,
           imageUrl: input.imageUrl ?? null,
         },
       });
@@ -189,6 +196,9 @@ export async function updateProduct(actor: CurrentUser, rawId: unknown, raw: unk
     if (!unit) throw new AppError("VALIDATION_ERROR", "Unknown unit");
     if ((input.isWeighed ?? existing.isWeighed) && !unit.allowsFraction) {
       throw new AppError("VALIDATION_ERROR", "A weighed product needs a unit that allows fractions");
+    }
+    if (!isQuantityAllowed(unit.allowsFraction, input.minStock ?? existing.minStock.toFixed(3))) {
+      throw new AppError("VALIDATION_ERROR", "Minimum stock is not allowed for the product unit");
     }
     if (input.categoryId && !(await findCategory(tx, input.categoryId))) {
       throw new AppError("VALIDATION_ERROR", "Unknown category");

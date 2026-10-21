@@ -58,3 +58,17 @@ export async function totalQty(tx: TenantTx, productId: string): Promise<Prisma.
 export async function lockNumbering(tx: TenantTx, tenantId: string, kind: string): Promise<void> {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`${tenantId}:${kind}`}))`;
 }
+
+export type LowStockRow = { id: string; name: string; unit_code: string; qty: Prisma.Decimal; min_stock: Prisma.Decimal };
+
+// Активные товары с минимумом > 0, у которых остаток магазина не больше минимума (нет строки остатка = 0).
+// Сначала самая большая нехватка. Вызывается внутри withTenant (RLS по tenant).
+export async function lowStockRows(tx: TenantTx, storeId: string) {
+  return tx.$queryRaw<LowStockRow[]>`
+    SELECT p.id, p.name, u.code AS unit_code, COALESCE(b.qty, 0) AS qty, p.min_stock
+    FROM products p
+    JOIN units u ON u.id = p.unit_id
+    LEFT JOIN stock_balances b ON b.product_id = p.id AND b.store_id = ${storeId}::uuid
+    WHERE p.is_active AND p.min_stock > 0 AND COALESCE(b.qty, 0) <= p.min_stock
+    ORDER BY (p.min_stock - COALESCE(b.qty, 0)) DESC, p.name`;
+}

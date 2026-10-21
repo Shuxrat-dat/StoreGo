@@ -3,6 +3,7 @@ import { AppError } from "@/lib/errors";
 import { assertCan, can } from "@/lib/permissions";
 import { withTenant } from "@/lib/tenant-context";
 import type { CurrentUser } from "@/modules/auth/service";
+import { lowStockRows } from "./queries";
 import { listMovementsSchema, listStockSchema } from "./schema";
 
 function requireStore(actor: CurrentUser): string {
@@ -26,6 +27,7 @@ export async function listStock(actor: CurrentUser, raw: unknown) {
         id: true,
         name: true,
         salePrice: true,
+        minStock: true,
         avgCost: includeCost,
         unit: { select: { code: true } },
         stockBalances: { where: { storeId }, select: { qty: true } },
@@ -43,6 +45,8 @@ export async function listStock(actor: CurrentUser, raw: unknown) {
         unitCode: p.unit.code,
         qty: qty.toFixed(3),
         salePrice: p.salePrice.toFixed(2),
+        minStock: p.minStock.toFixed(3),
+        low: p.minStock.gt(0) && qty.lte(p.minStock),
         ...(includeCost && p.avgCost ? { avgCost: p.avgCost.toFixed(2) } : {}),
       };
     })
@@ -91,6 +95,23 @@ export async function getPosCatalog(actor: CurrentUser) {
 
 export type PosProduct = Awaited<ReturnType<typeof getPosCatalog>>["products"][number];
 export type PosCategory = Awaited<ReturnType<typeof getPosCatalog>>["categories"][number];
+
+// Товары, которых мало: остаток не больше минимального (минимум > 0). Закупочных цен здесь нет.
+export async function listLowStock(actor: CurrentUser) {
+  assertCan(actor, "stock.manage");
+  const storeId = requireStore(actor);
+  const rows = await withTenant(actor.tenantId, (tx) => lowStockRows(tx, storeId));
+  return {
+    items: rows.map((r) => ({
+      productId: r.id,
+      name: r.name,
+      unitCode: r.unit_code,
+      qty: r.qty.toFixed(3),
+      minStock: r.min_stock.toFixed(3),
+    })),
+    total: rows.length,
+  };
+}
 
 // История движений товара в магазине пользователя (последние 200).
 export async function listMovements(actor: CurrentUser, raw: unknown) {

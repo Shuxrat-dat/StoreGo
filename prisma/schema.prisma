@@ -169,6 +169,8 @@ model Product {
   salePrice  Decimal  @map("sale_price") @db.Decimal(14, 2)
   // Средневзвешенная себестоимость; обновляется приходами (T8), через API не задаётся.
   avgCost    Decimal  @default(0) @map("avg_cost") @db.Decimal(14, 2)
+  // Минимальный остаток: когда остаток не больше него, товар попадает в список «мало на складе». 0 — не контролировать.
+  minStock   Decimal  @default(0) @map("min_stock") @db.Decimal(14, 3)
   isActive   Boolean  @default(true) @map("is_active")
   // Только локальный файл из public/products (CHECK в БД, миграция product_image).
   imageUrl   String?  @map("image_url")

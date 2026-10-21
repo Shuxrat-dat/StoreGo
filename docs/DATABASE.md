@@ -56,6 +56,7 @@ erDiagram
 - UNIQUE (store_id, product_id) на StockBalance.
 - Индексы: Sale(tenant_id, created_at), StockMovement(tenant_id, product_id, created_at), Product(tenant_id, name).
 - CHECK: qty > 0 в PurchaseItem и SaleItem; суммы ≥ 0.
+- Product.min_stock NUMERIC(14,3) NOT NULL DEFAULT 0, CHECK ≥ 0 (минимальный остаток; 0 — не контролировать).
 - RLS-политика на каждую таблицу с `tenant_id`.
 
 ## Правила целостности

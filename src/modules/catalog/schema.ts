@@ -34,6 +34,8 @@ export const createProductSchema = z.object({
   unitId: id,
   isWeighed: z.boolean().default(false),
   salePrice: moneySchema,
+  // Минимальный остаток (0 — не контролировать); для штучных единиц — только целое.
+  minStock: quantitySchema.default("0"),
   barcodes: z.array(barcodeCode).max(20).default([]),
   imageUrl: imageUrl.nullish(),
 });
@@ -45,6 +47,7 @@ export const updateProductSchema = z
     unitId: id,
     isWeighed: z.boolean(),
     salePrice: moneySchema,
+    minStock: quantitySchema,
     isActive: z.boolean(),
     imageUrl: imageUrl.nullable(),
   })

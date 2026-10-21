@@ -2,9 +2,11 @@ import { redirect } from "next/navigation";
 import { PurchaseForm } from "@/components/stock/purchase-form";
 import { formatMoney } from "@/lib/format";
 import { getT } from "@/lib/i18n/server";
+import { getStockAlertT } from "@/lib/i18n/stockalert-server";
 import { can } from "@/lib/permissions";
 import { getSessionUser } from "@/lib/session";
-import { listStock } from "@/modules/inventory/service";
+import { formatLowStockDigest } from "@/modules/notifications/digest";
+import { listLowStock, listStock } from "@/modules/inventory/service";
 import { getSuppliers, listPurchases } from "@/modules/purchasing/service";
 
 // "20.000" → "20", "1.500" → "1,5" (количество из API всегда с тремя знаками).
@@ -16,13 +18,17 @@ export default async function StockPage() {
   const user = await getSessionUser();
   if (!user) redirect("/login");
   if (!can(user, "stock.manage")) redirect("/app");
-  const { t, unit } = await getT();
-  const [stock, suppliers, purchases] = await Promise.all([
+  const { t, unit, locale } = await getT();
+  const { t: ta } = await getStockAlertT();
+  const [stock, low, suppliers, purchases] = await Promise.all([
     listStock(user, {}),
+    listLowStock(user),
     getSuppliers(user),
     listPurchases(user),
   ]);
   const suffix = t("money.suffix");
+  const today = new Intl.DateTimeFormat("ru-RU", { timeZone: "Asia/Tashkent", day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date());
+  const digest = formatLowStockDigest({ locale, storeName: user.storeName ?? "", date: today, items: low.items });
 
   return (
     <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-8 px-4 py-6">
@@ -44,7 +50,10 @@ export default async function StockPage() {
           <ul className="flex flex-col divide-y rounded-lg border">
             {stock.items.map((s) => (
               <li key={s.productId} className="flex items-center justify-between gap-3 px-4 py-3">
-                <span className="min-w-0 truncate font-medium">{s.name}</span>
+                <span className="min-w-0 truncate font-medium">
+                  {s.name}
+                  {s.low && <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">{ta("lowstock.badge")}</span>}
+                </span>
                 <span className="shrink-0 text-right">
                   <span className={`font-semibold tabular-nums ${s.qty.startsWith("-") ? "text-red-600" : ""}`}>
                     {qtyText(s.qty)} {unit(s.unitCode)}
@@ -58,6 +67,18 @@ export default async function StockPage() {
               </li>
             ))}
           </ul>
+        )}
+      </section>
+
+      <section className="flex flex-col gap-3">
+        <h2 className="text-xl font-semibold">{ta("lowstock.title")}</h2>
+        {digest ? (
+          <>
+            <p className="text-sm text-neutral-500">{ta("lowstock.preview.hint")}</p>
+            <pre className="whitespace-pre-wrap rounded-lg border bg-neutral-50 p-4 text-sm dark:bg-neutral-900">{digest.text}</pre>
+          </>
+        ) : (
+          <p className="text-neutral-500">{ta("lowstock.empty")}</p>
         )}
       </section>
 
