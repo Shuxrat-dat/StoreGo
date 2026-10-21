@@ -1,6 +1,6 @@
 import { Prisma } from "@/generated/prisma/client";
 import { AppError } from "@/lib/errors";
-import { assertCan } from "@/lib/permissions";
+import { assertCan, can } from "@/lib/permissions";
 import { withTenant, type TenantTx } from "@/lib/tenant-context";
 import type { CurrentUser } from "@/modules/auth/service";
 import { isQuantityAllowed } from "@/modules/catalog/schema";
@@ -203,11 +203,18 @@ export async function listRefunds(actor: CurrentUser, rawSaleId: string) {
   assertCan(actor, "revenue.view", { shiftOwnerId: data.shift.userId });
 
   const refundedQty = new Map<string, Prisma.Decimal>();
-  for (const r of data.refunds) for (const i of r.items) refundedQty.set(i.saleItemId, (refundedQty.get(i.saleItemId) ?? ZERO).plus(i.qty));
+  const refundedAmount = new Map<string, Prisma.Decimal>();
+  for (const r of data.refunds) {
+    for (const i of r.items) {
+      refundedQty.set(i.saleItemId, (refundedQty.get(i.saleItemId) ?? ZERO).plus(i.qty));
+      refundedAmount.set(i.saleItemId, (refundedAmount.get(i.saleItemId) ?? ZERO).plus(i.lineTotal));
+    }
+  }
   return {
     saleId,
     items: data.items.map((i) => {
       const done = refundedQty.get(i.id) ?? ZERO;
+      const doneAmount = refundedAmount.get(i.id) ?? ZERO;
       return {
         saleItemId: i.id,
         productId: i.productId,
@@ -216,6 +223,10 @@ export async function listRefunds(actor: CurrentUser, rawSaleId: string) {
         qty: i.qty.toFixed(3),
         refundedQty: done.toFixed(3),
         remainingQty: i.qty.minus(done).toFixed(3),
+        unitPrice: i.unitPrice.toFixed(2),
+        lineTotal: i.lineTotal.toFixed(2),
+        refundedAmount: doneAmount.toFixed(2),
+        remainingAmount: i.lineTotal.minus(doneAmount).toFixed(2),
       };
     }),
     refunds: data.refunds.map(toRefundDto),
@@ -234,4 +245,21 @@ export async function setRefundPermission(actor: CurrentUser, rawUserId: string,
     await tx.user.update({ where: { id: userId }, data: { refundAllowed: allowed } });
     return { userId, refundAllowed: allowed };
   });
+}
+
+// Может ли пользователь оформлять возвраты (для показа кнопки; сервер проверяет право при каждом возврате).
+export async function getRefundAccess(actor: CurrentUser): Promise<boolean> {
+  if (can(actor, "sales.refund")) return true;
+  if (actor.role !== "CASHIER") return false;
+  const me = await withTenant(actor.tenantId, (tx) => tx.user.findUnique({ where: { id: actor.id }, select: { refundAllowed: true } }));
+  return can(actor, "sales.refund", { refundGranted: me?.refundAllowed === true });
+}
+
+// Сумма возвратов по чекам списка: для пометки «Возврат» на странице «Чеки». Права — как у самих чеков (их список уже отфильтрован).
+export async function refundedTotals(actor: CurrentUser, saleIds: string[]): Promise<Record<string, string>> {
+  if (saleIds.length === 0) return {};
+  const rows = await withTenant(actor.tenantId, (tx) =>
+    tx.refund.groupBy({ by: ["saleId"], where: { saleId: { in: saleIds } }, _sum: { total: true } }),
+  );
+  return Object.fromEntries(rows.map((r) => [r.saleId, (r._sum.total ?? ZERO).toFixed(2)]));
 }

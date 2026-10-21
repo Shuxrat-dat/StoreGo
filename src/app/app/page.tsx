@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { LogoutButton } from "@/components/auth/logout-button";
 import { getNotifyT } from "@/lib/i18n/notify-server";
+import { getRefundT } from "@/lib/i18n/refund-server";
 import { getT } from "@/lib/i18n/server";
 import { can } from "@/lib/permissions";
 import { getSessionUser } from "@/lib/session";
@@ -12,6 +13,7 @@ export default async function AppHomePage() {
   if (!user) redirect("/login");
   const { t } = await getT();
   const { t: tn } = await getNotifyT();
+  const { t: tr } = await getRefundT();
 
   return (
     <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center gap-6 px-4 py-8">
@@ -39,6 +41,11 @@ export default async function AppHomePage() {
         {can(user, "stock.manage") && (
           <Link href="/app/stock" className="underline underline-offset-4">
             {t("home.stock")}
+          </Link>
+        )}
+        {can(user, "revenue.view", { shiftOwnerId: user.id }) && (
+          <Link href="/app/receipts" className="underline underline-offset-4">
+            {tr("nav.receipts")}
           </Link>
         )}
         <Link href="/app/products" className="underline underline-offset-4">
