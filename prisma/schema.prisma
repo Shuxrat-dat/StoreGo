@@ -426,3 +426,27 @@ model Payment {
   @@index([saleId])
   @@map("payments")
 }
+
+// Заявки с лендинга. Без tenant_id: принадлежат продукту. Запись только через lead_create(),
+// у pos_app нет прав на таблицу (миграция leads). Частичный уникальный индекс по phone (открытые
+// заявки) существует только в SQL.
+model Lead {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name          String
+  phone         String
+  storeName     String   @map("store_name")
+  city          String
+  productsRange String   @map("products_range")
+  comment       String   @default("")
+  intent        String
+  plan          String?
+  status        String   @default("NEW")
+  source        String   @default("landing")
+  ipHash        String   @map("ip_hash")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([ipHash, createdAt])
+  @@index([status, createdAt])
+  @@map("leads")
+}

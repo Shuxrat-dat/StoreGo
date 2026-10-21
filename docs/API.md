@@ -60,6 +60,13 @@ POST /sales — тело:
 Остаток НЕ блокирует продажу.
 GET /sales, GET /sales/:id
 
+## Заявки с лендинга (публичный приём, этап 2)
+POST /leads — вызывает только сервер лендинга. Заголовки: `x-lead-api-key` (= `LEADS_API_KEY`), `x-client-ip` (IP посетителя). Сессия не нужна.
+Тело: `{ name, phone, storeName, city, productsRange: "small|medium|large|opening", comment?, intent: "demo|callback", plan?: "start|business|pro" }`. Телефон приводится к `+998XXXXXXXXX`; лишние поля игнорируются.
+Ответ 201 `{ "ok": true }` — всегда, и для новой заявки, и для повтора открытой заявки с тем же телефоном (дубль не создаётся, наличие чужой заявки не раскрывается).
+Ошибки: `UNAUTHENTICATED` 401 (нет или неверный ключ), `VALIDATION_ERROR` 422, `RATE_LIMITED` 429 (не более 5 новых заявок в час с одного IP), `INTERNAL` 500 (ключ на сервере не задан — приём выключен).
+Чтение заявок и смена статусов — будущая админка продукта (в этом этапе нет).
+
 ## Отчёты (OWNER, ADMIN; прибыль — по настройке)
 GET /reports/summary?from=&to= → `{revenue, cost, profit, receiptsCount}`
 GET /reports/daily?from=&to= · GET /reports/products?from=&to=
