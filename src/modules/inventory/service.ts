@@ -1,0 +1,144 @@
+import { Prisma } from "@/generated/prisma/client";
+import { AppError } from "@/lib/errors";
+import { assertCan, can } from "@/lib/permissions";
+import { withTenant } from "@/lib/tenant-context";
+import type { CurrentUser } from "@/modules/auth/service";
+import { listMovementsSchema, listStockSchema } from "./schema";
+
+function requireStore(actor: CurrentUser): string {
+  if (!actor.storeId) throw new AppError("VALIDATION_ERROR", "User has no store");
+  return actor.storeId;
+}
+
+// Остатки магазина пользователя по активным товарам. Закупочная цена — только с правом cost.view.
+export async function listStock(actor: CurrentUser, raw: unknown) {
+  assertCan(actor, "catalog.view");
+  const storeId = requireStore(actor);
+  const query = listStockSchema.parse(raw);
+  const includeCost = can(actor, "cost.view");
+  const rows = await withTenant(actor.tenantId, (tx) =>
+    tx.product.findMany({
+      where: {
+        isActive: true,
+        ...(query.search ? { name: { contains: query.search, mode: "insensitive" as const } } : {}),
+      },
+      select: {
+        id: true,
+        name: true,
+        salePrice: true,
+        avgCost: includeCost,
+        unit: { select: { code: true } },
+        stockBalances: { where: { storeId }, select: { qty: true } },
+      },
+      orderBy: { name: "asc" },
+      take: 500,
+    }),
+  );
+  const items = rows
+    .map((p) => {
+      const qty = p.stockBalances[0]?.qty ?? new Prisma.Decimal(0);
+      return {
+        productId: p.id,
+        name: p.name,
+        unitCode: p.unit.code,
+        qty: qty.toFixed(3),
+        salePrice: p.salePrice.toFixed(2),
+        ...(includeCost && p.avgCost ? { avgCost: p.avgCost.toFixed(2) } : {}),
+      };
+    })
+    .filter((i) => query.negative !== "true" || new Prisma.Decimal(i.qty).isNegative());
+  return { items };
+}
+
+// Данные для экрана кассы: активные товары с ценой, единицей, штрихкодами и остатком магазина, и категории.
+// Закупочная цена сюда не попадает.
+export async function getPosCatalog(actor: CurrentUser) {
+  assertCan(actor, "catalog.view");
+  const storeId = requireStore(actor);
+  const { products, categories } = await withTenant(actor.tenantId, async (tx) => ({
+    products: await tx.product.findMany({
+      where: { isActive: true },
+      select: {
+        id: true,
+        name: true,
+        categoryId: true,
+        salePrice: true,
+        imageUrl: true,
+        unit: { select: { code: true, allowsFraction: true } },
+        barcodes: { select: { code: true } },
+        stockBalances: { where: { storeId }, select: { qty: true } },
+      },
+      orderBy: { name: "asc" },
+      take: 2000,
+    }),
+    categories: await tx.category.findMany({ select: { id: true, name: true }, orderBy: { name: "asc" } }),
+  }));
+  return {
+    categories,
+    products: products.map((p) => ({
+      id: p.id,
+      name: p.name,
+      categoryId: p.categoryId,
+      unitCode: p.unit.code,
+      allowsFraction: p.unit.allowsFraction,
+      salePrice: p.salePrice.toFixed(2),
+      imageUrl: p.imageUrl,
+      qty: (p.stockBalances[0]?.qty ?? new Prisma.Decimal(0)).toFixed(3),
+      barcodes: p.barcodes.map((b) => b.code),
+    })),
+  };
+}
+
+export type PosProduct = Awaited<ReturnType<typeof getPosCatalog>>["products"][number];
+export type PosCategory = Awaited<ReturnType<typeof getPosCatalog>>["categories"][number];
+
+// История движений товара в магазине пользователя (последние 200).
+export async function listMovements(actor: CurrentUser, raw: unknown) {
+  assertCan(actor, "stock.manage");
+  const storeId = requireStore(actor);
+  const { productId } = listMovementsSchema.parse(raw);
+  const rows = await withTenant(actor.tenantId, (tx) =>
+    tx.stockMovement.findMany({
+      where: { storeId, productId },
+      orderBy: { createdAt: "desc" },
+      take: 200,
+    }),
+  );
+  const includeCost = can(actor, "cost.view");
+  return {
+    items: rows.map((m) => ({
+      id: m.id,
+      type: m.type,
+      qty: m.qty.toFixed(3),
+      ...(includeCost && m.unitCost ? { unitCost: m.unitCost.toFixed(2) } : {}),
+      refType: m.refType,
+      refId: m.refId,
+      createdAt: m.createdAt.toISOString(),
+    })),
+  };
+}
+
+// Пересчёт кэша остатков магазина из журнала движений. Возвращает, сколько строк было исправлено.
+export async function recalculateStock(actor: CurrentUser) {
+  assertCan(actor, "stock.manage");
+  const storeId = requireStore(actor);
+  return withTenant(actor.tenantId, async (tx) => {
+    const sums = await tx.stockMovement.groupBy({ by: ["productId"], where: { storeId }, _sum: { qty: true } });
+    const balances = await tx.stockBalance.findMany({ where: { storeId } });
+    const expected = new Map(sums.map((s) => [s.productId, s._sum.qty ?? new Prisma.Decimal(0)]));
+    let fixed = 0;
+    for (const b of balances) {
+      const target = expected.get(b.productId) ?? new Prisma.Decimal(0);
+      expected.delete(b.productId);
+      if (!b.qty.equals(target)) {
+        await tx.stockBalance.update({ where: { id: b.id }, data: { qty: target } });
+        fixed++;
+      }
+    }
+    for (const [productId, qty] of expected) {
+      await tx.stockBalance.create({ data: { tenantId: actor.tenantId, storeId, productId, qty } });
+      fixed++;
+    }
+    return { fixed };
+  });
+}

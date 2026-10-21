@@ -1,0 +1,36 @@
+import { redirect } from "next/navigation";
+import { KassaScreen } from "@/components/kassa/kassa-screen";
+import type { MessageKey } from "@/lib/i18n/messages";
+import { getT } from "@/lib/i18n/server";
+import { can } from "@/lib/permissions";
+import { getSessionUser } from "@/lib/session";
+import { getPosCatalog } from "@/modules/inventory/service";
+import { listSales } from "@/modules/sales/service";
+import { getCurrentShift, getRegisters } from "@/modules/shifts/service";
+
+// Экран кассы: смена, каталог с остатками магазина и чеки текущей смены.
+export default async function KassaPage() {
+  const user = await getSessionUser();
+  if (!user) redirect("/login");
+  // Кладовщику экран кассы и смены недоступны (проверка прав также выполняется в сервисах).
+  if (!can(user, "shift.manage")) redirect("/app");
+  const { t } = await getT();
+  const [shift, registers] = await Promise.all([getCurrentShift(user), getRegisters(user)]);
+  const [catalog, sales] = await Promise.all([
+    user.storeId ? getPosCatalog(user) : Promise.resolve({ products: [], categories: [] }),
+    shift ? listSales(user, { shiftId: shift.id }) : Promise.resolve({ items: [] }),
+  ]);
+
+  return (
+    <KassaScreen
+      userName={user.fullName}
+      storeName={user.storeName ?? ""}
+      roleLabel={t(`role.${user.role}` as MessageKey)}
+      shift={shift}
+      registers={registers}
+      products={catalog.products}
+      categories={catalog.categories}
+      recentSales={sales.items}
+    />
+  );
+}

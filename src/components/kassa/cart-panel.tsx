@@ -1,0 +1,398 @@
+"use client";
+
+import {
+  Banknote,
+  Check,
+  CreditCard,
+  Layers,
+  Minus,
+  Plus,
+  ShoppingBasket,
+  Trash2,
+  type LucideIcon,
+} from "lucide-react";
+import { useEffect, useState } from "react";
+import { formatMoney } from "@/lib/format";
+import { useT } from "@/lib/i18n/client";
+import type { MessageKey } from "@/lib/i18n/messages";
+import type { PosProduct } from "@/modules/inventory/service";
+import { ProductThumb } from "./product-thumb";
+import {
+  formatQty,
+  lineSom,
+  money,
+  parseQty,
+  parseSom,
+  stepMilli,
+  type CartLine,
+} from "./cart";
+
+export type PayMethod = "cash" | "card" | "mixed";
+// Готовый к отправке набор оплат и сдача (сдача только для наличных, на сервер не отправляется).
+export type PaymentPlan = {
+  payments: { method: "CASH" | "CARD"; amount: string }[];
+  change: bigint;
+};
+
+const METHODS: { id: PayMethod; icon: LucideIcon }[] = [
+  { id: "cash", icon: Banknote },
+  { id: "card", icon: CreditCard },
+  { id: "mixed", icon: Layers },
+];
+const QUICK_AMOUNTS = [
+  BigInt(50000),
+  BigInt(100000),
+  BigInt(200000),
+  BigInt(500000),
+];
+const SHORT = "[@media(max-height:859px)]";
+const som = (v: bigint) => `${v}.00`;
+
+// Поле количества в строке корзины: можно ввести вес вручную (1,25 кг). Неверный ввод откатывается.
+function QtyInput({
+  line,
+  product,
+  onSetQty,
+}: {
+  line: CartLine;
+  product: PosProduct;
+  onSetQty: (qtyMilli: number) => void;
+}) {
+  const { t, unit } = useT();
+  const [text, setText] = useState(formatQty(line.qtyMilli));
+  function commit() {
+    const qty = parseQty(text, product.allowsFraction);
+    if (qty === null) setText(formatQty(line.qtyMilli));
+    else if (qty !== line.qtyMilli) onSetQty(qty);
+  }
+  return (
+    <label className="flex items-center gap-1">
+      <input
+        inputMode="decimal"
+        value={text}
+        aria-label={`${t("pos.cart.qty")}: ${product.name}`}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) =>
+          e.key === "Enter" && (e.currentTarget as HTMLInputElement).blur()
+        }
+        className="w-12 bg-transparent text-right text-[13px] font-semibold tabular-nums outline-none"
+      />
+      <span className="text-[13px] font-medium text-pos-muted">
+        {unit(product.unitCode)}
+      </span>
+    </label>
+  );
+}
+
+export function CartPanel({
+  lines,
+  byId,
+  paying,
+  onQty,
+  onSetQty,
+  onRemove,
+  onClear,
+  onPay,
+}: {
+  lines: CartLine[];
+  byId: Map<string, PosProduct>;
+  paying: boolean;
+  onQty: (productId: string, deltaMilli: number, minMilli: number) => void;
+  onSetQty: (productId: string, qtyMilli: number) => void;
+  onRemove: (productId: string) => void;
+  onClear: () => void;
+  onPay: (plan: PaymentPlan) => void;
+}) {
+  const { t, unit } = useT();
+  const [method, setMethod] = useState<PayMethod>("cash");
+  const [received, setReceived] = useState("");
+  const [cardPart, setCardPart] = useState("");
+  const cur = t("pos.currency");
+
+  const rows = lines.flatMap((l) => {
+    const p = byId.get(l.productId);
+    return p
+      ? [{ line: l, product: p, sum: lineSom(p.salePrice, l.qtyMilli) }]
+      : [];
+  });
+  const total = rows.reduce((s, r) => s + r.sum, BigInt(0));
+
+  // План оплаты: наличные — «Принято» не меньше итога (пусто = без сдачи); смешанная — часть картой, остаток наличными.
+  let plan: PaymentPlan | null = null;
+  let shortage = false;
+  if (total > BigInt(0)) {
+    if (method === "card") {
+      plan = {
+        payments: [{ method: "CARD", amount: som(total) }],
+        change: BigInt(0),
+      };
+    } else {
+      const card = method === "mixed" ? parseSom(cardPart) : BigInt(0);
+      const cardOk =
+        method === "cash" ||
+        (card !== null && card > BigInt(0) && card < total);
+      const cashDue = total - (card ?? BigInt(0));
+      const got = received.trim() === "" ? cashDue : parseSom(received);
+      if (cardOk && got !== null) {
+        if (got < cashDue) shortage = true;
+        else
+          plan = {
+            payments: [
+              { method: "CASH", amount: som(cashDue) },
+              ...(method === "mixed" && card
+                ? [{ method: "CARD" as const, amount: som(card) }]
+                : []),
+            ],
+            change: got - cashDue,
+          };
+      }
+    }
+  }
+  const cashDue =
+    method === "mixed" ? total - (parseSom(cardPart) ?? BigInt(0)) : total;
+
+  // F9 — провести оплату, как кнопка.
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.key !== "F9") return;
+      e.preventDefault();
+      if (plan && !paying) onPay(plan);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  return (
+    <aside className="flex w-[360px] shrink-0 flex-col rounded-2xl border border-pos-line bg-white shadow-pos-card min-[1600px]:w-[420px]">
+      <div className="flex items-center justify-between px-4 pb-1 pt-4">
+        <h2 className="flex items-center gap-2 text-lg font-bold">
+          <ShoppingBasket className="size-5" aria-hidden />
+          {t("pos.cart.title")} ({rows.length})
+        </h2>
+        <button
+          type="button"
+          onClick={onClear}
+          disabled={rows.length === 0 || paying}
+          className="flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold text-pos-danger hover:bg-pos-danger-soft disabled:opacity-50"
+        >
+          <Trash2 className="size-4" aria-hidden />
+          {t("pos.cart.clear")}
+        </button>
+      </div>
+
+      <ul className="min-h-[96px] flex-1 divide-y divide-pos-line overflow-y-auto px-4">
+        {rows.length === 0 && (
+          <li className="py-10 text-center text-sm text-pos-muted">
+            {t("pos.cart.empty")}
+          </li>
+        )}
+        {rows.map(({ line, product: p, sum }) => {
+          const step = stepMilli(p.allowsFraction);
+          return (
+            <li
+              key={p.id}
+              className={`flex items-center gap-3 py-2.5 ${SHORT}:py-2`}
+            >
+              <ProductThumb
+                name={p.name}
+                src={p.imageUrl}
+                sizes="44px"
+                className="hidden size-11 rounded-lg min-[1600px]:block"
+              />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="truncate text-sm font-semibold">
+                    {p.name}
+                  </span>
+                  <span className="shrink-0 text-sm font-bold tabular-nums">
+                    {money(sum)}{" "}
+                    <span className="text-xs font-medium text-pos-muted">
+                      {cur}
+                    </span>
+                  </span>
+                </div>
+                <div className="mt-1 flex items-center justify-between gap-2">
+                  <span className="truncate text-xs text-pos-muted">
+                    {formatMoney(p.salePrice, cur)}/{unit(p.unitCode)}
+                  </span>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <div className="flex items-center rounded-lg border border-pos-line">
+                      <button
+                        type="button"
+                        aria-label={t("pos.cart.minus")}
+                        disabled={paying}
+                        onClick={() => onQty(p.id, -step, step)}
+                        className="flex size-7 items-center justify-center rounded-l-lg text-pos-muted hover:bg-pos-tint hover:text-pos-ink"
+                      >
+                        <Minus className="size-4" aria-hidden />
+                      </button>
+                      <QtyInput
+                        key={line.qtyMilli}
+                        line={line}
+                        product={p}
+                        onSetQty={(q) => onSetQty(p.id, q)}
+                      />
+                      <button
+                        type="button"
+                        aria-label={t("pos.cart.plus")}
+                        disabled={paying}
+                        onClick={() => onQty(p.id, step, step)}
+                        className="flex size-7 items-center justify-center rounded-r-lg text-pos-muted hover:bg-pos-tint hover:text-pos-ink"
+                      >
+                        <Plus className="size-4" aria-hidden />
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      aria-label={`${t("pos.cart.remove")}: ${p.name}`}
+                      disabled={paying}
+                      onClick={() => onRemove(p.id)}
+                      className="flex size-7 items-center justify-center rounded-lg text-pos-muted hover:bg-pos-danger-soft hover:text-pos-danger"
+                    >
+                      <Trash2 className="size-4" aria-hidden />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+
+      <div
+        className={`flex flex-col gap-3 border-t border-pos-line p-4 ${SHORT}:gap-2 ${SHORT}:p-3`}
+      >
+        <div
+          className={`flex items-baseline justify-between rounded-xl bg-pos-tint p-3 ${SHORT}:p-2.5`}
+        >
+          <span className="text-base font-bold">{t("pos.total")}</span>
+          <span className="text-[32px] font-extrabold leading-none tabular-nums">
+            {money(total)}{" "}
+            <span className="text-base font-bold text-pos-muted">{cur}</span>
+          </span>
+        </div>
+
+        <div className="grid grid-cols-3 gap-1.5">
+          {METHODS.map(({ id, icon: Icon }) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={method === id}
+              disabled={paying}
+              onClick={() => setMethod(id)}
+              className={`flex h-12 flex-col items-center justify-center gap-1 rounded-lg border text-xs font-semibold leading-none ${SHORT}:h-11 ${
+                method === id
+                  ? "border-pos-primary bg-pos-primary text-white shadow-pos-card"
+                  : "border-pos-line bg-white text-pos-ink hover:border-pos-primary/40"
+              }`}
+            >
+              <Icon className="size-[18px]" aria-hidden />
+              <span className="max-w-full truncate px-0.5">
+                {t(`pos.pay.${id}` as MessageKey)}
+              </span>
+            </button>
+          ))}
+        </div>
+
+        {method === "mixed" && (
+          <div className="flex items-center justify-between gap-3">
+            <label
+              htmlFor="pos-card-part"
+              className="text-sm font-medium text-pos-muted"
+            >
+              {t("pos.pay.cardPart")}
+            </label>
+            <div className="flex h-10 w-[200px] items-center rounded-lg border border-pos-line px-3 focus-within:border-pos-primary">
+              <input
+                id="pos-card-part"
+                inputMode="numeric"
+                value={cardPart}
+                disabled={paying}
+                onChange={(e) => setCardPart(e.target.value)}
+                className="min-w-0 flex-1 bg-transparent text-right text-sm font-semibold tabular-nums outline-none"
+              />
+              <span className="ml-1.5 w-7 text-xs text-pos-muted">{cur}</span>
+            </div>
+          </div>
+        )}
+
+        {method !== "card" && (
+          <>
+            <div className="flex items-center justify-between gap-3">
+              <label
+                htmlFor="pos-received"
+                className="text-sm font-medium text-pos-muted"
+              >
+                {method === "mixed" ? t("pos.pay.cashPart") : t("pos.received")}
+              </label>
+              <div className="flex h-10 w-[200px] items-center rounded-lg border border-pos-line px-3 focus-within:border-pos-primary">
+                <input
+                  id="pos-received"
+                  inputMode="numeric"
+                  value={received}
+                  placeholder={cashDue > BigInt(0) ? money(cashDue) : ""}
+                  disabled={paying}
+                  onChange={(e) => setReceived(e.target.value)}
+                  className="min-w-0 flex-1 bg-transparent text-right text-sm font-semibold tabular-nums outline-none placeholder:text-pos-muted"
+                />
+                <span className="ml-1.5 w-7 text-xs text-pos-muted">{cur}</span>
+              </div>
+            </div>
+            <div className="hidden grid-cols-5 gap-1.5 [@media(min-height:860px)]:grid">
+              <button
+                type="button"
+                disabled={paying}
+                onClick={() => setReceived("")}
+                className={`h-8 rounded-lg border text-xs font-semibold ${
+                  received === ""
+                    ? "border-pos-primary bg-pos-primary-soft text-pos-primary"
+                    : "border-pos-line bg-white hover:border-pos-primary/40"
+                }`}
+              >
+                {t("pos.pay.exact")}
+              </button>
+              {QUICK_AMOUNTS.map((v) => (
+                <button
+                  key={String(v)}
+                  type="button"
+                  disabled={paying}
+                  onClick={() => setReceived(String(v))}
+                  className={`h-8 rounded-lg border text-xs font-semibold tabular-nums ${
+                    received === String(v)
+                      ? "border-pos-primary bg-pos-primary-soft text-pos-primary"
+                      : "border-pos-line bg-white hover:border-pos-primary/40"
+                  }`}
+                >
+                  {money(v)}
+                </button>
+              ))}
+            </div>
+            <div
+              className={`flex items-center justify-between rounded-xl px-3 py-2.5 ${SHORT}:py-1.5 ${shortage ? "bg-pos-danger-soft" : "bg-pos-success-soft"}`}
+            >
+              <span className="text-sm font-bold">
+                {shortage ? t("pos.pay.notEnough") : t("pos.change")}
+              </span>
+              {!shortage && (
+                <span className="text-xl font-extrabold tabular-nums text-pos-success">
+                  {money(plan?.change ?? BigInt(0))} {cur}
+                </span>
+              )}
+            </div>
+          </>
+        )}
+
+        <button
+          type="button"
+          disabled={!plan || paying}
+          onClick={() => plan && onPay(plan)}
+          className={`flex h-14 items-center justify-center gap-2 rounded-xl bg-pos-success text-lg font-bold text-white shadow-pos-card hover:brightness-110 disabled:opacity-50 ${SHORT}:h-12`}
+        >
+          <Check className="size-6" aria-hidden />
+          {paying ? t("pos.pay.processing") : t("pos.submit")}
+        </button>
+      </div>
+    </aside>
+  );
+}

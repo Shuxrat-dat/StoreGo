@@ -1,0 +1,63 @@
+import { z } from "zod";
+
+// Деньги и количества передаются строками (docs/API.md), в вычислениях — только Decimal/NUMERIC.
+export const moneySchema = z.string().regex(/^\d{1,12}(\.\d{1,2})?$/, "Amount must be a non-negative number with up to 2 decimals");
+export const quantitySchema = z.string().regex(/^\d{1,11}(\.\d{1,3})?$/, "Quantity must be a non-negative number with up to 3 decimals");
+
+// Дробное количество допустимо только для единиц с allows_fraction (кг, л).
+export function isQuantityAllowed(allowsFraction: boolean, quantity: string): boolean {
+  if (!quantitySchema.safeParse(quantity).success) return false;
+  if (allowsFraction) return true;
+  const fraction = quantity.split(".")[1];
+  return !fraction || /^0+$/.test(fraction);
+}
+
+const name = z.string().trim().min(1).max(200);
+const id = z.uuid();
+export const BARCODE_PATTERN = /^[0-9A-Za-z-]{4,32}$/;
+const barcodeCode = z.string().trim().regex(BARCODE_PATTERN, "Barcode must be 4-32 letters, digits or dashes");
+
+export const createCategorySchema = z.object({ name, parentId: id.nullish() });
+
+export const createUnitSchema = z.object({
+  code: z.string().trim().toLowerCase().regex(/^[a-z0-9_]{1,16}$/, "Unit code must be 1-16 latin letters, digits or _"),
+  allowsFraction: z.boolean().default(false),
+});
+
+// Фото товара — только локальный файл из public/products (совпадает с CHECK в БД).
+export const IMAGE_URL_PATTERN = /^\/products\/[A-Za-z0-9_-]+\.(jpg|jpeg|png|webp)$/;
+const imageUrl = z.string().regex(IMAGE_URL_PATTERN, "Image must be a file in /products/");
+
+export const createProductSchema = z.object({
+  name,
+  categoryId: id.nullish(),
+  unitId: id,
+  isWeighed: z.boolean().default(false),
+  salePrice: moneySchema,
+  barcodes: z.array(barcodeCode).max(20).default([]),
+  imageUrl: imageUrl.nullish(),
+});
+
+export const updateProductSchema = z
+  .object({
+    name,
+    categoryId: id.nullable(),
+    unitId: id,
+    isWeighed: z.boolean(),
+    salePrice: moneySchema,
+    isActive: z.boolean(),
+    imageUrl: imageUrl.nullable(),
+  })
+  .partial()
+  .refine((v) => Object.keys(v).length > 0, "Nothing to update");
+
+export const addBarcodeSchema = z.object({ code: barcodeCode });
+
+export const listProductsSchema = z.object({
+  search: z.string().trim().max(100).optional(),
+  barcode: z.string().trim().max(32).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(50),
+});
+
+export const idParamSchema = id;

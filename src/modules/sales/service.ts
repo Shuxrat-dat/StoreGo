@@ -1,0 +1,201 @@
+import { Prisma } from "@/generated/prisma/client";
+import { AppError } from "@/lib/errors";
+import { assertCan, can } from "@/lib/permissions";
+import { withTenant, type TenantTx } from "@/lib/tenant-context";
+import type { CurrentUser } from "@/modules/auth/service";
+import { isQuantityAllowed } from "@/modules/catalog/schema";
+import { applyMovement, lockNumbering } from "@/modules/inventory/queries";
+import { requireOpenShift } from "@/modules/shifts/service";
+import { createSaleSchema, listSalesSchema, saleIdSchema } from "./schema";
+
+const ZERO = new Prisma.Decimal(0);
+
+// Сумма строки округляется до целого сума (Q9, по умолчанию): весовой товар 0,333 кг × 8 500 = 2 830,5 → 2 831.
+export function lineTotal(qty: Prisma.Decimal, unitPrice: Prisma.Decimal): Prisma.Decimal {
+  return qty.mul(unitPrice).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP);
+}
+
+const saleInclude = {
+  items: { include: { product: { select: { name: true, unit: { select: { code: true } } } } } },
+  payments: true,
+} as const;
+
+type SaleRow = Prisma.SaleGetPayload<{ include: typeof saleInclude }>;
+
+// Чек для кассы и истории. Себестоимость (costAtSale) в чек не попадает.
+function toReceipt(row: SaleRow) {
+  return {
+    id: row.id,
+    number: row.number,
+    clientUuid: row.clientUuid,
+    shiftId: row.shiftId,
+    createdAt: row.createdAt.toISOString(),
+    total: row.total.toFixed(2),
+    status: row.status,
+    fiscalStatus: row.fiscalStatus,
+    items: row.items.map((i) => ({
+      productId: i.productId,
+      name: i.product.name,
+      unitCode: i.product.unit.code,
+      qty: i.qty.toFixed(3),
+      unitPrice: i.unitPrice.toFixed(2),
+      lineTotal: i.lineTotal.toFixed(2),
+    })),
+    payments: row.payments.map((p) => ({ method: p.method, amount: p.amount.toFixed(2) })),
+  };
+}
+
+export type Receipt = ReturnType<typeof toReceipt>;
+
+const isUniqueViolation = (e: unknown) =>
+  typeof e === "object" && e !== null && (e as { code?: string }).code === "P2002";
+
+async function findByClientUuid(tx: TenantTx, tenantId: string, clientUuid: string) {
+  return tx.sale.findUnique({ where: { tenantId_clientUuid: { tenantId, clientUuid } }, include: saleInclude });
+}
+
+// Повтор чужого client_uuid не должен показывать чужой чек.
+function existingResult(actor: CurrentUser, row: SaleRow) {
+  if (row.createdBy !== actor.id) throw new AppError("CONFLICT", "clientUuid already used");
+  return { receipt: toReceipt(row), created: false, negativeStock: [] as string[] };
+}
+
+// Продажа — одна транзакция: чек + позиции + оплаты + движения + остатки (ARCHITECTURE.md).
+// Повтор с тем же client_uuid возвращает уже проведённый чек (created: false). Остаток продажу не блокирует (D14).
+export async function createSale(actor: CurrentUser, raw: unknown) {
+  assertCan(actor, "sales.create");
+  if (!actor.storeId) throw new AppError("VALIDATION_ERROR", "User has no store");
+  const storeId = actor.storeId;
+  const input = createSaleSchema.parse(raw);
+
+  try {
+    return await withTenant(actor.tenantId, async (tx) => {
+      const existing = await findByClientUuid(tx, actor.tenantId, input.clientUuid);
+      if (existing) return existingResult(actor, existing);
+
+      // FOR SHARE: закрытие смены (FOR UPDATE) дождётся завершения продажи и учтёт её в ожидаемой сумме.
+      await tx.$executeRaw`SELECT id FROM shifts WHERE id = ${input.shiftId}::uuid FOR SHARE`;
+      await requireOpenShift(tx, actor, input.shiftId);
+
+      const lines: { productId: string; qty: Prisma.Decimal; unitPrice: Prisma.Decimal; costAtSale: Prisma.Decimal; lineTotal: Prisma.Decimal }[] = [];
+      for (const item of input.items) {
+        const product = await tx.product.findUnique({
+          where: { id: item.productId },
+          select: { id: true, salePrice: true, avgCost: true, isActive: true, unit: { select: { allowsFraction: true } } },
+        });
+        if (!product) throw new AppError("NOT_FOUND", "Product not found");
+        if (!product.isActive) throw new AppError("VALIDATION_ERROR", "Product is inactive");
+        const qty = new Prisma.Decimal(item.qty);
+        if (qty.lte(ZERO) || !isQuantityAllowed(product.unit.allowsFraction, item.qty)) {
+          throw new AppError("VALIDATION_ERROR", "Quantity is not allowed for the product unit");
+        }
+        // Цену задаёт сервер: если цена изменилась, касса должна обновить каталог.
+        if (!product.salePrice.equals(new Prisma.Decimal(item.unitPrice))) {
+          throw new AppError("VALIDATION_ERROR", "Price has changed");
+        }
+        lines.push({
+          productId: product.id,
+          qty,
+          unitPrice: product.salePrice,
+          costAtSale: product.avgCost,
+          lineTotal: lineTotal(qty, product.salePrice),
+        });
+      }
+
+      const total = lines.reduce((sum, l) => sum.plus(l.lineTotal), ZERO);
+      const paid = input.payments.reduce((sum, p) => sum.plus(new Prisma.Decimal(p.amount)), ZERO);
+      if (!paid.equals(total)) throw new AppError("VALIDATION_ERROR", "Payments do not match the total");
+      if (input.payments.some((p) => new Prisma.Decimal(p.amount).lte(ZERO))) {
+        throw new AppError("VALIDATION_ERROR", "Payment amount must be positive");
+      }
+
+      await lockNumbering(tx, actor.tenantId, "sale");
+      const last = await tx.sale.aggregate({ _max: { number: true } });
+      const sale = await tx.sale.create({
+        data: {
+          tenantId: actor.tenantId,
+          storeId,
+          shiftId: input.shiftId,
+          clientUuid: input.clientUuid,
+          number: (last._max.number ?? 0) + 1,
+          total,
+          createdBy: actor.id,
+        },
+      });
+      await tx.saleItem.createMany({
+        data: lines.map((l) => ({
+          tenantId: actor.tenantId,
+          saleId: sale.id,
+          productId: l.productId,
+          qty: l.qty,
+          unitPrice: l.unitPrice,
+          costAtSale: l.costAtSale,
+          lineTotal: l.lineTotal,
+        })),
+      });
+      await tx.payment.createMany({
+        data: input.payments.map((p) => ({ tenantId: actor.tenantId, saleId: sale.id, method: p.method, amount: p.amount })),
+      });
+      for (const l of lines) {
+        await applyMovement(tx, {
+          tenantId: actor.tenantId,
+          storeId,
+          productId: l.productId,
+          type: "SALE",
+          qty: l.qty.negated(),
+          unitCost: l.costAtSale,
+          refType: "sale",
+          refId: sale.id,
+          createdBy: actor.id,
+        });
+      }
+
+      // Продажа сверх остатка проходит, но отмечается: остаток стал отрицательным (расхождение для склада).
+      const negative = await tx.stockBalance.findMany({
+        where: { storeId, productId: { in: lines.map((l) => l.productId) }, qty: { lt: 0 } },
+        select: { productId: true },
+      });
+      const row = await tx.sale.findUniqueOrThrow({ where: { id: sale.id }, include: saleInclude });
+      return { receipt: toReceipt(row), created: true, negativeStock: negative.map((n) => n.productId) };
+    });
+  } catch (e) {
+    // Две одновременные отправки одного чека: вторая получает уже созданный.
+    if (isUniqueViolation(e)) {
+      const existing = await withTenant(actor.tenantId, (tx) => findByClientUuid(tx, actor.tenantId, input.clientUuid));
+      if (existing) return existingResult(actor, existing);
+    }
+    throw e;
+  }
+}
+
+// Чеки: владелец и администратор — по магазину, кассир — только своих смен.
+export async function listSales(actor: CurrentUser, raw: unknown) {
+  assertCan(actor, "revenue.view", { shiftOwnerId: actor.id });
+  if (!actor.storeId) return { items: [] };
+  const storeId = actor.storeId;
+  const query = listSalesSchema.parse(raw);
+  const onlyOwn = !can(actor, "revenue.view", { shiftOwnerId: "" });
+  const rows = await withTenant(actor.tenantId, (tx) =>
+    tx.sale.findMany({
+      where: {
+        storeId,
+        ...(query.shiftId ? { shiftId: query.shiftId } : {}),
+        ...(onlyOwn ? { shift: { userId: actor.id } } : {}),
+      },
+      orderBy: { number: "desc" },
+      take: 50,
+      include: saleInclude,
+    }),
+  );
+  return { items: rows.map(toReceipt) };
+}
+
+export async function getSale(actor: CurrentUser, rawId: string) {
+  const id = saleIdSchema.parse(rawId);
+  const row = await withTenant(actor.tenantId, (tx) =>
+    tx.sale.findUnique({ where: { id }, include: { ...saleInclude, shift: { select: { userId: true } } } }),
+  );
+  if (!row) throw new AppError("NOT_FOUND", "Sale not found");
+  assertCan(actor, "revenue.view", { shiftOwnerId: row.shift.userId });
+  return toReceipt(row);
+}

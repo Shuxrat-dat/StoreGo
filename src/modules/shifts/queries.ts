@@ -1,0 +1,35 @@
+import { Prisma } from "@/generated/prisma/client";
+import type { TenantTx } from "@/lib/tenant-context";
+
+// Все функции вызываются внутри withTenant (RLS по app.tenant_id).
+
+export const shiftSelect = {
+  id: true,
+  registerId: true,
+  userId: true,
+  openedAt: true,
+  closedAt: true,
+  openingCash: true,
+  expectedCash: true,
+  countedCash: true,
+  register: { select: { name: true } },
+} as const;
+
+export const findShift = (tx: TenantTx, id: string) =>
+  tx.shift.findUnique({ where: { id }, select: shiftSelect });
+
+export const findOpenShiftOfUser = (tx: TenantTx, userId: string) =>
+  tx.shift.findFirst({ where: { userId, closedAt: null }, select: shiftSelect });
+
+// Касса ищется только в магазине пользователя.
+export const findRegister = (tx: TenantTx, id: string, storeId: string) =>
+  tx.register.findFirst({ where: { id, storeId } });
+
+export const listRegisters = (tx: TenantTx, storeId: string) =>
+  tx.register.findMany({ where: { storeId }, orderBy: { name: "asc" } });
+
+// Наличные продажи смены: сумма платежей CASH по чекам смены.
+export async function cashSalesTotal(tx: TenantTx, shiftId: string): Promise<Prisma.Decimal> {
+  const agg = await tx.payment.aggregate({ where: { method: "CASH", sale: { shiftId } }, _sum: { amount: true } });
+  return agg._sum.amount ?? new Prisma.Decimal(0);
+}

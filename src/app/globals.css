@@ -7,7 +7,7 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-sans);
+  --font-sans: var(--font-geist-sans), "Segoe UI", system-ui, sans-serif;
   --font-mono: var(--font-geist-mono);
   --font-heading: var(--font-sans);
   --color-sidebar-ring: var(--sidebar-ring);
@@ -46,6 +46,57 @@
   --radius-2xl: calc(var(--radius) * 1.8);
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
+  --color-pos-canvas: var(--pos-canvas);
+  --color-pos-tint: var(--pos-tint);
+  --color-pos-line: var(--pos-line);
+  --color-pos-ink: var(--pos-ink);
+  --color-pos-muted: var(--pos-muted);
+  --color-pos-nav: var(--pos-nav);
+  --color-pos-nav-ink: var(--pos-nav-ink);
+  --color-pos-primary: var(--pos-primary);
+  --color-pos-primary-soft: var(--pos-primary-soft);
+  --color-pos-success: var(--pos-success);
+  --color-pos-success-soft: var(--pos-success-soft);
+  --color-pos-warning: var(--pos-warning);
+  --color-pos-warning-soft: var(--pos-warning-soft);
+  --color-pos-danger: var(--pos-danger);
+  --color-pos-danger-soft: var(--pos-danger-soft);
+  --shadow-pos-card: 0 1px 2px rgba(15, 23, 42, 0.06), 0 4px 12px rgba(15, 23, 42, 0.05);
+}
+
+/* Токены экрана кассы (см. дизайн-систему StoreGo POS) */
+:root {
+  --pos-canvas: #eef3fa;
+  --pos-tint: #f4f7fc;
+  --pos-line: #dfe6f0;
+  --pos-ink: #0f172a;
+  --pos-muted: #566277;
+  --pos-nav: #0e1a2e;
+  --pos-nav-ink: #c5d0e2;
+  --pos-primary: #1c5fe8;
+  --pos-primary-soft: #e6efff;
+  --pos-success: #15803d;
+  --pos-success-soft: #e3f6e9;
+  --pos-warning: #b45309;
+  --pos-warning-soft: #fff1d6;
+  --pos-danger: #c62828;
+  --pos-danger-soft: #fdeaea;
+}
+
+/* Единые состояния для экрана кассы: курсор и видимый фокус с клавиатуры */
+.pos-root button:not(:disabled):not([aria-disabled="true"]) {
+  cursor: pointer;
+}
+.pos-root :is(button, a, input, select, [role="tab"]):focus-visible {
+  outline: 2px solid var(--pos-primary);
+  outline-offset: 2px;
+}
+.pos-root * {
+  scrollbar-width: thin;
+  scrollbar-color: #c3cddc transparent;
+}
+.pos-root button:disabled {
+  cursor: not-allowed;
 }
 
 :root {

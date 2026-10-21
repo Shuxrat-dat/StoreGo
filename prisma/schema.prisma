@@ -24,8 +24,22 @@ model Tenant {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  stores Store[]
-  users  User[]
+  stores         Store[]
+  users          User[]
+  units          Unit[]
+  categories     Category[]
+  products       Product[]
+  barcodes       Barcode[]
+  registers      Register[]
+  shifts         Shift[]
+  suppliers      Supplier[]
+  purchases      Purchase[]
+  purchaseItems  PurchaseItem[]
+  stockMovements StockMovement[]
+  stockBalances  StockBalance[]
+  sales          Sale[]
+  saleItems      SaleItem[]
+  payments       Payment[]
 
   @@map("tenants")
 }
@@ -38,8 +52,13 @@ model Store {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  tenant Tenant @relation(fields: [tenantId], references: [id])
-  users  User[]
+  tenant         Tenant          @relation(fields: [tenantId], references: [id])
+  users          User[]
+  registers      Register[]
+  purchases      Purchase[]
+  stockMovements StockMovement[]
+  stockBalances  StockBalance[]
+  sales          Sale[]
 
   // Нужен для составного FK User -> Store (магазин пользователя из того же tenant).
   @@unique([id, tenantId])
@@ -50,7 +69,7 @@ model Store {
 model User {
   id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   tenantId     String   @map("tenant_id") @db.Uuid
-  email        String   @unique
+  login        String   @unique
   passwordHash String   @map("password_hash")
   fullName     String   @map("full_name")
   role         Role
@@ -62,6 +81,346 @@ model User {
   tenant Tenant @relation(fields: [tenantId], references: [id])
   store  Store? @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Restrict)
 
+  sessions       Session[]
+  shifts         Shift[]
+  purchases      Purchase[]
+  stockMovements StockMovement[]
+  sales          Sale[]
+
+  // Нужен для составного FK Session -> User (сессия того же tenant, что и пользователь).
+  @@unique([id, tenantId])
   @@index([tenantId])
   @@map("users")
+}
+
+model Session {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  // SHA-256 (hex) от токена; сам токен хранится только в cookie.
+  tokenHash  String   @unique @map("token_hash")
+  expiresAt  DateTime @map("expires_at") @db.Timestamptz(3)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  lastSeenAt DateTime @default(now()) @map("last_seen_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([tenantId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+// Счётчик неудачных входов по нормализованному логину (в т.ч. несуществующему).
+// Не данные магазина, tenant_id нет.
+model LoginAttempt {
+  login       String    @id
+  failedCount Int       @default(0) @map("failed_count")
+  lockedUntil DateTime? @map("locked_until") @db.Timestamptz(3)
+  updatedAt   DateTime  @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@map("login_attempts")
+}
+
+// ---- Каталог (T6). Правило D25: tenant_id + RLS + запросы только внутри withTenant. ----
+
+model Unit {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId       String   @map("tenant_id") @db.Uuid
+  // Стабильный код (pcs, kg, l или свой); подпись в интерфейсе берётся из i18n.
+  code           String
+  allowsFraction Boolean  @default(false) @map("allows_fraction")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id])
+  products Product[]
+
+  @@unique([tenantId, code])
+  @@unique([id, tenantId])
+  @@map("units")
+}
+
+model Category {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  name      String
+  parentId  String?  @map("parent_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant   Tenant     @relation(fields: [tenantId], references: [id])
+  parent   Category?  @relation("CategoryTree", fields: [parentId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  children Category[] @relation("CategoryTree")
+  products Product[]
+
+  @@unique([id, tenantId])
+  @@index([tenantId])
+  @@map("categories")
+}
+
+model Product {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  name       String
+  categoryId String?  @map("category_id") @db.Uuid
+  unitId     String   @map("unit_id") @db.Uuid
+  isWeighed  Boolean  @default(false) @map("is_weighed")
+  salePrice  Decimal  @map("sale_price") @db.Decimal(14, 2)
+  // Средневзвешенная себестоимость; обновляется приходами (T8), через API не задаётся.
+  avgCost    Decimal  @default(0) @map("avg_cost") @db.Decimal(14, 2)
+  isActive   Boolean  @default(true) @map("is_active")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant         Tenant          @relation(fields: [tenantId], references: [id])
+  category       Category?       @relation(fields: [categoryId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  unit           Unit            @relation(fields: [unitId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  barcodes       Barcode[]
+  purchaseItems  PurchaseItem[]
+  stockMovements StockMovement[]
+  stockBalances  StockBalance[]
+  saleItems      SaleItem[]
+
+  @@unique([id, tenantId])
+  @@index([tenantId, name])
+  @@map("products")
+}
+
+model Barcode {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  productId String   @map("product_id") @db.Uuid
+  code      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id])
+  product Product @relation(fields: [productId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  @@unique([tenantId, code])
+  @@index([productId])
+  @@map("barcodes")
+}
+
+// ---- Смены (T10). Правило D25: tenant_id + RLS + запросы только внутри withTenant. ----
+
+model Register {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  storeId   String   @map("store_id") @db.Uuid
+  name      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant Tenant  @relation(fields: [tenantId], references: [id])
+  store  Store   @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  shifts Shift[]
+
+  @@unique([id, tenantId])
+  @@unique([storeId, name])
+  @@index([tenantId])
+  @@map("registers")
+}
+
+model Shift {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId     String    @map("tenant_id") @db.Uuid
+  registerId   String    @map("register_id") @db.Uuid
+  userId       String    @map("user_id") @db.Uuid
+  openedAt     DateTime  @default(now()) @map("opened_at") @db.Timestamptz(3)
+  closedAt     DateTime? @map("closed_at") @db.Timestamptz(3)
+  openingCash  Decimal   @map("opening_cash") @db.Decimal(14, 2)
+  // Заполняются при закрытии: ожидаемая сумма (открытие + наличные продажи) и пересчитанная кассиром.
+  expectedCash Decimal?  @map("expected_cash") @db.Decimal(14, 2)
+  countedCash  Decimal?  @map("counted_cash") @db.Decimal(14, 2)
+
+  tenant   Tenant   @relation(fields: [tenantId], references: [id])
+  register Register @relation(fields: [registerId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  user     User     @relation(fields: [userId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  sales    Sale[]
+
+  @@unique([id, tenantId])
+  @@index([tenantId, openedAt])
+  @@map("shifts")
+}
+
+// ---- Склад и приход (T8/T9). Правило D25: tenant_id + RLS + запросы только внутри withTenant. ----
+// Источник правды — журнал stock_movements; stock_balances — кэш остатка (ARCHITECTURE.md).
+
+enum StockMovementType {
+  PURCHASE
+  SALE
+  WRITE_OFF
+  RETURN
+  ADJUST
+
+  @@map("stock_movement_type")
+}
+
+model Supplier {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  name      String
+  phone     String?
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant    Tenant     @relation(fields: [tenantId], references: [id])
+  purchases Purchase[]
+
+  @@unique([id, tenantId])
+  @@index([tenantId])
+  @@map("suppliers")
+}
+
+model Purchase {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  storeId    String   @map("store_id") @db.Uuid
+  supplierId String?  @map("supplier_id") @db.Uuid
+  // Номер прихода внутри магазина-tenant: 1, 2, 3…
+  number     Int
+  date       DateTime @db.Date
+  createdBy  String   @map("created_by") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  tenant   Tenant         @relation(fields: [tenantId], references: [id])
+  store    Store          @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  supplier Supplier?      @relation(fields: [supplierId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  creator  User           @relation(fields: [createdBy, tenantId], references: [id, tenantId], onDelete: Restrict)
+  items    PurchaseItem[]
+
+  @@unique([id, tenantId])
+  @@unique([tenantId, number])
+  @@index([tenantId, date])
+  @@map("purchases")
+}
+
+model PurchaseItem {
+  id         String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId   String  @map("tenant_id") @db.Uuid
+  purchaseId String  @map("purchase_id") @db.Uuid
+  productId  String  @map("product_id") @db.Uuid
+  qty        Decimal @db.Decimal(14, 3)
+  unitCost   Decimal @map("unit_cost") @db.Decimal(14, 2)
+
+  tenant   Tenant   @relation(fields: [tenantId], references: [id])
+  purchase Purchase @relation(fields: [purchaseId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  product  Product  @relation(fields: [productId, tenantId], references: [id, tenantId], onDelete: Restrict)
+
+  @@index([purchaseId])
+  @@map("purchase_items")
+}
+
+model StockMovement {
+  id        String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId  String            @map("tenant_id") @db.Uuid
+  storeId   String            @map("store_id") @db.Uuid
+  productId String            @map("product_id") @db.Uuid
+  type      StockMovementType
+  // Знак: приход «+», продажа и списание «−».
+  qty       Decimal           @db.Decimal(14, 3)
+  unitCost  Decimal?          @map("unit_cost") @db.Decimal(14, 2)
+  refType   String?           @map("ref_type")
+  refId     String?           @map("ref_id") @db.Uuid
+  createdBy String            @map("created_by") @db.Uuid
+  createdAt DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id])
+  store   Store   @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  product Product @relation(fields: [productId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  creator User    @relation(fields: [createdBy, tenantId], references: [id, tenantId], onDelete: Restrict)
+
+  @@index([tenantId, productId, createdAt])
+  @@map("stock_movements")
+}
+
+model StockBalance {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  storeId   String   @map("store_id") @db.Uuid
+  productId String   @map("product_id") @db.Uuid
+  // Может быть отрицательным: продажа не блокируется остатком (D14).
+  qty       Decimal  @default(0) @db.Decimal(14, 3)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id])
+  store   Store   @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  product Product @relation(fields: [productId, tenantId], references: [id, tenantId], onDelete: Restrict)
+
+  @@unique([storeId, productId])
+  @@index([tenantId])
+  @@map("stock_balances")
+}
+
+// ---- Продажи (T12). Правило D25: tenant_id + RLS + запросы только внутри withTenant. ----
+// Проведённый чек не редактируется; исправление — только возврат (позже).
+
+enum PaymentMethod {
+  CASH
+  CARD
+
+  @@map("payment_method")
+}
+
+model Sale {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId     String   @map("tenant_id") @db.Uuid
+  storeId      String   @map("store_id") @db.Uuid
+  shiftId      String   @map("shift_id") @db.Uuid
+  // Создаётся на кассе; повторная отправка с тем же client_uuid не создаёт дубль (D13).
+  clientUuid   String   @map("client_uuid") @db.Uuid
+  number       Int
+  total        Decimal  @db.Decimal(14, 2)
+  status       String   @default("COMPLETED")
+  fiscalStatus String   @default("NOT_FISCAL") @map("fiscal_status")
+  createdBy    String   @map("created_by") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  tenant   Tenant     @relation(fields: [tenantId], references: [id])
+  store    Store      @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  shift    Shift      @relation(fields: [shiftId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  creator  User       @relation(fields: [createdBy, tenantId], references: [id, tenantId], onDelete: Restrict)
+  items    SaleItem[]
+  payments Payment[]
+
+  @@unique([id, tenantId])
+  @@unique([tenantId, clientUuid])
+  @@unique([tenantId, number])
+  @@index([tenantId, createdAt])
+  @@index([shiftId])
+  @@map("sales")
+}
+
+model SaleItem {
+  id         String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId   String  @map("tenant_id") @db.Uuid
+  saleId     String  @map("sale_id") @db.Uuid
+  productId  String  @map("product_id") @db.Uuid
+  qty        Decimal @db.Decimal(14, 3)
+  unitPrice  Decimal @map("unit_price") @db.Decimal(14, 2)
+  // Себестоимость на момент продажи (для прибыли), закупочная — скрывается от кассира.
+  costAtSale Decimal @map("cost_at_sale") @db.Decimal(14, 2)
+  lineTotal  Decimal @map("line_total") @db.Decimal(14, 2)
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id])
+  sale    Sale    @relation(fields: [saleId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  product Product @relation(fields: [productId, tenantId], references: [id, tenantId], onDelete: Restrict)
+
+  @@index([saleId])
+  @@map("sale_items")
+}
+
+model Payment {
+  id       String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId String        @map("tenant_id") @db.Uuid
+  saleId   String        @map("sale_id") @db.Uuid
+  method   PaymentMethod
+  amount   Decimal       @db.Decimal(14, 2)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  sale   Sale   @relation(fields: [saleId, tenantId], references: [id, tenantId], onDelete: Restrict)
+
+  @@index([saleId])
+  @@map("payments")
 }

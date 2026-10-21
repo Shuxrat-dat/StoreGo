@@ -1,8 +1,6 @@
-export default function Home() {
-  const appName = process.env.APP_NAME ?? "POS";
-  return (
-    <main className="flex min-h-screen items-center justify-center">
-      <h1 className="text-4xl font-bold">{appName}</h1>
-    </main>
-  );
+import { redirect } from "next/navigation";
+import { getSessionUser } from "@/lib/session";
+
+export default async function Home() {
+  redirect((await getSessionUser()) ? "/app" : "/login");
 }

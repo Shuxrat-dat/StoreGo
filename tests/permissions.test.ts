@@ -1,0 +1,119 @@
+import {
+  ACTIONS,
+  assertCan,
+  can,
+  omitCostFields,
+  permissionsFor,
+  type Action,
+  type Actor,
+  type Role,
+} from "@/lib/permissions";
+
+const actor = (role: Role, id = `${role}-1`): Actor => ({ id, role });
+
+// Безусловные права по матрице (docs/REQUIREMENTS.md). Записано независимо от кода.
+const UNCONDITIONAL: Record<Role, Action[]> = {
+  OWNER: ["sales.create", "shift.manage", "catalog.view", "catalog.edit", "stock.manage", "cost.view", "revenue.view", "profit.view", "users.manage", "audit.view"],
+  ADMIN: ["sales.create", "shift.manage", "catalog.view", "catalog.edit", "stock.manage", "cost.view", "revenue.view", "audit.view"],
+  STOREKEEPER: ["catalog.view", "stock.manage", "cost.view"],
+  CASHIER: ["sales.create", "shift.manage", "catalog.view"],
+};
+
+describe("can(): безусловные права по ролям", () => {
+  for (const role of Object.keys(UNCONDITIONAL) as Role[]) {
+    for (const action of ACTIONS) {
+      const expected = UNCONDITIONAL[role].includes(action);
+      it(`${role} ${expected ? "может" : "не может"} ${action}`, () => {
+        expect(can(actor(role), action)).toBe(expected);
+      });
+    }
+  }
+});
+
+describe("can(): условные права", () => {
+  it("кассир видит выручку только своей смены", () => {
+    const cashier = actor("CASHIER", "c1");
+    expect(can(cashier, "revenue.view", { shiftOwnerId: "c1" })).toBe(true);
+    expect(can(cashier, "revenue.view", { shiftOwnerId: "c2" })).toBe(false);
+    expect(can(cashier, "revenue.view")).toBe(false);
+  });
+
+  it("кладовщик не видит выручку даже по своей смене", () => {
+    const sk = actor("STOREKEEPER", "s1");
+    expect(can(sk, "revenue.view", { shiftOwnerId: "s1" })).toBe(false);
+  });
+
+  it("админ видит прибыль только если владелец включил настройку", () => {
+    const admin = actor("ADMIN");
+    expect(can(admin, "profit.view")).toBe(false);
+    expect(can(admin, "profit.view", { adminProfitEnabled: false })).toBe(false);
+    expect(can(admin, "profit.view", { adminProfitEnabled: true })).toBe(true);
+  });
+
+  it("настройка прибыли не даёт прав кладовщику и кассиру", () => {
+    for (const role of ["STOREKEEPER", "CASHIER"] as const) {
+      expect(can(actor(role), "profit.view", { adminProfitEnabled: true })).toBe(false);
+    }
+  });
+
+  it("админ управляет только кассирами и кладовщиками", () => {
+    const admin = actor("ADMIN");
+    expect(can(admin, "users.manage", { targetRole: "CASHIER" })).toBe(true);
+    expect(can(admin, "users.manage", { targetRole: "STOREKEEPER" })).toBe(true);
+    expect(can(admin, "users.manage", { targetRole: "ADMIN" })).toBe(false);
+    expect(can(admin, "users.manage", { targetRole: "OWNER" })).toBe(false);
+    expect(can(admin, "users.manage")).toBe(false);
+  });
+
+  it("владелец управляет любыми пользователями", () => {
+    for (const targetRole of ["OWNER", "ADMIN", "STOREKEEPER", "CASHIER"] as const) {
+      expect(can(actor("OWNER"), "users.manage", { targetRole })).toBe(true);
+    }
+  });
+
+  it("кладовщик и кассир не управляют пользователями", () => {
+    for (const role of ["STOREKEEPER", "CASHIER"] as const) {
+      expect(can(actor(role), "users.manage", { targetRole: "CASHIER" })).toBe(false);
+    }
+  });
+});
+
+describe("assertCan()", () => {
+  it("бросает FORBIDDEN для запрещённого действия", () => {
+    expect(() => assertCan(actor("CASHIER"), "stock.manage")).toThrow(
+      expect.objectContaining({ code: "FORBIDDEN" }),
+    );
+  });
+
+  it("не бросает для разрешённого", () => {
+    expect(() => assertCan(actor("STOREKEEPER"), "stock.manage")).not.toThrow();
+  });
+});
+
+describe("permissionsFor()", () => {
+  it("отдаёт действия роли (с условными: своя смена, кассиры/кладовщики)", () => {
+    expect(permissionsFor(actor("CASHIER"))).toEqual(["sales.create", "shift.manage", "catalog.view", "revenue.view"]);
+    expect(permissionsFor(actor("ADMIN"))).toEqual([
+      "sales.create", "shift.manage", "catalog.view", "catalog.edit", "stock.manage",
+      "cost.view", "revenue.view", "users.manage", "audit.view",
+    ]);
+    expect(permissionsFor(actor("OWNER"))).toEqual([...ACTIONS]);
+    expect(permissionsFor(actor("STOREKEEPER"))).toEqual(["catalog.view", "stock.manage", "cost.view"]);
+  });
+});
+
+describe("omitCostFields()", () => {
+  const row = { id: "p1", name: "Молоко", salePrice: "12000.00", avgCost: "9000.00", unitCost: "8800.00", costAtSale: "9000.00" };
+
+  it("убирает закупочные цены для кассира", () => {
+    const out = omitCostFields(actor("CASHIER"), row);
+    expect(out).toEqual({ id: "p1", name: "Молоко", salePrice: "12000.00" });
+    expect(row.avgCost).toBe("9000.00"); // исходная строка не меняется
+  });
+
+  it("оставляет их владельцу, админу и кладовщику", () => {
+    for (const role of ["OWNER", "ADMIN", "STOREKEEPER"] as const) {
+      expect(omitCostFields(actor(role), row)).toEqual(row);
+    }
+  });
+});

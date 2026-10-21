@@ -1,0 +1,64 @@
+import type { MessageKey } from "@/lib/i18n/messages";
+
+// Чек в том виде, в котором его возвращает POST /api/v1/sales.
+export type ReceiptView = {
+  id: string;
+  number: number;
+  createdAt: string;
+  total: string;
+  fiscalStatus: string;
+  items: { productId: string; name: string; unitCode: string; qty: string; unitPrice: string; lineTotal: string }[];
+  payments: { method: "CASH" | "CARD"; amount: string }[];
+  negativeStock?: string[];
+};
+
+export type SalePayload = {
+  clientUuid: string;
+  shiftId: string;
+  items: { productId: string; qty: string; unitPrice: string }[];
+  payments: { method: "CASH" | "CARD"; amount: string }[];
+};
+
+// retryable — можно повторить с тем же clientUuid (сеть); refresh — данные кассы устарели, нужно обновить страницу.
+export type SaleResult =
+  | { ok: true; receipt: ReceiptView }
+  | { ok: false; messageKey: MessageKey; retryable: boolean; refresh: boolean };
+
+// client_uuid чека (UUID v4). crypto.randomUUID есть только в защищённом контексте (https, localhost),
+// поэтому для кассы в локальной сети по http — запасной вариант на crypto.getRandomValues.
+export function newClientUuid(): string {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const h = Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
+export async function postSale(payload: SalePayload): Promise<SaleResult> {
+  try {
+    const res = await fetch("/api/v1/sales", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => null);
+    if (res.ok) return { ok: true, receipt: data as ReceiptView };
+    const code: string | undefined = data?.error?.code;
+    const message: string | undefined = data?.error?.message;
+    if (code === "VALIDATION_ERROR" && message === "Price has changed") {
+      return { ok: false, messageKey: "pos.sale.error.price", retryable: false, refresh: true };
+    }
+    if (code === "VALIDATION_ERROR" && message === "Shift is not open") {
+      return { ok: false, messageKey: "pos.sale.error.shift", retryable: false, refresh: true };
+    }
+    const byCode: Record<string, MessageKey> = {
+      VALIDATION_ERROR: "error.validation",
+      FORBIDDEN: "error.forbidden",
+      NOT_FOUND: "error.notFound",
+    };
+    return { ok: false, messageKey: (code && byCode[code]) || "error.unknown", retryable: false, refresh: code === "NOT_FOUND" };
+  } catch {
+    return { ok: false, messageKey: "error.network", retryable: true, refresh: false };
+  }
+}

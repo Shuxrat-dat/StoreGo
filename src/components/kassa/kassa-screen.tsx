@@ -1,0 +1,174 @@
+"use client";
+
+import { X } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useT } from "@/lib/i18n/client";
+import type { PosCategory, PosProduct } from "@/modules/inventory/service";
+import { BottomStrip } from "./bottom-strip";
+import { addToCart, changeQty, qtyToApi, setQty, type CartLine } from "./cart";
+import { CartPanel, type PaymentPlan } from "./cart-panel";
+import { Catalog, matchesQuery } from "./catalog";
+import { ReceiptDialog } from "./receipt-dialog";
+import { newClientUuid, postSale, type ReceiptView } from "./sale-api";
+import { CloseShiftDialog, OpenShiftDialog } from "./shift-dialogs";
+import type { RegisterOption, ShiftView } from "./shift-api";
+import { Sidebar } from "./sidebar";
+import { Topbar } from "./topbar";
+
+// Экран кассы: каталог и остатки из БД, продажа через POST /api/v1/sales (атомарно на сервере).
+export function KassaScreen({
+  storeName,
+  userName,
+  roleLabel,
+  shift,
+  registers,
+  products,
+  categories,
+  recentSales,
+}: {
+  storeName: string;
+  userName: string;
+  roleLabel: string;
+  shift: ShiftView | null;
+  registers: RegisterOption[];
+  products: PosProduct[];
+  categories: PosCategory[];
+  recentSales: ReceiptView[];
+}) {
+  const { t } = useT();
+  const router = useRouter();
+  const searchRef = useRef<HTMLInputElement>(null);
+  // Один clientUuid на попытку оплаты одной корзины: повтор после сбоя сети не создаст дубль.
+  const pendingUuid = useRef<string | null>(null);
+  const [closing, setClosing] = useState(false);
+  const [query, setQuery] = useState("");
+  const [lines, setLines] = useState<CartLine[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string>();
+  const [paying, setPaying] = useState(false);
+  const [done, setDone] = useState<{ receipt: ReceiptView; change: bigint } | null>(null);
+  const [saleCount, setSaleCount] = useState(0);
+
+  const byId = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
+  const selected = selectedId ? (byId.get(selectedId) ?? null) : null;
+  const categoryName = selected?.categoryId ? (categories.find((c) => c.id === selected.categoryId)?.name ?? null) : null;
+
+  function updateLines(fn: (cur: CartLine[]) => CartLine[]) {
+    pendingUuid.current = null;
+    setLines(fn);
+  }
+
+  function add(product: PosProduct) {
+    updateLines((cur) => addToCart(cur, product.id));
+    setSelectedId(product.id);
+    setNotice(undefined);
+  }
+
+  // Сканер штрихкодов работает как клавиатура: код + Enter в поле поиска.
+  function onSearchEnter() {
+    const code = query.trim();
+    if (!code) return;
+    const byBarcode = products.find((p) => p.barcodes.includes(code));
+    const matches = byBarcode ? [byBarcode] : products.filter((p) => matchesQuery(p, code));
+    if (matches.length === 1) {
+      add(matches[0]);
+      setQuery("");
+    } else if (matches.length === 0) {
+      setNotice(t("pos.scan.notFound", { code }));
+    }
+  }
+
+  async function pay(plan: PaymentPlan) {
+    if (!shift || paying || lines.length === 0) return;
+    setPaying(true);
+    setNotice(undefined);
+    const clientUuid = pendingUuid.current ?? newClientUuid();
+    pendingUuid.current = clientUuid;
+    const result = await postSale({
+      clientUuid,
+      shiftId: shift.id,
+      items: lines.flatMap((l) => {
+        const p = byId.get(l.productId);
+        return p ? [{ productId: p.id, qty: qtyToApi(l.qtyMilli), unitPrice: p.salePrice }] : [];
+      }),
+      payments: plan.payments,
+    });
+    setPaying(false);
+    if (result.ok) {
+      pendingUuid.current = null;
+      setDone({ receipt: result.receipt, change: plan.change });
+      setLines([]);
+      setSaleCount((c) => c + 1);
+      router.refresh();
+      return;
+    }
+    if (!result.retryable) pendingUuid.current = null;
+    setNotice(t(result.messageKey));
+    if (result.refresh) router.refresh();
+  }
+
+  // F2 — поиск / сканер.
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "F2") {
+        e.preventDefault();
+        searchRef.current?.focus();
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  return (
+    <div className="pos-root fixed inset-0 z-50 flex overflow-hidden bg-pos-canvas text-pos-ink">
+      <Sidebar storeName={storeName} userName={userName} shift={shift} onCloseShift={() => setClosing(true)} />
+      <div className="relative flex min-w-0 flex-1 flex-col">
+        <Topbar
+          query={query}
+          onQuery={setQuery}
+          onEnter={onSearchEnter}
+          inputRef={searchRef}
+          userName={userName}
+          roleLabel={roleLabel}
+        />
+        <div className="flex min-h-0 flex-1 gap-4 px-4 pb-4">
+          <div className="flex min-w-0 flex-1 flex-col gap-3">
+            {notice && (
+              <p role="alert" className="flex items-center justify-between gap-3 rounded-xl bg-pos-danger-soft px-4 py-2.5 text-sm font-semibold text-pos-danger">
+                {notice}
+                <button type="button" aria-label="×" onClick={() => setNotice(undefined)} className="shrink-0">
+                  <X className="size-4" aria-hidden />
+                </button>
+              </p>
+            )}
+            <Catalog
+              products={products}
+              categories={categories}
+              query={query}
+              selectedId={selectedId}
+              onSelect={setSelectedId}
+              onAdd={add}
+            />
+            <BottomStrip product={selected} categoryName={categoryName} sales={recentSales} />
+          </div>
+          <CartPanel
+            key={saleCount}
+            lines={lines}
+            byId={byId}
+            paying={paying}
+            onQty={(id, delta, min) => updateLines((cur) => changeQty(cur, id, delta, min))}
+            onSetQty={(id, qty) => updateLines((cur) => setQty(cur, id, qty))}
+            onRemove={(id) => updateLines((cur) => cur.filter((l) => l.productId !== id))}
+            onClear={() => updateLines(() => [])}
+            onPay={pay}
+          />
+        </div>
+        {/* Без открытой смены продавать нельзя: рабочая область закрыта окном открытия смены. */}
+        {!shift && <OpenShiftDialog registers={registers} />}
+        {shift && closing && <CloseShiftDialog shift={shift} onCancel={() => setClosing(false)} />}
+        {done && <ReceiptDialog receipt={done.receipt} change={done.change} storeName={storeName} onClose={() => setDone(null)} />}
+      </div>
+    </div>
+  );
+}
