@@ -4,7 +4,7 @@
 Аутентификация: серверная сессия (cookie). Каждый запрос выполняется в контексте tenant из сессии; `tenant_id` НИКОГДА не принимается из тела запроса.
 Деньги и количества передаются строками (`"12500.00"`, `"0.350"`), чтобы не терять точность.
 
-Коды ошибок: `UNAUTHENTICATED` 401 · `FORBIDDEN` 403 · `NOT_FOUND` 404 · `VALIDATION_ERROR` 422 · `CONFLICT` 409.
+Коды ошибок: `UNAUTHENTICATED` 401 · `FORBIDDEN` 403 · `NOT_FOUND` 404 · `VALIDATION_ERROR` 422 · `CONFLICT` 409 · `RATE_LIMITED` 429 (вход заблокирован на 15 минут после 5 неудачных попыток).
 
 ## Auth
 | Метод | Путь | Описание |
@@ -34,9 +34,11 @@ GET/POST /users · PATCH /users/:id · DELETE /users/:id (деактивация
 | POST | /purchases | Тело: `{supplierId, date, items:[{productId, qty, unitCost}]}`. Создаёт приход, движения, обновляет остаток и avg_cost |
 | GET | /purchases, /purchases/:id | |
 | GET | /stock?search=&negative=true | Остатки |
-| GET | /stock/movements?productId= | История движений |
+| GET | /stock/movements?productId= | История движений (OWNER, ADMIN, STOREKEEPER) |
+| POST | /stock/recalc | Пересчёт остатков магазина из журнала движений → `{fixed}` |
 
 ## Смены
+| GET | /registers | Кассы магазина пользователя (OWNER, ADMIN, CASHIER) |
 | POST | /shifts/open | `{registerId, openingCash}` |
 | POST | /shifts/:id/close | `{countedCash}` → ответ с ожидаемой суммой и расхождением |
 | GET | /shifts/current | Текущая смена кассира |
@@ -51,7 +53,8 @@ POST /sales — тело:
   "payments": [{ "method": "CASH", "amount": "14700.00" }]
 }
 ```
-Ответ 201: чек `{id, number, total, items[], payments[], fiscalStatus: "NOT_FISCAL"}`.
+Ответ 201: чек `{id, number, total, items[], payments[], fiscalStatus: "NOT_FISCAL", negativeStock: [productId]}` (`negativeStock` — товары, у которых после продажи остаток стал отрицательным).
+`unitPrice` сверяется с текущей ценой товара: при расхождении `VALIDATION_ERROR` «Price has changed». Сумма строки округляется до целого сума. `qty` для штучного товара — целое. Повтор `clientUuid` другим пользователем — `CONFLICT`.
 Повторный запрос с тем же `clientUuid` возвращает 200 с уже созданным чеком (идемпотентность).
 Ошибки: `VALIDATION_ERROR` (сумма платежей ≠ итогу, закрытая смена), `FORBIDDEN`.
 Остаток НЕ блокирует продажу.
