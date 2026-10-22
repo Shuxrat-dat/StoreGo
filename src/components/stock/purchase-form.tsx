@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { requestJson } from "@/components/auth/api";
 import type { CategoryOption, UnitOption } from "@/components/catalog/product-form";
 import { Button } from "@/components/ui/button";
+import { MoneyInput } from "@/components/ui/money-input";
 import { useT } from "@/lib/i18n/client";
 import { quickaddTranslate, type QuickAddKey } from "@/lib/i18n/quickadd-messages";
 import { QuickProductDialog } from "./quick-product-dialog";
@@ -239,11 +240,11 @@ export function PurchaseForm({
                 </label>
                 <label className="flex flex-col gap-1 text-sm font-medium">
                   {t("stock.purchase.unitCost")}
-                  <input
+                  <MoneyInput
+                    bare
                     id={`row-${i}-cost`}
-                    inputMode="decimal"
                     value={r.unitCost}
-                    onChange={(e) => setRow(i, { unitCost: e.target.value })}
+                    onValueChange={(v) => setRow(i, { unitCost: v })}
                     onKeyDown={backToScan}
                     disabled={pending}
                     className={inputCls}

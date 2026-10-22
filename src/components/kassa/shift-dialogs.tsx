@@ -1,5 +1,6 @@
 "use client";
 
+import { MoneyInput } from "@/components/ui/money-input";
 import { Lock, Unlock } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
@@ -78,14 +79,7 @@ export function OpenShiftDialog({ registers }: { registers: RegisterOption[] }) 
           </label>
           <label className="flex flex-col gap-1.5 text-sm font-medium">
             {t("pos.shift.openingCash")}
-            <input
-              inputMode="decimal"
-              value={cash}
-              onChange={(e) => setCash(e.target.value)}
-              disabled={pending}
-              autoFocus
-              className={inputCls}
-            />
+            <MoneyInput bare value={cash} onValueChange={setCash} disabled={pending} autoFocus className={inputCls} />
           </label>
           {error && (
             <p role="alert" className="text-sm font-medium text-pos-danger">
@@ -157,14 +151,7 @@ export function CloseShiftDialog({ shift, onCancel }: { shift: ShiftView; onCanc
       <form onSubmit={submit} noValidate className="flex flex-col gap-4">
         <label className="flex flex-col gap-1.5 text-sm font-medium">
           {t("pos.shift.countedCash")}
-          <input
-            inputMode="decimal"
-            value={counted}
-            onChange={(e) => setCounted(e.target.value)}
-            disabled={pending}
-            autoFocus
-            className={inputCls}
-          />
+          <MoneyInput bare value={counted} onValueChange={setCounted} disabled={pending} autoFocus className={inputCls} />
         </label>
         {error && (
           <p role="alert" className="text-sm font-medium text-pos-danger">

@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { MoneyInput } from "@/components/ui/money-input";
 import { formatMoney } from "@/lib/format";
 import type { Locale } from "@/lib/i18n/config";
 import { unitLabel } from "@/lib/i18n/messages";
@@ -146,14 +147,13 @@ export function RefundDialog({
             {METHODS.filter((m) => caps[m] > BigInt(0)).map((m) => (
               <label key={m} className="flex items-center gap-3 text-sm">
                 <span className="w-28">{t(`paid.${m}`)}</span>
-                <Input
-                  inputMode="decimal"
+                <MoneyInput
                   className="w-36 text-right"
                   value={shownPayout(m)}
                   disabled={pending}
-                  onChange={(e) => {
+                  onValueChange={(v) => {
                     touch();
-                    setPayoutInput({ CASH: shownPayout("CASH"), CARD: shownPayout("CARD"), [m]: e.target.value });
+                    setPayoutInput({ CASH: shownPayout("CASH"), CARD: shownPayout("CARD"), [m]: v });
                   }}
                 />
                 <span className="text-xs text-neutral-500">{t("dialog.payCap", { amount: money(caps[m]) })}</span>

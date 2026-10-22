@@ -7,6 +7,7 @@ import type { CategoryOption, UnitOption } from "@/components/catalog/product-fo
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { MoneyInput } from "@/components/ui/money-input";
 import { Badge, Card, EmptyState } from "@/components/ui/page";
 import { formatMoney } from "@/lib/format";
 import { useT } from "@/lib/i18n/client";
@@ -292,7 +293,7 @@ export function QuickAddPanel({ units, categories }: { units: UnitOption[]; cate
                 </div>
                 <div className="flex flex-col gap-1.5">
                   <Label htmlFor="qa-recv-cost">{tq("panel.field.cost")}</Label>
-                  <Input id="qa-recv-cost" inputMode="decimal" value={recv.cost} disabled={pending} onChange={(e) => setRecv({ ...recv, cost: e.target.value })} aria-invalid={!!recvErrors.cost} className="h-11 bg-white" />
+                  <MoneyInput id="qa-recv-cost" value={recv.cost} disabled={pending} onValueChange={(v) => setRecv({ ...recv, cost: v })} aria-invalid={!!recvErrors.cost} className="h-11 bg-white" />
                   {fieldError(recvErrors.cost)}
                 </div>
               </div>
@@ -355,7 +356,7 @@ export function QuickAddPanel({ units, categories }: { units: UnitOption[]; cate
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="flex flex-col gap-1.5">
                   <Label htmlFor="qa-price">{tq("panel.field.price")}</Label>
-                  <Input id="qa-price" inputMode="decimal" value={form.salePrice} disabled={pending} onChange={(e) => set("salePrice", e.target.value)} aria-invalid={!!errors.price} className="h-11" />
+                  <MoneyInput id="qa-price" value={form.salePrice} disabled={pending} onValueChange={(v) => set("salePrice", v)} aria-invalid={!!errors.price} className="h-11" />
                   {fieldError(errors.price)}
                 </div>
                 <div className="flex flex-col gap-1.5">
@@ -368,7 +369,7 @@ export function QuickAddPanel({ units, categories }: { units: UnitOption[]; cate
                 <p className="text-xs text-pos-muted sm:col-span-2">{tq("panel.hint.stock")}</p>
                 <div className="flex flex-col gap-1.5">
                   <Label htmlFor="qa-cost">{tq("panel.field.cost")}</Label>
-                  <Input id="qa-cost" inputMode="decimal" value={form.costPrice} disabled={pending} onChange={(e) => set("costPrice", e.target.value)} aria-invalid={!!errors.cost} className="h-11 bg-white" />
+                  <MoneyInput id="qa-cost" value={form.costPrice} disabled={pending} onValueChange={(v) => set("costPrice", v)} aria-invalid={!!errors.cost} className="h-11 bg-white" />
                   {fieldError(errors.cost)}
                 </div>
                 <div className="flex flex-col gap-1.5">

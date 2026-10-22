@@ -140,6 +140,7 @@ export function ProductForm({ units, categories, product, minStockLabels }: Prop
       </label>
       <FormField
         id="salePrice"
+        money
         label={t("product.salePrice")}
         value={salePrice}
         onChange={setSalePrice}

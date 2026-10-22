@@ -1,5 +1,6 @@
 "use client";
 
+import { MoneyInput } from "@/components/ui/money-input";
 import {
   Banknote,
   Check,
@@ -304,12 +305,13 @@ export function CartPanel({
               {t("pos.pay.cardPart")}
             </label>
             <div className="flex h-11 w-[200px] items-center rounded-lg border border-pos-line px-3 focus-within:border-pos-primary">
-              <input
+              <MoneyInput
+                bare
+                decimals={0}
                 id="pos-card-part"
-                inputMode="numeric"
                 value={cardPart}
                 disabled={paying}
-                onChange={(e) => setCardPart(e.target.value)}
+                onValueChange={setCardPart}
                 className="min-w-0 flex-1 bg-transparent text-right text-sm font-semibold tabular-nums outline-none"
               />
               <span className="ml-1.5 w-7 text-xs text-pos-muted">{cur}</span>
@@ -327,13 +329,14 @@ export function CartPanel({
                 {method === "mixed" ? t("pos.pay.cashPart") : t("pos.received")}
               </label>
               <div className="flex h-11 w-[200px] items-center rounded-lg border border-pos-line px-3 focus-within:border-pos-primary">
-                <input
+                <MoneyInput
+                  bare
+                  decimals={0}
                   id="pos-received"
-                  inputMode="numeric"
                   value={received}
                   placeholder={cashDue > BigInt(0) ? money(cashDue) : ""}
                   disabled={paying}
-                  onChange={(e) => setReceived(e.target.value)}
+                  onValueChange={setReceived}
                   className="min-w-0 flex-1 bg-transparent text-right text-sm font-semibold tabular-nums outline-none placeholder:text-pos-muted"
                 />
                 <span className="ml-1.5 w-7 text-xs text-pos-muted">{cur}</span>

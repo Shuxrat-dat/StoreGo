@@ -1,3 +1,4 @@
+import { groupThousands } from "@/lib/format";
 // Корзина кассы. Количество — тысячные доли (1,5 кг = 1500), суммы — в тийинах через BigInt (без float).
 // Итог и строки считаются так же, как на сервере (src/modules/sales/service.ts), сервер всё равно пересчитывает.
 
@@ -60,7 +61,7 @@ export function parseSom(input: string): bigint | null {
 
 // Целые сумы с разделителем тысяч: 98000 → "98 000".
 export function money(value: bigint | number): string {
-  return String(value).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+  return groupThousands(String(value));
 }
 
 export function formatQty(qtyMilli: number): string {
