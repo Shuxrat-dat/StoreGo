@@ -7,9 +7,10 @@ import { useT } from "@/lib/i18n/client";
 import type { MessageKey } from "@/lib/i18n/messages";
 import { money, parseSom, stockText } from "./cart";
 import type { ReceiptView } from "./sale-api";
+import { loadPrintWidth, savePrintWidth, type PrintWidth } from "./print-width";
 import { formatDateTime } from "./time";
 
-export type PrintWidth = "58" | "80";
+export type { PrintWidth };
 
 export function getReceiptPrintDetails(receipt: ReceiptView, change: bigint) {
   const cashPayment = receipt.payments.find((p) => p.method === "CASH");
@@ -32,13 +33,19 @@ export function ReceiptDialog({
   onClose: () => void;
 }) {
   const { t, unit } = useT();
-  const [printWidth, setPrintWidth] = useState<PrintWidth>("58");
+  // Окно чека появляется только после продажи (на клиенте), поэтому чтение localStorage при создании безопасно.
+  const [printWidth, setPrintWidth] = useState<PrintWidth>(() => loadPrintWidth());
   const cur = t("pos.currency");
   const { cashPayment, receivedCash } = getReceiptPrintDetails(receipt, change);
   const negativeNames = receipt.items
     .filter((i) => receipt.negativeStock?.includes(i.productId))
     .map((i) => i.name)
     .join(", ");
+
+  function choosePrintWidth(width: PrintWidth) {
+    setPrintWidth(width);
+    savePrintWidth(width);
+  }
 
   function handlePrint() {
     window.print();
@@ -76,7 +83,7 @@ export function ReceiptDialog({
           <div className="flex items-center gap-1 rounded-lg border border-pos-line bg-pos-tint p-0.5 text-xs">
             <button
               type="button"
-              onClick={() => setPrintWidth("58")}
+              onClick={() => choosePrintWidth("58")}
               aria-pressed={printWidth === "58"}
               className={`rounded-md px-2 py-1 font-semibold transition-colors ${
                 printWidth === "58" ? "bg-white text-pos-ink shadow-sm" : "text-pos-muted hover:text-pos-ink"
@@ -86,7 +93,7 @@ export function ReceiptDialog({
             </button>
             <button
               type="button"
-              onClick={() => setPrintWidth("80")}
+              onClick={() => choosePrintWidth("80")}
               aria-pressed={printWidth === "80"}
               className={`rounded-md px-2 py-1 font-semibold transition-colors ${
                 printWidth === "80" ? "bg-white text-pos-ink shadow-sm" : "text-pos-muted hover:text-pos-ink"
