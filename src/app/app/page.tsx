@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { LogoutButton } from "@/components/auth/logout-button";
 import { getNotifyT } from "@/lib/i18n/notify-server";
 import { getRefundT } from "@/lib/i18n/refund-server";
+import { getStaffT } from "@/lib/i18n/staff-server";
 import { getT } from "@/lib/i18n/server";
 import { can } from "@/lib/permissions";
 import { getSessionUser } from "@/lib/session";
@@ -14,6 +15,7 @@ export default async function AppHomePage() {
   const { t } = await getT();
   const { t: tn } = await getNotifyT();
   const { t: tr } = await getRefundT();
+  const { t: ts } = await getStaffT();
 
   return (
     <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center gap-6 px-4 py-8">
@@ -51,6 +53,11 @@ export default async function AppHomePage() {
         {user.role === "OWNER" && (
           <Link href="/app/settings/refunds" className="underline underline-offset-4">
             {tr("perm.link")}
+          </Link>
+        )}
+        {can(user, "users.manage", { targetRole: "CASHIER" }) && (
+          <Link href="/app/staff" className="underline underline-offset-4">
+            {ts("link")}
           </Link>
         )}
         <Link href="/app/products" className="underline underline-offset-4">

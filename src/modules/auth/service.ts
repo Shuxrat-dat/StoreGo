@@ -20,7 +20,7 @@ export const LOCK_MINUTES = 15;
 
 // Algorithm.Argon2id = 2 (const enum недоступен при isolatedModules).
 const ARGON2ID = 2;
-const hashPassword = (password: string) => hash(password, { algorithm: ARGON2ID });
+export const hashPassword = (password: string) => hash(password, { algorithm: ARGON2ID });
 
 export type CurrentUser = {
   id: string;
