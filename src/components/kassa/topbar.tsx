@@ -1,21 +1,34 @@
 "use client";
 
-import { Bell, ChevronDown, Printer, ReceiptText, Scale, ScanBarcode, ScanLine, Search, Smartphone, type LucideIcon } from "lucide-react";
+import { Printer, ReceiptText, Scale, ScanBarcode, ScanLine, Search, Smartphone } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useTransition, type RefObject } from "react";
+import { useState, useSyncExternalStore, useTransition, type RefObject } from "react";
 import { LOCALES, type Locale } from "@/lib/i18n/config";
 import { setLocale } from "@/lib/i18n/actions";
 import { useT } from "@/lib/i18n/client";
 import type { MessageKey } from "@/lib/i18n/messages";
+import { loadPrintWidth, savePrintWidth, type PrintWidth } from "./print-width";
 
-// Статусы оборудования — только визуальный макет: устройства не подключаются.
-const HARDWARE: { key: string; icon: LucideIcon }[] = [
-  { key: "scanner", icon: ScanLine },
-  { key: "scale", icon: Scale },
-  { key: "printer", icon: Printer },
-  { key: "kkm", icon: ReceiptText },
-  { key: "terminal", icon: Smartphone },
-];
+const CHIP = "flex h-11 items-center gap-2 rounded-xl border px-2.5 text-left shadow-pos-card";
+
+// Устройство, которое система не видит: серая метка без кнопки. Не подключено — так и написано.
+function StaticChip({ icon: Icon, label, status, hint }: { icon: typeof Scale; label: string; status: string; hint: string }) {
+  return (
+    <li title={`${label}: ${hint}`} className={`${CHIP} border-dashed border-pos-line bg-pos-tint text-pos-muted`}>
+      <Icon className="size-[18px] shrink-0" aria-hidden />
+      <div className="hidden leading-tight min-[1700px]:block">
+        <div className="text-xs font-semibold">{label}</div>
+        <div className="text-[11px] font-medium">{status}</div>
+      </div>
+    </li>
+  );
+}
+
+// Ширина ленты хранится в браузере моноблока (тот же ключ, что и в окне чека).
+function subscribeWidth(onChange: () => void) {
+  window.addEventListener("storage", onChange);
+  return () => window.removeEventListener("storage", onChange);
+}
 
 function LangToggle() {
   const router = useRouter();
@@ -66,6 +79,16 @@ export function Topbar({
   roleLabel: string;
 }) {
   const { t } = useT();
+  const [scanReady, setScanReady] = useState(false);
+  const savedWidth = useSyncExternalStore(subscribeWidth, () => loadPrintWidth(), () => "80" as PrintWidth);
+  const [chosenWidth, setChosenWidth] = useState<PrintWidth | null>(null);
+  const width = chosenWidth ?? savedWidth;
+  function toggleWidth() {
+    const next: PrintWidth = width === "80" ? "58" : "80";
+    setChosenWidth(next);
+    savePrintWidth(next);
+  }
+  const focusSearch = () => inputRef.current?.focus();
   return (
     <header className="flex h-[68px] shrink-0 items-center gap-3 px-4">
       <label className="flex h-11 min-w-[200px] max-w-[560px] flex-1 items-center gap-2 rounded-xl border border-pos-line bg-white px-3 shadow-pos-card focus-within:border-pos-primary">
@@ -76,6 +99,8 @@ export function Topbar({
           autoFocus
           value={query}
           onChange={(e) => onQuery(e.target.value)}
+          onFocus={() => setScanReady(true)}
+          onBlur={() => setScanReady(false)}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               e.preventDefault();
@@ -92,40 +117,43 @@ export function Topbar({
         type="button"
         aria-label={t("pos.scan")}
         title={t("pos.scan")}
+        onClick={focusSearch}
         className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-pos-primary/30 bg-pos-primary-soft text-pos-primary"
       >
         <ScanBarcode className="size-5" aria-hidden />
       </button>
 
       <ul className="hidden items-center gap-2 min-[1280px]:flex">
-        {HARDWARE.map(({ key, icon: Icon }) => {
-          const label = t(`pos.hw.${key}` as MessageKey);
-          return (
-            <li
-              key={key}
-              title={`${label} — ${t("pos.hw.mock")}`}
-              className="flex h-11 items-center gap-2 rounded-xl border border-pos-line bg-white px-2.5 shadow-pos-card"
-            >
-              <Icon className="size-[18px] shrink-0 text-pos-ink" aria-hidden />
-              <div className="hidden leading-tight min-[1700px]:block">
-                <div className="text-xs font-semibold">{label}</div>
-                <div className="text-[11px] font-medium text-pos-muted">{t("pos.hw.mock")}</div>
-              </div>
-            </li>
-          );
-        })}
+        <li>
+          <button
+            type="button"
+            title={t("pos.hw.scannerHint")}
+            onClick={focusSearch}
+            className={`${CHIP} ${scanReady ? "border-pos-primary/40 bg-pos-primary-soft" : "border-pos-line bg-white"}`}
+          >
+            <ScanLine className={`size-[18px] shrink-0 ${scanReady ? "text-pos-primary" : "text-pos-ink"}`} aria-hidden />
+            <div className="hidden leading-tight min-[1700px]:block">
+              <div className="text-xs font-semibold">{t("pos.hw.scanner")}</div>
+              <div className="text-[11px] font-medium text-pos-muted">{scanReady ? t("pos.hw.ready") : t("pos.hw.tapScan")}</div>
+            </div>
+          </button>
+        </li>
+        <StaticChip icon={Scale} label={t("pos.hw.scale")} status={t("pos.hw.notConnected")} hint={t("pos.hw.scaleHint")} />
+        <li>
+          <button type="button" title={t("pos.hw.printerHint")} onClick={toggleWidth} className={`${CHIP} border-pos-line bg-white`}>
+            <Printer className="size-[18px] shrink-0 text-pos-ink" aria-hidden />
+            <div className="leading-tight">
+              <div className="hidden text-xs font-semibold min-[1700px]:block">{t("pos.hw.printer")}</div>
+              <div className="text-[11px] font-medium text-pos-muted">{t("pos.hw.printerRibbon", { w: width })}</div>
+            </div>
+          </button>
+        </li>
+        <StaticChip icon={ReceiptText} label={t("pos.hw.kkm")} status={t("pos.hw.notConnected")} hint={t("pos.hw.kkmHint")} />
+        <StaticChip icon={Smartphone} label={t("pos.hw.terminal")} status={t("pos.hw.manual")} hint={t("pos.hw.terminalHint")} />
       </ul>
 
       <div className="ml-auto flex items-center gap-3">
         <LangToggle />
-        <button
-          type="button"
-          aria-label={t("pos.notifications")}
-          className="relative flex size-11 items-center justify-center rounded-xl border border-pos-line bg-white shadow-pos-card"
-        >
-          <Bell className="size-5" aria-hidden />
-          <span className="absolute right-2.5 top-2.5 size-2 rounded-full bg-pos-danger" />
-        </button>
         <div className="flex items-center gap-2.5">
           <div className="flex size-10 items-center justify-center rounded-full bg-pos-nav text-sm font-bold text-white">
             {userName.trim().charAt(0).toUpperCase()}
@@ -134,7 +162,6 @@ export function Topbar({
             <div className="max-w-[140px] truncate text-sm font-semibold">{userName}</div>
             <div className="text-xs text-pos-muted">{roleLabel}</div>
           </div>
-          <ChevronDown className="hidden size-4 text-pos-muted min-[1500px]:block" aria-hidden />
         </div>
       </div>
     </header>
