@@ -1,6 +1,6 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ReceiptsScreen } from "@/components/receipts/receipts-screen";
+import { PageBody, PageHeader } from "@/components/ui/page";
 import { getRefundT } from "@/lib/i18n/refund-server";
 import { can } from "@/lib/permissions";
 import { getSessionUser } from "@/lib/session";
@@ -23,13 +23,8 @@ export default async function ReceiptsPage() {
   const refunded = await refundedTotals(user, sales.items.map((s) => s.id));
 
   return (
-    <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-5 px-4 py-6">
-      <div className="flex items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold">{t("title")}</h1>
-        <Link href="/app" className="text-sm underline underline-offset-4">
-          {t("back")}
-        </Link>
-      </div>
+    <PageBody width="md">
+      <PageHeader title={t("title")} />
       <ReceiptsScreen
         locale={locale}
         storeName={user.storeName ?? ""}
@@ -38,6 +33,6 @@ export default async function ReceiptsPage() {
         canRefund={canRefund}
         shiftId={shift?.id ?? null}
       />
-    </main>
+    </PageBody>
   );
 }

@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { NotificationsPanel } from "@/components/notifications/notifications-panel";
+import { PageBody, PageHeader } from "@/components/ui/page";
 import { AppError } from "@/lib/errors";
 import { getNotifyT } from "@/lib/i18n/notify-server";
 import { can } from "@/lib/permissions";
@@ -23,9 +24,9 @@ export default async function NotificationsPage() {
   const outbox = can(user, "notifications.manage") ? (await listOutbox(user)).items : null;
 
   return (
-    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-5 px-4 py-6">
-      <h1 className="text-2xl font-semibold">{t("settings.title")}</h1>
+    <PageBody width="md">
+      <PageHeader title={t("settings.title")} />
       <NotificationsPanel locale={locale} state={state} outbox={outbox} canGrant={user.role === "OWNER"} />
-    </main>
+    </PageBody>
   );
 }

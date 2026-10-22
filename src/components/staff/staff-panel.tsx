@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Badge } from "@/components/ui/page";
 import type { Locale } from "@/lib/i18n/config";
 import { staffTranslate, type StaffKey } from "@/lib/i18n/staff-messages";
 
@@ -89,8 +90,8 @@ export function StaffPanel({
   }
 
   return (
-    <div className="flex flex-col gap-8">
-      <form onSubmit={create} noValidate className="flex flex-col gap-3 rounded-lg border p-4">
+    <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,360px)_1fr]">
+      <form onSubmit={create} noValidate className="flex flex-col gap-3 rounded-2xl border border-pos-line bg-white p-5 shadow-pos-card">
         <h2 className="text-xl font-semibold">{t("new.title")}</h2>
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="staff-name">{t("field.name")}</Label>
@@ -119,6 +120,7 @@ export function StaffPanel({
         </Button>
       </form>
 
+      <div className="flex min-w-0 flex-col gap-4">
       {message && (
         <p role={message.ok ? "status" : "alert"} className={message.ok ? "text-green-700" : "text-red-600"}>
           {message.text}
@@ -128,17 +130,19 @@ export function StaffPanel({
       {rows.length === 0 ? (
         <p className="text-neutral-500">{t("empty")}</p>
       ) : (
-        <ul className="flex flex-col divide-y rounded-lg border">
+        <ul className="flex flex-col gap-3">
           {rows.map((r) => (
-            <li key={r.id} className="flex flex-col gap-2 px-4 py-3">
+            <li key={r.id} className="flex flex-col gap-3 rounded-2xl border border-pos-line bg-white p-4 shadow-pos-card">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <span>
                   <span className="block font-medium">
                     {r.fullName}
                     {r.self && <span className="ml-2 text-sm font-normal text-neutral-500">({t("self")})</span>}
                   </span>
-                  <span className="block text-sm text-neutral-500">
-                    {r.login} · {t(`role.${r.role}`)} · {r.isActive ? t("status.active") : t("status.inactive")}
+                  <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                    <Badge tone="info">{t(`role.${r.role}`)}</Badge>
+                    <Badge tone={r.isActive ? "success" : "neutral"}>{r.isActive ? t("status.active") : t("status.inactive")}</Badge>
+                    <span className="text-sm text-pos-muted">{r.login}</span>
                   </span>
                 </span>
                 {r.manageable && (
@@ -204,6 +208,7 @@ export function StaffPanel({
           ))}
         </ul>
       )}
+      </div>
     </div>
   );
 }

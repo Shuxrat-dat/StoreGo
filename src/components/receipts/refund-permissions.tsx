@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/page";
 import type { Locale } from "@/lib/i18n/config";
 import { refundTranslate, type RefundKey } from "@/lib/i18n/refund-messages";
 
@@ -37,13 +38,14 @@ export function RefundPermissions({ locale, cashiers }: { locale: Locale; cashie
   if (rows.length === 0) return <p className="text-neutral-500">{t("perm.empty")}</p>;
   return (
     <div className="flex flex-col gap-3">
-      <ul className="flex flex-col divide-y rounded-lg border">
+      <ul className="flex flex-col gap-3">
         {rows.map((r) => (
-          <li key={r.userId} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+          <li key={r.userId} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-pos-line bg-white p-4 shadow-pos-card">
             <span>
               <span className="block font-medium">{r.fullName}</span>
-              <span className="block text-sm text-neutral-500">
-                {r.login} · {r.refundAllowed ? t("perm.allowed") : t("perm.denied")}
+              <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                <Badge tone={r.refundAllowed ? "success" : "neutral"}>{r.refundAllowed ? t("perm.allowed") : t("perm.denied")}</Badge>
+                <span className="text-sm text-pos-muted">{r.login}</span>
               </span>
             </span>
             <Button type="button" size="lg" variant={r.refundAllowed ? "outline" : "default"} disabled={pendingId !== null} onClick={() => toggle(r)}>

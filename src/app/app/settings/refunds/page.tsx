@@ -1,6 +1,6 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { RefundPermissions } from "@/components/receipts/refund-permissions";
+import { PageBody, PageHeader } from "@/components/ui/page";
 import { getRefundT } from "@/lib/i18n/refund-server";
 import { getSessionUser } from "@/lib/session";
 import { listRefundCashiers } from "@/modules/sales/refund-service";
@@ -14,15 +14,9 @@ export default async function RefundPermissionsPage() {
   const { items } = await listRefundCashiers(user);
 
   return (
-    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-5 px-4 py-6">
-      <div className="flex items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold">{t("perm.title")}</h1>
-        <Link href="/app" className="text-sm underline underline-offset-4">
-          {t("back")}
-        </Link>
-      </div>
-      <p className="text-neutral-600">{t("perm.intro")}</p>
+    <PageBody width="md">
+      <PageHeader title={t("perm.title")} description={t("perm.intro")} />
       <RefundPermissions locale={locale} cashiers={items} />
-    </main>
+    </PageBody>
   );
 }

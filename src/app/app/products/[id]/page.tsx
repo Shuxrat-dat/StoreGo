@@ -1,5 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 import { ProductForm } from "@/components/catalog/product-form";
+import { Card, PageBody } from "@/components/ui/page";
 import { AppError } from "@/lib/errors";
 import { getStockAlertT } from "@/lib/i18n/stockalert-server";
 import { can } from "@/lib/permissions";
@@ -22,13 +23,15 @@ export default async function EditProductPage({ params }: PageProps<"/app/produc
   const [units, categories] = await Promise.all([getUnits(user), getCategories(user)]);
   const { t: ta } = await getStockAlertT();
   return (
-    <main className="mx-auto w-full max-w-md flex-1 px-4 py-6">
+    <PageBody width="sm">
+      <Card>
       <ProductForm
         units={units}
         categories={categories}
         product={product}
         minStockLabels={{ label: ta("minStock.label"), hint: ta("minStock.hint"), error: ta("minStock.error") }}
       />
-    </main>
+      </Card>
+    </PageBody>
   );
 }

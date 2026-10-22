@@ -2,7 +2,9 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { Receipt } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Badge, Card, EmptyState } from "@/components/ui/page";
 import { formatMoney } from "@/lib/format";
 import type { Locale } from "@/lib/i18n/config";
 import { unitLabel } from "@/lib/i18n/messages";
@@ -77,16 +79,20 @@ export function ReceiptsScreen({
 
   return (
     <>
-      {sales.length === 0 && <p className="text-neutral-500">{t("empty")}</p>}
+      {sales.length === 0 && (
+        <Card>
+          <EmptyState icon={Receipt} title={t("empty")} />
+        </Card>
+      )}
       <ul className="flex flex-col gap-3">
         {sales.map((sale) => {
           const isOpen = sale.id === openId;
           return (
-            <li key={sale.id} className="rounded-xl border bg-background">
+            <li key={sale.id} className="rounded-2xl border border-pos-line bg-white shadow-pos-card">
               <button type="button" onClick={() => toggle(sale.id)} aria-expanded={isOpen} className="flex w-full flex-wrap items-center gap-x-4 gap-y-1 p-4 text-left">
                 <span className="font-semibold">{t("receipt", { number: sale.number })}</span>
                 <span className="text-sm text-neutral-500">{formatTashkent(sale.createdAt)}</span>
-                {refunded[sale.id] && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">{t("badge.refunded", { amount: money(refunded[sale.id]) })}</span>}
+                {refunded[sale.id] && <Badge tone="warning">{t("badge.refunded", { amount: money(refunded[sale.id]) })}</Badge>}
                 <span className="ml-auto text-lg font-semibold">{money(sale.total)}</span>
               </button>
 
@@ -104,9 +110,13 @@ export function ReceiptsScreen({
                         </li>
                       ))}
                     </ul>
-                    <p className="mt-2 text-sm text-neutral-600">
-                      {sale.payments.map((p) => `${t(`paid.${p.method}`)}: ${money(p.amount)}`).join(" · ")}
-                    </p>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {sale.payments.map((p) => (
+                        <Badge key={p.method} tone="info">
+                          {t(`paid.${p.method}`)}: {money(p.amount)}
+                        </Badge>
+                      ))}
+                    </div>
                   </div>
 
                   {!list && !loadFailed && <p className="text-sm text-neutral-500">{t("loading")}</p>}
