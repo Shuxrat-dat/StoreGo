@@ -92,7 +92,7 @@ export function Catalog({
             type="button"
             aria-pressed={f === filter}
             onClick={() => setFilter(f)}
-            className={`h-8 rounded-full px-3.5 text-[13px] font-semibold transition-colors ${
+            className={`h-11 rounded-full px-4 text-sm font-semibold transition-colors ${
               f === filter
                 ? "bg-pos-primary-soft text-pos-primary ring-1 ring-inset ring-pos-primary/40"
                 : "text-pos-muted hover:bg-white hover:text-pos-ink"
@@ -111,13 +111,13 @@ export function Catalog({
                 aria-label={t(`pos.view.${v}` as MessageKey)}
                 aria-pressed={view === v}
                 onClick={() => setView(v)}
-                className={`flex size-8 items-center justify-center rounded-md ${
+                className={`flex size-11 items-center justify-center rounded-md ${
                   view === v
                     ? "bg-pos-primary text-white"
                     : "text-pos-muted hover:text-pos-ink"
                 }`}
               >
-                <Icon className="size-4" aria-hidden />
+                <Icon className="size-5" aria-hidden />
               </button>
             );
           })}
@@ -156,7 +156,7 @@ export function Catalog({
                   <button
                     type="button"
                     onClick={() => onSelect(p.id)}
-                    className={`flex w-full gap-3 p-3 text-left ${view === "grid" ? "flex-col" : "items-center pr-14"}`}
+                    className={`flex w-full gap-3 p-3 text-left ${view === "grid" ? "flex-col" : "items-center pr-16"}`}
                   >
                     <ProductThumb
                       name={p.name}
@@ -182,7 +182,7 @@ export function Catalog({
                         /{unitLabel}
                       </span>
                       <span
-                        className={`mt-1 flex items-center gap-1 text-xs font-medium ${view === "grid" ? "pr-9" : ""} ${out ? "text-pos-warning" : "text-pos-muted"}`}
+                        className={`mt-1 flex items-center gap-1 text-xs font-medium ${view === "grid" ? "pr-12" : ""} ${out ? "text-pos-warning" : "text-pos-muted"}`}
                       >
                         <Package className="size-3.5" aria-hidden />
                         {stockText(p.qty)} {unitLabel}
@@ -193,13 +193,13 @@ export function Catalog({
                     type="button"
                     onClick={() => onAdd(p)}
                     aria-label={`${t("pos.cart.add")}: ${p.name}`}
-                    className={`absolute flex size-8 items-center justify-center rounded-full bg-pos-primary text-white shadow-pos-card hover:brightness-110 ${
+                    className={`absolute flex size-11 items-center justify-center rounded-full bg-pos-primary text-white shadow-pos-card hover:brightness-110 ${
                       view === "list"
                         ? "right-3 top-1/2 -translate-y-1/2"
                         : "bottom-2.5 right-2.5"
                     }`}
                   >
-                    <Plus className="size-[18px]" aria-hidden />
+                    <Plus className="size-5" aria-hidden />
                   </button>
                 </li>
               );

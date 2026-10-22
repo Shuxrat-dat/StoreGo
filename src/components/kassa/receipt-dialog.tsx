@@ -85,7 +85,7 @@ export function ReceiptDialog({
               type="button"
               onClick={() => choosePrintWidth("58")}
               aria-pressed={printWidth === "58"}
-              className={`rounded-md px-2 py-1 font-semibold transition-colors ${
+              className={`flex h-11 items-center rounded-md px-3 text-sm font-semibold transition-colors ${
                 printWidth === "58" ? "bg-white text-pos-ink shadow-sm" : "text-pos-muted hover:text-pos-ink"
               }`}
             >
@@ -95,7 +95,7 @@ export function ReceiptDialog({
               type="button"
               onClick={() => choosePrintWidth("80")}
               aria-pressed={printWidth === "80"}
-              className={`rounded-md px-2 py-1 font-semibold transition-colors ${
+              className={`flex h-11 items-center rounded-md px-3 text-sm font-semibold transition-colors ${
                 printWidth === "80" ? "bg-white text-pos-ink shadow-sm" : "text-pos-muted hover:text-pos-ink"
               }`}
             >

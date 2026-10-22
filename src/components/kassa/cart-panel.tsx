@@ -76,7 +76,7 @@ function QtyInput({
         onKeyDown={(e) =>
           e.key === "Enter" && (e.currentTarget as HTMLInputElement).blur()
         }
-        className="w-12 bg-transparent text-right text-[13px] font-semibold tabular-nums outline-none"
+        className="h-11 w-12 bg-transparent text-right text-[13px] font-semibold tabular-nums outline-none"
       />
       <span className="text-[13px] font-medium text-pos-muted">
         {unit(product.unitCode)}
@@ -174,7 +174,7 @@ export function CartPanel({
           type="button"
           onClick={onClear}
           disabled={rows.length === 0 || paying}
-          className="flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold text-pos-danger hover:bg-pos-danger-soft disabled:opacity-50"
+          className="flex h-11 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold text-pos-danger hover:bg-pos-danger-soft disabled:opacity-50"
         >
           <Trash2 className="size-4" aria-hidden />
           {t("pos.cart.clear")}
@@ -223,9 +223,9 @@ export function CartPanel({
                         aria-label={t("pos.cart.minus")}
                         disabled={paying}
                         onClick={() => onQty(p.id, -step, step)}
-                        className="flex size-7 items-center justify-center rounded-l-lg text-pos-muted hover:bg-pos-tint hover:text-pos-ink"
+                        className="flex size-11 items-center justify-center rounded-l-lg text-pos-muted hover:bg-pos-tint hover:text-pos-ink"
                       >
-                        <Minus className="size-4" aria-hidden />
+                        <Minus className="size-5" aria-hidden />
                       </button>
                       <QtyInput
                         key={line.qtyMilli}
@@ -238,9 +238,9 @@ export function CartPanel({
                         aria-label={t("pos.cart.plus")}
                         disabled={paying}
                         onClick={() => onQty(p.id, step, step)}
-                        className="flex size-7 items-center justify-center rounded-r-lg text-pos-muted hover:bg-pos-tint hover:text-pos-ink"
+                        className="flex size-11 items-center justify-center rounded-r-lg text-pos-muted hover:bg-pos-tint hover:text-pos-ink"
                       >
-                        <Plus className="size-4" aria-hidden />
+                        <Plus className="size-5" aria-hidden />
                       </button>
                     </div>
                     <button
@@ -248,9 +248,9 @@ export function CartPanel({
                       aria-label={`${t("pos.cart.remove")}: ${p.name}`}
                       disabled={paying}
                       onClick={() => onRemove(p.id)}
-                      className="flex size-7 items-center justify-center rounded-lg text-pos-muted hover:bg-pos-danger-soft hover:text-pos-danger"
+                      className="flex size-11 items-center justify-center rounded-lg text-pos-muted hover:bg-pos-danger-soft hover:text-pos-danger"
                     >
-                      <Trash2 className="size-4" aria-hidden />
+                      <Trash2 className="size-5" aria-hidden />
                     </button>
                   </div>
                 </div>
@@ -303,7 +303,7 @@ export function CartPanel({
             >
               {t("pos.pay.cardPart")}
             </label>
-            <div className="flex h-10 w-[200px] items-center rounded-lg border border-pos-line px-3 focus-within:border-pos-primary">
+            <div className="flex h-11 w-[200px] items-center rounded-lg border border-pos-line px-3 focus-within:border-pos-primary">
               <input
                 id="pos-card-part"
                 inputMode="numeric"
@@ -326,7 +326,7 @@ export function CartPanel({
               >
                 {method === "mixed" ? t("pos.pay.cashPart") : t("pos.received")}
               </label>
-              <div className="flex h-10 w-[200px] items-center rounded-lg border border-pos-line px-3 focus-within:border-pos-primary">
+              <div className="flex h-11 w-[200px] items-center rounded-lg border border-pos-line px-3 focus-within:border-pos-primary">
                 <input
                   id="pos-received"
                   inputMode="numeric"
@@ -344,7 +344,7 @@ export function CartPanel({
                 type="button"
                 disabled={paying}
                 onClick={() => setReceived("")}
-                className={`h-8 rounded-lg border text-xs font-semibold ${
+                className={`h-11 rounded-lg border text-xs font-semibold ${
                   received === ""
                     ? "border-pos-primary bg-pos-primary-soft text-pos-primary"
                     : "border-pos-line bg-white hover:border-pos-primary/40"
@@ -358,7 +358,7 @@ export function CartPanel({
                   type="button"
                   disabled={paying}
                   onClick={() => setReceived(String(v))}
-                  className={`h-8 rounded-lg border text-xs font-semibold tabular-nums ${
+                  className={`h-11 rounded-lg border text-xs font-semibold tabular-nums ${
                     received === String(v)
                       ? "border-pos-primary bg-pos-primary-soft text-pos-primary"
                       : "border-pos-line bg-white hover:border-pos-primary/40"

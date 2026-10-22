@@ -38,7 +38,7 @@ function LangToggle() {
           disabled={pending}
           aria-pressed={l === locale}
           onClick={() => select(l)}
-          className={`h-8 rounded-[10px] px-2.5 text-xs font-semibold transition-colors ${
+          className={`h-11 min-w-11 rounded-[10px] px-3 text-sm font-semibold transition-colors ${
             l === locale ? "bg-pos-primary text-white" : "text-pos-muted hover:text-pos-ink"
           }`}
         >

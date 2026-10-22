@@ -68,7 +68,7 @@ export function Sidebar({
       <nav className="flex flex-1 flex-col gap-1 px-3" aria-label="StoreGo">
         {NAV.map(({ key, icon: Icon, href, hotkey }) => {
           const active = key === "kassa";
-          const cls = `flex h-11 items-center gap-3 rounded-xl px-3 text-sm font-medium transition-colors [@media(max-height:859px)]:h-9 [@media(min-height:1000px)]:h-12 ${
+          const cls = `flex h-11 items-center gap-3 rounded-xl px-3 text-sm font-medium transition-colors [@media(min-height:1000px)]:h-12 ${
             active ? "bg-pos-primary text-white" : "hover:bg-white/10 hover:text-white"
           }`;
           const content = (
@@ -112,7 +112,7 @@ export function Sidebar({
             disabled={pending}
             aria-label={t("auth.logout")}
             title={t("auth.logout")}
-            className="flex size-8 shrink-0 items-center justify-center rounded-lg text-red-300 hover:bg-white/10 disabled:opacity-60"
+            className="flex size-11 shrink-0 items-center justify-center rounded-lg text-red-300 hover:bg-white/10 disabled:opacity-60"
           >
             <LogOut className="size-[18px]" aria-hidden />
           </button>
@@ -147,7 +147,7 @@ export function Sidebar({
             type="button"
             onClick={onCloseShift}
             disabled={!shift}
-            className="mt-3 flex h-9 w-full [@media(max-height:859px)]:mt-2 [@media(max-height:859px)]:h-8 items-center justify-center rounded-lg border border-white/15 text-xs font-semibold text-white hover:bg-white/10"
+            className="mt-3 flex h-11 w-full [@media(max-height:859px)]:mt-2 items-center justify-center rounded-lg border border-white/15 text-xs font-semibold text-white hover:bg-white/10"
           >
             {t("pos.store.closeShift")}
           </button>
