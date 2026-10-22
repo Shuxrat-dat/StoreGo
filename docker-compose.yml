@@ -8,7 +8,8 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-pos}
       APP_DB_PASSWORD: ${APP_DB_PASSWORD:?задайте APP_DB_PASSWORD в .env}
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      # База слушает только этот компьютер (POSTGRES_BIND=127.0.0.1), а не сеть магазина.
+      - "${POSTGRES_BIND:-127.0.0.1}:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./docker/initdb:/docker-entrypoint-initdb.d:ro

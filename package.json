@@ -16,6 +16,12 @@
     "admin:create": "tsx scripts/create-admin.ts",
     "owner:create": "tsx scripts/create-owner.ts",
     "db:deploy": "prisma migrate deploy",
+    "ops:make-env": "tsx scripts/ops/make-env.ts",
+    "ops:start": "tsx scripts/ops/start.ts",
+    "ops:backup": "tsx scripts/ops/backup.ts",
+    "ops:restore": "tsx scripts/ops/restore.ts",
+    "ops:autostart": "tsx scripts/ops/install-autostart.ts",
+    "release": "tsx scripts/ops/release.ts",
     "notify:worker": "tsx scripts/notify-worker.ts",
     "postinstall": "prisma generate"
   },
