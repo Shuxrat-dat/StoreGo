@@ -5,6 +5,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { Badge, Card, EmptyState, PageBody, PageHeader } from "@/components/ui/page";
 import { formatMoney } from "@/lib/format";
 import { getT } from "@/lib/i18n/server";
+import { quickaddTranslate } from "@/lib/i18n/quickadd-messages";
 import { can } from "@/lib/permissions";
 import { getSessionUser } from "@/lib/session";
 import { listProducts } from "@/modules/catalog/service";
@@ -12,7 +13,7 @@ import { listProducts } from "@/modules/catalog/service";
 export default async function ProductsPage({ searchParams }: PageProps<"/app/products">) {
   const user = await getSessionUser();
   if (!user) redirect("/login");
-  const { t, unit } = await getT();
+  const { t, unit, locale } = await getT();
 
   const sp = await searchParams;
   const search = typeof sp.search === "string" ? sp.search : "";
@@ -33,8 +34,11 @@ export default async function ProductsPage({ searchParams }: PageProps<"/app/pro
               <Link href="/app/products/import" className={outline}>
                 {t("products.import")}
               </Link>
-              <Link href="/app/products/new" className={buttonVariants({ size: "lg", className: "h-11" })}>
-                {t("products.add")}
+              <Link href="/app/products/new" className={outline}>
+                {quickaddTranslate(locale, "panel.advanced")}
+              </Link>
+              <Link href="/app/products/quick" className={buttonVariants({ size: "lg", className: "h-11" })}>
+                {quickaddTranslate(locale, "panel.open")}
               </Link>
             </>
           )

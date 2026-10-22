@@ -1,7 +1,7 @@
 "use client";
 
 import { LayoutGrid, List, Package, Plus, Tag } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import { formatMoney } from "@/lib/format";
 import { useT } from "@/lib/i18n/client";
 import type { MessageKey } from "@/lib/i18n/messages";
@@ -10,6 +10,21 @@ import { stockText } from "./cart";
 import { ProductThumb } from "./product-thumb";
 
 type Filter = "all" | "out";
+// Вид каталога запоминается на этом компьютере; по умолчанию список (на экране 1024×768 влезает вдвое больше товаров).
+const VIEW_KEY = "storego.kassaView";
+
+function readSavedView(): "grid" | "list" | null {
+  try {
+    const v = window.localStorage.getItem(VIEW_KEY);
+    return v === "grid" || v === "list" ? v : null;
+  } catch {
+    return null;
+  }
+}
+function subscribeView(onChange: () => void) {
+  window.addEventListener("storage", onChange);
+  return () => window.removeEventListener("storage", onChange);
+}
 const FILTERS: Filter[] = ["all", "out"];
 
 export function matchesQuery(p: PosProduct, query: string): boolean {
@@ -39,7 +54,18 @@ export function Catalog({
   const { t, unit } = useT();
   const [category, setCategory] = useState<string>("all");
   const [filter, setFilter] = useState<Filter>("all");
-  const [view, setView] = useState<"grid" | "list">("grid");
+  // Вид читается из localStorage без эффекта: на сервере и до выбора — список.
+  const savedView = useSyncExternalStore(subscribeView, readSavedView, () => null);
+  const [chosenView, setChosenView] = useState<"grid" | "list" | null>(null);
+  const view: "grid" | "list" = chosenView ?? savedView ?? "list";
+  function chooseView(next: "grid" | "list") {
+    setChosenView(next);
+    try {
+      window.localStorage.setItem(VIEW_KEY, next);
+    } catch {
+      /* выбор действует до перезагрузки */
+    }
+  }
   const cur = t("pos.currency");
 
   const visible = useMemo(
@@ -110,7 +136,7 @@ export function Catalog({
                 type="button"
                 aria-label={t(`pos.view.${v}` as MessageKey)}
                 aria-pressed={view === v}
-                onClick={() => setView(v)}
+                onClick={() => chooseView(v)}
                 className={`flex size-11 items-center justify-center rounded-md ${
                   view === v
                     ? "bg-pos-primary text-white"
@@ -138,12 +164,50 @@ export function Catalog({
             className={
               view === "grid"
                 ? "grid grid-cols-[repeat(auto-fill,minmax(176px,1fr))] gap-3"
-                : "flex flex-col gap-2"
+                : "flex flex-col gap-1.5"
             }
           >
             {visible.map((p) => {
               const out = !(Number(p.qty) > 0);
               const unitLabel = unit(p.unitCode);
+              if (view === "list") {
+                // Компактная строка: название и остаток слева, цена справа, кнопка «+» под палец.
+                return (
+                  <li
+                    key={p.id}
+                    className={`relative rounded-xl border bg-white shadow-pos-card transition-colors ${
+                      p.id === selectedId ? "border-pos-primary ring-1 ring-pos-primary" : "border-pos-line"
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onSelect(p.id)}
+                      className="flex min-h-14 w-full items-center gap-3 py-1.5 pl-3 pr-[68px] text-left"
+                    >
+                      {p.imageUrl && <ProductThumb name={p.name} src={p.imageUrl} sizes="40px" className="size-10 rounded-lg" />}
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-semibold">{p.name}</span>
+                        <span className={`flex items-center gap-1 text-xs font-medium ${out ? "text-pos-warning" : "text-pos-muted"}`}>
+                          <Package className="size-3.5" aria-hidden />
+                          {stockText(p.qty)} {unitLabel}
+                        </span>
+                      </span>
+                      <span className="shrink-0 text-right text-sm">
+                        <span className="font-bold tabular-nums">{formatMoney(p.salePrice, cur)}</span>
+                        <span className="text-pos-muted">/{unitLabel}</span>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onAdd(p)}
+                      aria-label={`${t("pos.cart.add")}: ${p.name}`}
+                      className="absolute right-2 top-1/2 flex size-11 -translate-y-1/2 items-center justify-center rounded-full bg-pos-primary text-white shadow-pos-card hover:brightness-110"
+                    >
+                      <Plus className="size-5" aria-hidden />
+                    </button>
+                  </li>
+                );
+              }
               return (
                 <li
                   key={p.id}
@@ -194,9 +258,7 @@ export function Catalog({
                     onClick={() => onAdd(p)}
                     aria-label={`${t("pos.cart.add")}: ${p.name}`}
                     className={`absolute flex size-11 items-center justify-center rounded-full bg-pos-primary text-white shadow-pos-card hover:brightness-110 ${
-                      view === "list"
-                        ? "right-3 top-1/2 -translate-y-1/2"
-                        : "bottom-2.5 right-2.5"
+                      "bottom-2.5 right-2.5"
                     }`}
                   >
                     <Plus className="size-5" aria-hidden />
