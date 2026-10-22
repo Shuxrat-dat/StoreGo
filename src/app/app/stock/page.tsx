@@ -5,6 +5,7 @@ import { getT } from "@/lib/i18n/server";
 import { getStockAlertT } from "@/lib/i18n/stockalert-server";
 import { can } from "@/lib/permissions";
 import { getSessionUser } from "@/lib/session";
+import { getCategories, getUnits } from "@/modules/catalog/service";
 import { formatLowStockDigest } from "@/modules/notifications/digest";
 import { listLowStock, listStock } from "@/modules/inventory/service";
 import { getSuppliers, listPurchases } from "@/modules/purchasing/service";
@@ -20,11 +21,15 @@ export default async function StockPage() {
   if (!can(user, "stock.manage")) redirect("/app");
   const { t, unit, locale } = await getT();
   const { t: ta } = await getStockAlertT();
-  const [stock, low, suppliers, purchases] = await Promise.all([
+  // Создавать товары из прихода могут только те, у кого есть catalog.edit (владелец, администратор).
+  const canCreate = can(user, "catalog.edit");
+  const [stock, low, suppliers, purchases, units, categories] = await Promise.all([
     listStock(user, {}),
     listLowStock(user),
     getSuppliers(user),
     listPurchases(user),
+    canCreate ? getUnits(user) : Promise.resolve(null),
+    canCreate ? getCategories(user) : Promise.resolve([]),
   ]);
   const suffix = t("money.suffix");
   const today = new Intl.DateTimeFormat("ru-RU", { timeZone: "Asia/Tashkent", day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date());
@@ -39,6 +44,8 @@ export default async function StockPage() {
         <PurchaseForm
           products={stock.items.map((s) => ({ id: s.productId, name: s.name, unitCode: s.unitCode }))}
           suppliers={suppliers.items.map((s) => ({ id: s.id, name: s.name }))}
+          units={units}
+          categories={categories}
         />
       </section>
 

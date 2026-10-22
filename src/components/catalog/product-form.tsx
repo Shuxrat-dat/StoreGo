@@ -165,14 +165,24 @@ export function ProductForm({ units, categories, product, minStockLabels }: Prop
               </li>
             ))}
           </ul>
-          <FormField
-            id="newBarcode"
-            label={t("product.barcodeNew")}
-            value={newBarcode}
-            onChange={setNewBarcode}
-            error={errors.newBarcode}
-            disabled={pending}
-          />
+          <div
+            onKeyDown={(e) => {
+              // Enter сканера добавляет штрихкод к товару, а не отправляет всю форму.
+              if (e.key === "Enter") {
+                e.preventDefault();
+                void onAddBarcode();
+              }
+            }}
+          >
+            <FormField
+              id="newBarcode"
+              label={t("product.barcodeNew")}
+              value={newBarcode}
+              onChange={setNewBarcode}
+              error={errors.newBarcode}
+              disabled={pending}
+            />
+          </div>
           <Button type="button" variant="outline" disabled={pending} onClick={onAddBarcode} className="h-12 text-base">
             {t("product.barcodeAdd")}
           </Button>
