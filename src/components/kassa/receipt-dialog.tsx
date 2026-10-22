@@ -1,12 +1,23 @@
 "use client";
 
-import { CircleCheck, TriangleAlert } from "lucide-react";
+import { CircleCheck, Printer, TriangleAlert } from "lucide-react";
+import { useEffect, useState } from "react";
 import { formatMoney } from "@/lib/format";
 import { useT } from "@/lib/i18n/client";
 import type { MessageKey } from "@/lib/i18n/messages";
-import { money, stockText } from "./cart";
+import { money, parseSom, stockText } from "./cart";
 import type { ReceiptView } from "./sale-api";
-import { formatTime } from "./time";
+import { formatDateTime } from "./time";
+
+export type PrintWidth = "58" | "80";
+
+export function getReceiptPrintDetails(receipt: ReceiptView, change: bigint) {
+  const cashPayment = receipt.payments.find((p) => p.method === "CASH");
+  const cashAmount = cashPayment ? (parseSom(cashPayment.amount.split(".")[0]) ?? BigInt(0)) : BigInt(0);
+  const receivedCash = cashAmount + change;
+  const formattedDateTime = formatDateTime(receipt.createdAt);
+  return { cashPayment, cashAmount, receivedCash, formattedDateTime };
+}
 
 // Чек после проведения продажи. Всегда помечен «НЕ ФИСКАЛЬНЫЙ» (фискализации нет).
 export function ReceiptDialog({
@@ -21,22 +32,68 @@ export function ReceiptDialog({
   onClose: () => void;
 }) {
   const { t, unit } = useT();
+  const [printWidth, setPrintWidth] = useState<PrintWidth>("58");
   const cur = t("pos.currency");
+  const { cashPayment, receivedCash } = getReceiptPrintDetails(receipt, change);
   const negativeNames = receipt.items
     .filter((i) => receipt.negativeStock?.includes(i.productId))
     .map((i) => i.name)
     .join(", ");
 
+  function handlePrint() {
+    window.print();
+  }
+
+  // F10 — быстрая печать чека
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "F10") {
+        e.preventDefault();
+        handlePrint();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
   return (
-    <div className="absolute inset-0 z-10 flex items-center justify-center bg-pos-ink/50 p-4" role="dialog" aria-modal="true" aria-label={t("pos.receipt.title", { number: receipt.number })}>
-      <div className="flex max-h-full w-full max-w-[460px] flex-col rounded-2xl bg-white shadow-pos-card">
+    <div
+      className="absolute inset-0 z-10 flex items-center justify-center bg-pos-ink/50 p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label={t("pos.receipt.title", { number: receipt.number })}
+    >
+      <div className="flex max-h-full w-full max-w-[480px] flex-col rounded-2xl bg-white shadow-pos-card">
         <div className="flex items-center gap-3 border-b border-pos-line p-5">
           <CircleCheck className="size-8 shrink-0 text-pos-success" aria-hidden />
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <h2 className="text-xl font-bold">{t("pos.receipt.title", { number: receipt.number })}</h2>
             <p className="truncate text-sm text-pos-muted">
-              {storeName} · {formatTime(receipt.createdAt)}
+              {storeName} · {formatDateTime(receipt.createdAt)}
             </p>
+          </div>
+          {/* Переключатель ширины ленты (58 мм / 80 мм) */}
+          <div className="flex items-center gap-1 rounded-lg border border-pos-line bg-pos-tint p-0.5 text-xs">
+            <button
+              type="button"
+              onClick={() => setPrintWidth("58")}
+              aria-pressed={printWidth === "58"}
+              className={`rounded-md px-2 py-1 font-semibold transition-colors ${
+                printWidth === "58" ? "bg-white text-pos-ink shadow-sm" : "text-pos-muted hover:text-pos-ink"
+              }`}
+            >
+              {t("pos.receipt.printWidth58")}
+            </button>
+            <button
+              type="button"
+              onClick={() => setPrintWidth("80")}
+              aria-pressed={printWidth === "80"}
+              className={`rounded-md px-2 py-1 font-semibold transition-colors ${
+                printWidth === "80" ? "bg-white text-pos-ink shadow-sm" : "text-pos-muted hover:text-pos-ink"
+              }`}
+            >
+              {t("pos.receipt.printWidth80")}
+            </button>
           </div>
         </div>
 
@@ -69,6 +126,14 @@ export function ReceiptDialog({
               <dd className="font-semibold tabular-nums">{formatMoney(p.amount, cur)}</dd>
             </div>
           ))}
+          {cashPayment && (
+            <div className="flex justify-between">
+              <dt className="text-pos-muted">{t("pos.received")}</dt>
+              <dd className="font-semibold tabular-nums">
+                {money(receivedCash)} {cur}
+              </dd>
+            </div>
+          )}
           {change > BigInt(0) && (
             <div className="flex justify-between">
               <dt className="text-pos-muted">{t("pos.change")}</dt>
@@ -86,17 +151,103 @@ export function ReceiptDialog({
           </p>
         )}
 
-        <div className="p-5">
+        <div className="flex gap-3 p-5">
+          <button
+            type="button"
+            onClick={handlePrint}
+            title={`${t("pos.receipt.print")} (F10)`}
+            className="flex h-12 flex-1 items-center justify-center gap-2 rounded-xl border border-pos-line bg-white text-base font-bold text-pos-ink shadow-sm transition-colors hover:bg-pos-tint active:scale-[0.98]"
+          >
+            <Printer className="size-5 text-pos-primary" aria-hidden />
+            <span>{t("pos.receipt.print")}</span>
+          </button>
           <button
             type="button"
             autoFocus
             onClick={onClose}
-            className="flex h-12 w-full items-center justify-center rounded-xl bg-pos-primary text-base font-bold text-white hover:brightness-110"
+            className="flex h-12 flex-1 items-center justify-center rounded-xl bg-pos-primary text-base font-bold text-white shadow-sm transition-colors hover:brightness-110 active:scale-[0.98]"
           >
             {t("pos.receipt.new")}
           </button>
         </div>
       </div>
+
+      {/* Выделенная область для печати чека (активируется при @media print) */}
+      <div id="receipt-print-area" className={printWidth === "58" ? "print-w-58" : "print-w-80"}>
+        <div style={{ textAlign: "center", marginBottom: "6px" }}>
+          <div style={{ fontSize: "14px", fontWeight: "bold", textTransform: "uppercase" }}>StoreGo</div>
+          <div style={{ fontSize: "12px", fontWeight: "600" }}>{storeName}</div>
+          <div style={{ fontSize: "10px", marginTop: "2px", fontWeight: "bold" }}>
+            *** {t("pos.receipt.notFiscal")} ***
+          </div>
+          <div style={{ fontSize: "11px", marginTop: "4px" }}>
+            {t("pos.receipt.title", { number: receipt.number })} · {formatDateTime(receipt.createdAt)}
+          </div>
+        </div>
+
+        <div style={{ borderTop: "1px dashed #000", margin: "6px 0" }} />
+
+        <div style={{ display: "flex", flexDirection: "column", gap: "5px" }}>
+          {receipt.items.map((i, idx) => (
+            <div key={`${i.productId}-${idx}`} style={{ fontSize: "11px" }}>
+              <div style={{ fontWeight: "600", wordBreak: "break-word" }}>{i.name}</div>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: "4px" }}>
+                <span>
+                  {stockText(i.qty)} {unit(i.unitCode)} × {formatMoney(i.unitPrice, cur)}
+                </span>
+                <span style={{ fontWeight: "bold", whiteSpace: "nowrap" }}>{formatMoney(i.lineTotal, cur)}</span>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div style={{ borderTop: "1px dashed #000", margin: "6px 0" }} />
+
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            fontSize: "13px",
+            fontWeight: "bold",
+            margin: "4px 0",
+          }}
+        >
+          <span>{t("pos.total").toUpperCase()}:</span>
+          <span>{formatMoney(receipt.total, cur)}</span>
+        </div>
+
+        <div style={{ fontSize: "11px", display: "flex", flexDirection: "column", gap: "2px" }}>
+          {receipt.payments.map((p) => (
+            <div key={p.method} style={{ display: "flex", justifyContent: "space-between" }}>
+              <span>{t(p.method === "CASH" ? "pos.pay.cash" : "pos.pay.card")}:</span>
+              <span>{formatMoney(p.amount, cur)}</span>
+            </div>
+          ))}
+          {cashPayment && (
+            <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <span>{t("pos.received")}:</span>
+              <span>
+                {money(receivedCash)} {cur}
+              </span>
+            </div>
+          )}
+          {change > BigInt(0) && (
+            <div style={{ display: "flex", justifyContent: "space-between", fontWeight: "bold" }}>
+              <span>{t("pos.change")}:</span>
+              <span>
+                {money(change)} {cur}
+              </span>
+            </div>
+          )}
+        </div>
+
+        <div style={{ borderTop: "1px dashed #000", margin: "6px 0" }} />
+
+        <div style={{ textAlign: "center", fontSize: "11px", marginTop: "6px" }}>
+          {t("pos.receipt.thanks")}
+        </div>
+      </div>
     </div>
   );
 }
+
