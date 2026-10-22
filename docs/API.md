@@ -77,6 +77,7 @@ GET /sales, GET /sales/:id
 Права: `sales.refund` (владелец, администратор; кассир только с разрешением владельца) — иначе 403. Ошибки 422: смена закрыта или чужая, количество больше проданного/возвращённого, дробное для штучного, сумма оплат ≠ итогу или больше оплаченного этим способом. 404 — чек не найден. Платёж `CARD` помечен `manual: true`: возврат на карту выполняется вне системы.
 `GET /sales/:id/refunds` — `{saleId, items[{saleItemId, productId, name, qty, refundedQty, remainingQty}], refunds[]}`; права как у чека (`revenue.view`).
 `PATCH /users/:id/refund-permission` — `{ "allowed": true|false }`, только владелец, только для кассира своего магазина.
+`GET /users/refund-permissions` — `{items: [{userId, fullName, login, refundAllowed}]}`: активные кассиры магазина владельца; остальным ролям 403.
 
 ## Заявки с лендинга (публичный приём, этап 2)
 POST /leads — вызывает только сервер лендинга. Заголовки: `x-lead-api-key` (= `LEADS_API_KEY`), `x-client-ip` (IP посетителя). Сессия не нужна.

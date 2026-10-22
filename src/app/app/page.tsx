@@ -48,6 +48,11 @@ export default async function AppHomePage() {
             {tr("nav.receipts")}
           </Link>
         )}
+        {user.role === "OWNER" && (
+          <Link href="/app/settings/refunds" className="underline underline-offset-4">
+            {tr("perm.link")}
+          </Link>
+        )}
         <Link href="/app/products" className="underline underline-offset-4">
           {t("home.products")}
         </Link>

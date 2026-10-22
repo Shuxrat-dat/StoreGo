@@ -263,3 +263,18 @@ export async function refundedTotals(actor: CurrentUser, saleIds: string[]): Pro
   );
   return Object.fromEntries(rows.map((r) => [r.saleId, (r._sum.total ?? ZERO).toFixed(2)]));
 }
+
+// Кассиры магазина с признаком разрешения на возвраты — для страницы владельца. Остальные роли получают FORBIDDEN.
+export async function listRefundCashiers(actor: CurrentUser) {
+  if (actor.role !== "OWNER") throw new AppError("FORBIDDEN", "Forbidden");
+  if (!actor.storeId) return { items: [] };
+  const storeId = actor.storeId;
+  const rows = await withTenant(actor.tenantId, (tx) =>
+    tx.user.findMany({
+      where: { storeId, role: "CASHIER", isActive: true },
+      orderBy: { fullName: "asc" },
+      select: { id: true, fullName: true, login: true, refundAllowed: true },
+    }),
+  );
+  return { items: rows.map((r) => ({ userId: r.id, fullName: r.fullName, login: r.login, refundAllowed: r.refundAllowed })) };
+}

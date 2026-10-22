@@ -11,6 +11,7 @@ import { POST as openPost } from "@/app/api/v1/shifts/open/route";
 import { GET as stockGet } from "@/app/api/v1/stock/route";
 import { GET as unitsGet } from "@/app/api/v1/units/route";
 import { PATCH as permissionPatch } from "@/app/api/v1/users/[id]/refund-permission/route";
+import { GET as cashiersGet } from "@/app/api/v1/users/refund-permissions/route";
 import { prisma } from "@/lib/db";
 import { withTenant } from "@/lib/tenant-context";
 import { hashToken } from "@/modules/auth/service";
@@ -334,5 +335,40 @@ describe("возврат в ежедневном отчёте", () => {
     expect(snapshot).toMatchObject({ salesCount: 1, revenue: "10000.00", cash: "10000.00", card: "0.00", refundsCount: 1, refundsTotal: "5000.00" });
     expect(renderReportForRole({ snapshot, role: "OWNER", locale: "ru" })).toContain("Возвраты: 1");
     expect(JSON.stringify(snapshot)).not.toMatch(/cost|profit|avg/i);
+  });
+});
+
+describe("список кассиров для выдачи разрешения", () => {
+  const list = (cookie: string) => cashiersGet(req("GET", "/api/v1/users/refund-permissions", cookie));
+
+  it("видит только владелец; администратор, кассир и кладовщик получают 403", async () => {
+    const admin = await staff(owner.tenantId, "ADMIN");
+    const cashier = await staff(owner.tenantId, "CASHIER");
+    const keeper = await staff(owner.tenantId, "STOREKEEPER");
+    expect((await list(owner.cookie)).status).toBe(200);
+    expect((await list(admin.cookie)).status).toBe(403);
+    expect((await list(cashier.cookie)).status).toBe(403);
+    expect((await list(keeper.cookie)).status).toBe(403);
+    expect((await list("")).status).toBe(401);
+  });
+
+  it("только кассиры своего магазина; флаг меняется после PATCH", async () => {
+    const cashier = await staff(owner.tenantId, "CASHIER");
+    await staff(owner.tenantId, "ADMIN");
+    const other = await registerOwner("other@example.com");
+    await staff(other.tenantId, "CASHIER");
+    const before = await (await list(owner.cookie)).json();
+    expect(before.items).toEqual([{ userId: cashier.id, fullName: "CASHIER", login: expect.any(String), refundAllowed: false }]);
+    const patch = await permissionPatch(
+      req("PATCH", `/api/v1/users/${cashier.id}/refund-permission`, owner.cookie, { allowed: true }),
+      { params: Promise.resolve({ id: cashier.id }) },
+    );
+    expect(patch.status).toBe(200);
+    const after = await (await list(owner.cookie)).json();
+    expect(after.items[0].refundAllowed).toBe(true);
+    // чужой магазин видит только своих кассиров
+    const otherList = await (await list(other.cookie)).json();
+    expect(otherList.items).toHaveLength(1);
+    expect(otherList.items[0].userId).not.toBe(cashier.id);
   });
 });

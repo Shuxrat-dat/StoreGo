@@ -53,6 +53,15 @@ const ru = {
   "print.sale": "К чеку № {number}",
   "print.cardManual": "Возврат на карту выполнен вручную на терминале",
   "print.total": "К возврату",
+  "perm.link": "Права на возвраты",
+  "perm.title": "Права на возвраты",
+  "perm.intro": "Владелец и администратор оформляют возвраты всегда. Кассиру возвраты разрешает только владелец. Разрешение действует сразу.",
+  "perm.empty": "В магазине пока нет кассиров",
+  "perm.allowed": "Может оформлять возвраты",
+  "perm.denied": "Возвраты не разрешены",
+  "perm.grant": "Разрешить",
+  "perm.revoke": "Запретить",
+  "perm.error": "Не удалось изменить разрешение. Обновите страницу и повторите",
 } as const;
 
 export type RefundKey = keyof typeof ru;
@@ -108,6 +117,15 @@ const uzLatn: Record<RefundKey, string> = {
   "print.sale": "{number}-chekka",
   "print.cardManual": "Kartaga qaytarish terminalda qo‘lda bajarilgan",
   "print.total": "Qaytariladi",
+  "perm.link": "Qaytarish huquqlari",
+  "perm.title": "Qaytarish huquqlari",
+  "perm.intro": "Ega va administrator qaytarishni doim rasmiylashtiradi. Kassirga qaytarishga faqat ega ruxsat beradi. Ruxsat darhol kuchga kiradi.",
+  "perm.empty": "Do‘konda hozircha kassirlar yo‘q",
+  "perm.allowed": "Qaytarishni rasmiylashtira oladi",
+  "perm.denied": "Qaytarish ruxsat etilmagan",
+  "perm.grant": "Ruxsat berish",
+  "perm.revoke": "Taqiqlash",
+  "perm.error": "Ruxsatni o‘zgartirib bo‘lmadi. Sahifani yangilab, qayta urining",
 };
 
 export const refundMessages: Record<Locale, Record<RefundKey, string>> = { ru, "uz-Latn": uzLatn };

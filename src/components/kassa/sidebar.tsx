@@ -4,6 +4,7 @@ import {
   House,
   LogOut,
   Package,
+  Receipt,
   ShoppingCart,
   Store,
   Warehouse,
@@ -15,6 +16,7 @@ import { useState } from "react";
 import { postAuth } from "@/components/auth/api";
 import { useT } from "@/lib/i18n/client";
 import type { MessageKey } from "@/lib/i18n/messages";
+import { refundTranslate } from "@/lib/i18n/refund-messages";
 import type { ShiftView } from "./shift-api";
 import { formatTime } from "./time";
 
@@ -24,6 +26,7 @@ type NavItem = { key: string; icon: LucideIcon; href?: string; hotkey: string };
 const NAV: NavItem[] = [
   { key: "home", icon: House, href: "/app", hotkey: "" },
   { key: "kassa", icon: ShoppingCart, href: "/app/kassa", hotkey: "" },
+  { key: "receipts", icon: Receipt, href: "/app/receipts", hotkey: "" },
   { key: "products", icon: Package, href: "/app/products", hotkey: "" },
   { key: "stock", icon: Warehouse, href: "/app/stock", hotkey: "" },
 ];
@@ -39,7 +42,7 @@ export function Sidebar({
   shift: ShiftView | null;
   onCloseShift: () => void;
 }) {
-  const { t } = useT();
+  const { t, locale } = useT();
   const router = useRouter();
   const [pending, setPending] = useState(false);
 
@@ -71,7 +74,7 @@ export function Sidebar({
           const content = (
             <>
               <Icon className="size-[18px] shrink-0" aria-hidden />
-              <span className="flex-1 truncate text-left">{t(`pos.nav.${key}` as MessageKey)}</span>
+              <span className="flex-1 truncate text-left">{key === "receipts" ? refundTranslate(locale, "nav.receipts") : t(`pos.nav.${key}` as MessageKey)}</span>
               {hotkey && (
                 <kbd
                   className={`rounded-md px-1.5 py-0.5 text-[11px] font-semibold ${
