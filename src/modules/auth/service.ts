@@ -1,3 +1,4 @@
+import { registrationOpen } from "@/lib/registration";
 import { createHash, randomBytes } from "node:crypto";
 import { hash, verify } from "@node-rs/argon2";
 import { AppError } from "@/lib/errors";
@@ -48,6 +49,7 @@ async function startSession(userId: string, tenantId: string) {
 }
 
 export async function register(raw: unknown): Promise<AuthResult> {
+  if (!registrationOpen()) throw new AppError("FORBIDDEN", "Registration is closed");
   const input = registerSchema.parse(raw);
   const passwordHash = await hashPassword(input.password);
   let ids;

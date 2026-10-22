@@ -10,8 +10,16 @@ export function readSessionToken(request: Request): string | undefined {
   return undefined;
 }
 
+// Secure по умолчанию в production. SESSION_COOKIE_SECURE=false разрешает вход по http (касса и телефон в закрытой сети
+// магазина без HTTPS): браузер иначе не сохранит такой cookie. Это осознанный риск, см. docs/DECISIONS.md.
+export function sessionCookieSecure(env: Record<string, string | undefined> = process.env): boolean {
+  if (env.SESSION_COOKIE_SECURE === "true") return true;
+  if (env.SESSION_COOKIE_SECURE === "false") return false;
+  return env.NODE_ENV === "production";
+}
+
 function cookie(value: string, extra: string) {
-  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+  const secure = sessionCookieSecure() ? "; Secure" : "";
   return `${SESSION_COOKIE}=${value}; Path=/; HttpOnly; SameSite=Lax${secure}${extra}`;
 }
 

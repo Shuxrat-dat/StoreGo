@@ -9,7 +9,7 @@ import { normalizeLogin } from "@/modules/auth/schema";
 import { postAuth } from "./api";
 import { FormField } from "./form-field";
 
-export function LoginForm() {
+export function LoginForm({ showRegister = true }: { showRegister?: boolean }) {
   const router = useRouter();
   const { t } = useT();
   const [login, setLogin] = useState("");
@@ -66,9 +66,11 @@ export function LoginForm() {
       <Button type="submit" disabled={pending} className="h-12 text-base">
         {t("auth.login.submit")}
       </Button>
-      <Link href="/register" className="text-center text-sm underline underline-offset-4">
-        {t("auth.login.toRegister")}
-      </Link>
+      {showRegister && (
+        <Link href="/register" className="text-center text-sm underline underline-offset-4">
+          {t("auth.login.toRegister")}
+        </Link>
+      )}
     </form>
   );
 }
