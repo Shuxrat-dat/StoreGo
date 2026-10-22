@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
-import { LanguageSwitcher } from "@/components/language-switcher";
+import { LanguageBar } from "@/components/language-bar";
 import { LocaleProvider } from "@/lib/i18n/client";
 import { getT } from "@/lib/i18n/server";
 import "./globals.css";
@@ -32,9 +32,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
     >
       <body className="min-h-full flex flex-col">
         <LocaleProvider locale={locale}>
-          <div className="flex justify-end px-4 pt-3">
-            <LanguageSwitcher />
-          </div>
+          <LanguageBar />
           {children}
         </LocaleProvider>
       </body>

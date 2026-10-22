@@ -14,6 +14,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { postAuth } from "@/components/auth/api";
+import { StoreGoMark } from "@/components/brand/storego-logo";
 import { useT } from "@/lib/i18n/client";
 import type { MessageKey } from "@/lib/i18n/messages";
 import { refundTranslate } from "@/lib/i18n/refund-messages";
@@ -56,9 +57,7 @@ export function Sidebar({
   return (
     <aside className="flex w-[200px] shrink-0 flex-col overflow-y-auto bg-pos-nav text-pos-nav-ink min-[1600px]:w-[232px]">
       <div className="flex items-center gap-3 px-4 pb-5 pt-5 [@media(max-height:859px)]:pb-3 [@media(max-height:859px)]:pt-4">
-        <div className="flex size-10 items-center justify-center rounded-xl bg-pos-primary text-white">
-          <ShoppingCart className="size-5" aria-hidden />
-        </div>
+        <StoreGoMark className="size-10 shrink-0" />
         <div className="min-w-0">
           <div className="text-lg font-bold leading-tight text-white">StoreGo</div>
           <div className="truncate text-xs text-pos-nav-ink">{t("pos.brand.tagline")}</div>
