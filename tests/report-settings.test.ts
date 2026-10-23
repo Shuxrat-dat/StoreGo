@@ -16,8 +16,8 @@ import {
 const NBSP = " ";
 
 describe("настройки отчётов: значения и проверка", () => {
-  it("по умолчанию: все блоки, ежедневно, 22:00, воскресенье", () => {
-    expect(DEFAULT_SETTINGS).toEqual({ types: ["sales", "payments", "refunds", "low_stock"], mode: "DAILY", minutes: 1320, weeklyDay: 7 });
+  it("по умолчанию: основные блоки и топ товаров, ежедневно, 22:00, воскресенье; кассиры и прибыль — вручную", () => {
+    expect(DEFAULT_SETTINGS).toEqual({ types: ["sales", "payments", "refunds", "top_products", "low_stock"], mode: "DAILY", minutes: 1320, weeklyDay: 7 });
     expect(formatMinutes(DEFAULT_SETTINGS.minutes)).toBe("22:00");
   });
 
@@ -26,8 +26,8 @@ describe("настройки отчётов: значения и проверк�
     expect(reportSettingsSchema.safeParse({}).success).toBe(true);
     for (const bad of [
       { types: [] },
-      { types: ["profit"] },
-      { types: ["sales", "sales", "payments", "refunds", "low_stock"] },
+      { types: ["zzz"] },
+      { types: Array(8).fill("sales") },
       { mode: "HOURLY" },
       { minutes: 1337 },
       { minutes: -5 },
@@ -47,10 +47,19 @@ describe("настройки отчётов: блоки и роли", () => {
     expect(sortTypes(["low_stock", "sales", "zzz", "sales"])).toEqual(["sales", "low_stock"]);
   });
 
+  it("прибыль доступна только владельцу; администратору — всё остальное", () => {
+    expect(allowedTypesForRole("OWNER")).toEqual([...REPORT_TYPES]);
+    expect(allowedTypesForRole("ADMIN")).not.toContain("profit");
+    expect(allowedTypesForRole("ADMIN")).toContain("cashiers");
+    expect(normalizeTypes(["profit", "sales"], "ADMIN")).toEqual(["sales"]);
+    expect(normalizeTypes(["profit"], "ADMIN")).toEqual(["sales", "payments", "refunds", "top_products", "low_stock"]);
+  });
+
   it("кладовщику доступно только «мало товара» при любом выборе", () => {
     expect(allowedTypesForRole("STOREKEEPER")).toEqual(["low_stock"]);
     expect(normalizeTypes(["sales", "payments"], "STOREKEEPER")).toEqual(["low_stock"]);
-    expect(normalizeTypes([], "OWNER")).toEqual([...REPORT_TYPES]);
+    expect(normalizeTypes([], "OWNER")).toEqual(DEFAULT_SETTINGS.types);
+    expect(normalizeTypes([], "STOREKEEPER")).toEqual(["low_stock"]);
     expect(toggleType(["low_stock"], "sales", "STOREKEEPER")).toEqual(["low_stock"]);
   });
 

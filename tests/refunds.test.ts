@@ -334,7 +334,8 @@ describe("возврат в ежедневном отчёте", () => {
     );
     expect(snapshot).toMatchObject({ salesCount: 1, revenue: "10000.00", cash: "10000.00", card: "0.00", refundsCount: 1, refundsTotal: "5000.00" });
     expect(renderReportForRole({ snapshot, role: "OWNER", locale: "ru" })).toContain("Возвраты: 1");
-    expect(JSON.stringify(snapshot)).not.toMatch(/cost|profit|avg/i);
+    // Себестоимости и закупочных цен в снимке нет (прибыль в нём допустима и показывается только владельцу).
+    expect(JSON.stringify(snapshot)).not.toMatch(/cost|avg/i);
   });
 });
 

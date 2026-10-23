@@ -544,7 +544,7 @@ model NotificationRecipient {
   chatId    BigInt?   @map("chat_id")
   locale    String    @default("ru")
   // Настройки отчётов (этап 2): блоки, режим и время по Asia/Tashkent. Режим и время ведёт планировщик (этап 3).
-  reportTypes  String[] @default(["sales", "payments", "refunds", "low_stock"]) @map("report_types")
+  reportTypes  String[] @default(["sales", "payments", "refunds", "low_stock", "top_products"]) @map("report_types")
   scheduleMode String   @default("DAILY") @map("schedule_mode")
   sendMinutes  Int      @default(1320) @map("send_minutes") @db.SmallInt
   weeklyDay    Int      @default(7) @map("weekly_day") @db.SmallInt
@@ -583,6 +583,10 @@ model DailyReport {
   tenantId   String   @map("tenant_id") @db.Uuid
   storeId    String   @map("store_id") @db.Uuid
   reportDate DateTime @map("report_date") @db.Date
+  // Вид: SHIFT_CLOSE (после закрытия смены), DAILY, WEEKLY; slotMinutes — время отправки по расписанию (0 для SHIFT_CLOSE).
+  kind        String   @default("SHIFT_CLOSE")
+  slotMinutes Int      @default(0) @map("slot_minutes") @db.SmallInt
+  periodStart DateTime? @map("period_start") @db.Date
   shiftId    String?  @map("shift_id") @db.Uuid
   snapshot   Json
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -591,7 +595,7 @@ model DailyReport {
   store  Store                @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Restrict)
   outbox NotificationOutbox[]
 
-  @@unique([storeId, reportDate])
+  @@unique([storeId, reportDate, kind, slotMinutes])
   @@unique([id, tenantId])
   @@map("daily_reports")
 }

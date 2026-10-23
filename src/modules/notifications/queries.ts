@@ -79,3 +79,31 @@ export async function saveChatSettings(chatId: bigint, userId: string, patch: { 
     SELECT telegram_chat_settings_save(${chatId}::bigint, ${userId}::uuid, ${types}::text[], ${mode}::text, ${minutes}::int, ${weeklyDay}::int) AS n`;
   return rows[0]?.n ?? 0;
 }
+
+export type ScheduleCandidate = {
+  tenantId: string;
+  storeId: string;
+  storeName: string;
+  userId: string;
+  role: string;
+  mode: string;
+  sendMinutes: number;
+  weeklyDay: number;
+};
+
+// Получатели отчётов по расписанию по всем магазинам (чат подключён, включён, активный сотрудник, не кассир).
+export async function scheduleCandidates(): Promise<ScheduleCandidate[]> {
+  const rows = await prisma.$queryRaw<
+    { out_tenant_id: string; out_store_id: string; out_store_name: string; out_user_id: string; out_role: string; out_mode: string; out_send_minutes: number; out_weekly_day: number }[]
+  >`SELECT * FROM notify_schedule_candidates()`;
+  return rows.map((r) => ({
+    tenantId: r.out_tenant_id,
+    storeId: r.out_store_id,
+    storeName: r.out_store_name,
+    userId: r.out_user_id,
+    role: r.out_role,
+    mode: r.out_mode,
+    sendMinutes: r.out_send_minutes,
+    weeklyDay: r.out_weekly_day,
+  }));
+}

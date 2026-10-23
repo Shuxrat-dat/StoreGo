@@ -9,6 +9,7 @@ import { DELETE as linkDelete, POST as linkPost } from "@/app/api/v1/notificatio
 import { POST as testPost } from "@/app/api/v1/notifications/test/route";
 import { POST as dispatchRoute } from "@/app/api/internal/notifications/dispatch/route";
 import { POST as productsPost } from "@/app/api/v1/products/route";
+import { GET as refundsGet, POST as refundsPost } from "@/app/api/v1/sales/[id]/refunds/route";
 import { POST as purchasesPost } from "@/app/api/v1/purchases/route";
 import { GET as registersGet } from "@/app/api/v1/registers/route";
 import { POST as salesPost } from "@/app/api/v1/sales/route";
@@ -24,9 +25,10 @@ import { BACKOFF_MINUTES, dispatchDue, MAX_ATTEMPTS, nextDelayMs } from "@/modul
 import { enqueueDailyReportForShift } from "@/modules/notifications/enqueue";
 import { handleCommand, REPORT_COOLDOWN_SEC, resetBotState } from "@/modules/notifications/bot";
 import { handleUpdate, pollUpdates } from "@/modules/notifications/link";
-import { renderReportForRole, tashkentDate, type DailyReportSnapshot } from "@/modules/notifications/report";
+import { buildSnapshot, renderReportForRole, tashkentDate, type DailyReportSnapshot } from "@/modules/notifications/report";
+import { runScheduledReports } from "@/modules/notifications/schedule";
 import { createTelegramClient, getTelegramClient, sanitizeError, type SendOptions, type SendResult, type TelegramClient, type TelegramUpdate } from "@/modules/notifications/telegram";
-import { runCycle } from "@/modules/notifications/worker";
+import { resetScheduleThrottle, runCycle } from "@/modules/notifications/worker";
 import { getTestUrls } from "./test-env.cjs";
 
 const { ownerUrl, dbName } = getTestUrls();
@@ -98,11 +100,12 @@ async function makeUser(tenantId: string, role: "ADMIN" | "STOREKEEPER" | "CASHI
   return { cookie: `session=${token}`, userId: rows[0].id as string };
 }
 
-async function link(tenantId: string, userId: string, chatId: number, enabled = true) {
+// По умолчанию режим «после закрытия смены»: так работали тесты T22; режимы по расписанию проверяются отдельно.
+async function link(tenantId: string, userId: string, chatId: number, enabled = true, mode: "DAILY" | "WEEKLY" | "SHIFT_CLOSE" = "SHIFT_CLOSE") {
   await db.query(
-    `INSERT INTO notification_recipients (tenant_id, user_id, chat_id, linked_at, enabled, updated_at) VALUES ($1, $2, $3, now(), $4, now())
-     ON CONFLICT (user_id) DO UPDATE SET chat_id = EXCLUDED.chat_id, enabled = EXCLUDED.enabled`,
-    [tenantId, userId, chatId, enabled],
+    `INSERT INTO notification_recipients (tenant_id, user_id, chat_id, linked_at, enabled, schedule_mode, updated_at) VALUES ($1, $2, $3, now(), $4, $5, now())
+     ON CONFLICT (user_id) DO UPDATE SET chat_id = EXCLUDED.chat_id, enabled = EXCLUDED.enabled, schedule_mode = EXCLUDED.schedule_mode`,
+    [tenantId, userId, chatId, enabled, mode],
   );
 }
 
@@ -220,9 +223,11 @@ describe("ежедневный отчёт: постановка в очеред�
     const [report, ...rest] = await reports();
     expect(rest).toHaveLength(0);
     expect(report.d).toBe(tashkentDate(new Date()));
-    expect(report.snapshot).toMatchObject({ version: 1, storeName: "Магазин Барака", salesCount: 2, revenue: "45000.00", cash: "30000.00", card: "15000.00" });
+    expect(report.snapshot).toMatchObject({ version: 2, storeName: "Магазин Барака", salesCount: 2, revenue: "45000.00", cash: "30000.00", card: "15000.00" });
     expect(report.snapshot.lowStock).toEqual([{ productId: expect.any(String), name: "Молоко", unitCode: "pcs", qty: "17.000", minStock: "30.000" }]);
-    expect(JSON.stringify(report.snapshot)).not.toMatch(/cost|profit|avg/i);
+    // Себестоимости и закупочных цен в снимке нет; прибыль (выручка минус себестоимость проданного: 3 шт по 100) считается верно.
+    expect(JSON.stringify(report.snapshot)).not.toMatch(/cost|avg/i);
+    expect(report.snapshot.profit).toBe("44700.00");
   });
 
   it("вторая смена в тот же день и повторное закрытие не создают отчёт заново", async () => {
@@ -1073,8 +1078,8 @@ describe("настройки отчётов (этап 2): API", () => {
     recipientPatch(req("PATCH", `/api/v1/notifications/recipients/${userId}`, cookie, body), { params: Promise.resolve({ userId }) });
   const myState = async (cookie: string) => (await (await call(stateGet, "GET", "/api/v1/notifications", cookie)).json()).me;
 
-  it("по умолчанию: все блоки, ежедневно в 22:00, воскресенье", async () => {
-    expect((await myState(owner.cookie)).settings).toEqual({ types: ["sales", "payments", "refunds", "low_stock"], mode: "DAILY", minutes: 1320, weeklyDay: 7 });
+  it("по умолчанию: основные блоки и топ товаров, ежедневно в 22:00, воскресенье", async () => {
+    expect((await myState(owner.cookie)).settings).toEqual({ types: ["sales", "payments", "refunds", "top_products", "low_stock"], mode: "DAILY", minutes: 1320, weeklyDay: 7 });
   });
 
   it("владелец меняет свои настройки; значения сохраняются в БД и возвращаются", async () => {
@@ -1089,7 +1094,7 @@ describe("настройки отчётов (этап 2): API", () => {
   });
 
   it("неверные значения отклоняются, ничего не меняется", async () => {
-    for (const settings of [{ types: [] }, { types: ["profit"] }, { mode: "HOURLY" }, { minutes: 1337 }, { minutes: 1440 }, { weeklyDay: 9 }, { extra: 1 }]) {
+    for (const settings of [{ types: [] }, { types: ["zzz"] }, { mode: "HOURLY" }, { minutes: 1337 }, { minutes: 1440 }, { weeklyDay: 9 }, { extra: 1 }]) {
       expect((await patch(owner.cookie, owner.userId, { settings })).status).toBe(422);
     }
     expect((await myState(owner.cookie)).settings.minutes).toBe(1320);
@@ -1125,7 +1130,7 @@ describe("настройки отчётов (этап 2): API", () => {
 
   it("база сама отвергает недопустимые значения (CHECK)", async () => {
     await link(owner.tenantId, owner.userId, 7001);
-    for (const set of ["send_minutes = 1337", "send_minutes = 1440", "weekly_day = 0", "weekly_day = 8", "schedule_mode = 'HOURLY'", "report_types = ARRAY[]::text[]", "report_types = ARRAY['profit']"]) {
+    for (const set of ["send_minutes = 1337", "send_minutes = 1440", "weekly_day = 0", "weekly_day = 8", "schedule_mode = 'HOURLY'", "report_types = ARRAY[]::text[]", "report_types = ARRAY['zzz']"]) {
       await expect(db.query(`UPDATE notification_recipients SET ${set} WHERE user_id = $1`, [owner.userId])).rejects.toThrow();
     }
   });
@@ -1141,6 +1146,326 @@ describe("настройки отчётов (этап 2): API", () => {
     expect(fake.sent[0].text).toContain("Наличные");
     expect(fake.sent[0].text).not.toContain("Выручка");
     expect(fake.sent[0].text).not.toContain("Молоко");
+  });
+});
+
+describe("отчёты по расписанию (этап 3)", () => {
+  // «Сейчас» по Ташкенту: сегодняшняя дата (как её видит база) и заданное время.
+  const today = () => tashkentDate(new Date());
+  const clock = (hhmm: string, day = today()) => new Date(`${day}T${hhmm}:00+05:00`);
+  const setMode = (userId: string, mode: string, minutes = 1320, weeklyDay = 7) =>
+    db.query("UPDATE notification_recipients SET schedule_mode = $2, send_minutes = $3, weekly_day = $4 WHERE user_id = $1", [userId, mode, minutes, weeklyDay]);
+  const kinds = async () =>
+    (await db.query("SELECT kind, slot_minutes, report_date::text AS d, period_start::text AS p, store_id FROM daily_reports ORDER BY kind, d")).rows;
+
+  beforeEach(() => {
+    resetScheduleThrottle();
+  });
+
+  it("ежедневно в 22:00: до времени ничего, после — один отчёт; повторные проходы и более поздние часы дублей не дают", async () => {
+    await runDay(owner);
+    await link(owner.tenantId, owner.userId, 9001, true, "DAILY");
+
+    expect(await runScheduledReports(clock("21:59"))).toMatchObject({ candidates: 1, due: 0, queued: 0 });
+    expect(await outbox()).toHaveLength(0);
+
+    expect(await runScheduledReports(clock("22:00"))).toMatchObject({ due: 1, queued: 1, errors: 0 });
+    expect(await runScheduledReports(clock("22:00"))).toMatchObject({ due: 1, queued: 0 });
+    expect(await runScheduledReports(clock("23:30"))).toMatchObject({ queued: 0 });
+    // Закрытие смены даёт ещё и снимок SHIFT_CLOSE (сообщений по нему нет: получатель в режиме DAILY).
+    expect((await kinds()).filter((k) => k.kind === "DAILY")).toEqual([expect.objectContaining({ kind: "DAILY", slot_minutes: 1320, d: today(), p: today() })]);
+    expect(await outbox()).toHaveLength(1);
+
+    const fake = new FakeTelegram();
+    await dispatchDue(fake);
+    expect(fake.sent).toHaveLength(1);
+    expect(fake.sent[0].chatId).toBe("9001");
+    expect(fake.sent[0].text).toContain("Магазин Барака");
+    expect(fake.sent[0].text).toContain(`45${NBSP}000`);
+    expect(fake.sent[0].text).toContain("Топ товаров:");
+    expect(fake.sent[0].text).toContain("Молоко");
+    // Доставленный отчёт не уходит повторно даже после новых проходов.
+    await runScheduledReports(clock("23:45"));
+    await due();
+    await dispatchDue(fake);
+    expect(fake.sent).toHaveLength(1);
+  });
+
+  it("рабочий процесс был выключен: отчёт досылается в тот же день, на следующий день не переносится", async () => {
+    await link(owner.tenantId, owner.userId, 9002, true, "DAILY");
+    expect(await runScheduledReports(clock("23:50"))).toMatchObject({ queued: 1 });
+    await db.query("TRUNCATE notification_outbox, daily_reports CASCADE");
+    const tomorrow = new Date(clock("00:10").getTime() + 24 * 3600 * 1000);
+    expect(await runScheduledReports(tomorrow)).toMatchObject({ due: 0, queued: 0 });
+  });
+
+  it("утреннее время: отчёт за вчерашний день; неделя — 7 дней, заканчивающихся днём отчёта", async () => {
+    await link(owner.tenantId, owner.userId, 9003, true, "DAILY");
+    await setMode(owner.userId, "DAILY", 9 * 60);
+    expect(await runScheduledReports(clock("09:05"))).toMatchObject({ queued: 1 });
+    const yesterday = new Date(`${today()}T00:00:00Z`);
+    yesterday.setUTCDate(yesterday.getUTCDate() - 1);
+    expect((await kinds())[0]).toMatchObject({ kind: "DAILY", slot_minutes: 540, d: yesterday.toISOString().slice(0, 10) });
+
+    await db.query("TRUNCATE notification_outbox, daily_reports CASCADE");
+    const weekday = new Date(`${today()}T12:00:00+05:00`).getUTCDay() || 7;
+    await setMode(owner.userId, "WEEKLY", 1320, weekday);
+    expect(await runScheduledReports(clock("22:00"))).toMatchObject({ queued: 1 });
+    const start = new Date(`${today()}T00:00:00Z`);
+    start.setUTCDate(start.getUTCDate() - 6);
+    expect((await kinds())[0]).toMatchObject({ kind: "WEEKLY", d: today(), p: start.toISOString().slice(0, 10) });
+    const fake = new FakeTelegram();
+    await dispatchDue(fake);
+    expect(fake.sent[0].text).toMatch(/Отчёт за \d\d\.\d\d\.\d{4}–\d\d\.\d\d\.\d{4}/);
+
+    // В другой день недели недельный отчёт не уходит.
+    await db.query("TRUNCATE notification_outbox, daily_reports CASCADE");
+    await setMode(owner.userId, "WEEKLY", 1320, (weekday % 7) + 1);
+    expect(await runScheduledReports(clock("22:00"))).toMatchObject({ due: 0, queued: 0 });
+  });
+
+  it("режимы не пересекаются: после закрытия смены — только SHIFT_CLOSE, по расписанию — только DAILY и WEEKLY", async () => {
+    const admin = await makeUser(owner.tenantId, "ADMIN");
+    await link(owner.tenantId, owner.userId, 9004, true, "DAILY");
+    await link(owner.tenantId, admin.userId, 9005, true, "SHIFT_CLOSE");
+    await runDay(owner);
+    const afterClose = await outbox();
+    expect(afterClose.map((r) => r.user_id)).toEqual([admin.userId]);
+
+    await runScheduledReports(clock("22:00"));
+    const all = await outbox();
+    expect(all.map((r) => r.user_id).sort()).toEqual([admin.userId, owner.userId].sort());
+    expect((await kinds()).map((k) => k.kind).sort()).toEqual(["DAILY", "SHIFT_CLOSE"]);
+  });
+
+  it("смена времени в тот же день не даёт второго отчёта", async () => {
+    await link(owner.tenantId, owner.userId, 9006, true, "DAILY");
+    await runScheduledReports(clock("22:00"));
+    const fake = new FakeTelegram();
+    await dispatchDue(fake);
+    expect(fake.sent).toHaveLength(1);
+    await setMode(owner.userId, "DAILY", 23 * 60);
+    expect(await runScheduledReports(clock("23:05"))).toMatchObject({ due: 1, queued: 0 });
+    expect(await outbox()).toHaveLength(1);
+  });
+
+  it("магазины изолированы: каждому чату — отчёт только своего магазина, данные не смешиваются", async () => {
+    await runDay(owner);
+    const other = await registerOwner("other@example.com");
+    await db.query("UPDATE stores SET name = 'Другой магазин' WHERE tenant_id = $1", [other.tenantId]);
+    await link(owner.tenantId, owner.userId, 9101, true, "DAILY");
+    await link(other.tenantId, other.userId, 9102, true, "DAILY");
+
+    expect(await runScheduledReports(clock("22:00"))).toMatchObject({ queued: 2, errors: 0 });
+    const reportsByStore = await kinds();
+    expect(new Set(reportsByStore.map((r) => r.store_id)).size).toBe(2);
+    const fake = new FakeTelegram();
+    await dispatchDue(fake);
+    const mine = fake.sent.find((m) => m.chatId === "9101")!;
+    const theirs = fake.sent.find((m) => m.chatId === "9102")!;
+    expect(mine.text).toContain("Магазин Барака");
+    expect(mine.text).toContain(`45${NBSP}000`);
+    expect(theirs.text).toContain("Другой магазин");
+    expect(theirs.text).toContain("Продаж: 0");
+    expect(theirs.text).not.toContain("Молоко");
+    expect(theirs.text).not.toContain(`45${NBSP}000`);
+    expect(theirs.text).not.toContain("Барака");
+    // Каждое сообщение очереди принадлежит снимку своего же магазина.
+    const { rows } = await db.query(
+      `SELECT count(*)::int AS bad FROM notification_outbox o JOIN daily_reports d ON d.id = o.report_id JOIN users u ON u.id = o.user_id
+       WHERE d.store_id <> u.store_id OR d.tenant_id <> u.tenant_id`,
+    );
+    expect(rows[0].bad).toBe(0);
+  });
+
+  it("не получают: отключённый получатель, неактивный сотрудник, кассир, отвязанный чат, кладовщик без разрешения", async () => {
+    const off = await makeUser(owner.tenantId, "ADMIN");
+    const inactive = await makeUser(owner.tenantId, "ADMIN", false);
+    const cashier = await makeUser(owner.tenantId, "CASHIER");
+    const unlinked = await makeUser(owner.tenantId, "ADMIN");
+    const keeperNo = await makeUser(owner.tenantId, "STOREKEEPER");
+    await link(owner.tenantId, off.userId, 9201, false, "DAILY");
+    await link(owner.tenantId, inactive.userId, 9202, true, "DAILY");
+    await link(owner.tenantId, cashier.userId, 9203, true, "DAILY");
+    await link(owner.tenantId, unlinked.userId, 9204, true, "DAILY");
+    await db.query("UPDATE notification_recipients SET chat_id = NULL WHERE user_id = $1", [unlinked.userId]);
+    await link(owner.tenantId, keeperNo.userId, 9205, false, "DAILY");
+    expect(await runScheduledReports(clock("22:00"))).toMatchObject({ candidates: 0, queued: 0 });
+    expect(await outbox()).toHaveLength(0);
+  });
+
+  it("кладовщик с разрешением получает только «мало товара»; администратору прибыль не показывается", async () => {
+    await runDay(owner);
+    const keeper = await makeUser(owner.tenantId, "STOREKEEPER");
+    const admin = await makeUser(owner.tenantId, "ADMIN");
+    await link(owner.tenantId, keeper.userId, 9301, true, "DAILY");
+    await link(owner.tenantId, admin.userId, 9302, true, "DAILY");
+    await db.query("UPDATE notification_recipients SET report_types = ARRAY['sales','profit','cashiers','top_products','low_stock'] WHERE user_id = $1", [admin.userId]);
+    await runScheduledReports(clock("22:00"));
+    const fake = new FakeTelegram();
+    await dispatchDue(fake);
+    const k = fake.sent.find((m) => m.chatId === "9301")!.text;
+    const a = fake.sent.find((m) => m.chatId === "9302")!.text;
+    expect(k).toContain("Молоко");
+    expect(k).not.toContain("Выручка");
+    expect(a).toContain("Кассиры:");
+    expect(a).toContain("Топ товаров:");
+    expect(a).not.toContain("Прибыль");
+  });
+
+  it("сбой Telegram: сообщение остаётся в очереди и уходит при повторе ровно один раз", async () => {
+    await link(owner.tenantId, owner.userId, 9401, true, "DAILY");
+    await runScheduledReports(clock("22:00"));
+    const fake = new FakeTelegram();
+    fake.queue.push({ ok: false, kind: "retry", error: "Telegram 502: Bad Gateway" });
+    await dispatchDue(fake);
+    expect((await outbox())[0]).toMatchObject({ status: "PENDING", attempts: 1 });
+    expect(fake.sent).toHaveLength(0);
+    await due();
+    await dispatchDue(fake);
+    expect(fake.sent).toHaveLength(1);
+    expect((await outbox())[0].status).toBe("SENT");
+    await runScheduledReports(clock("22:30"));
+    await due();
+    await dispatchDue(fake);
+    expect(fake.sent).toHaveLength(1);
+  });
+
+  it("рабочий цикл: планировщик запускается из runCycle и ставит отчёт, а отправка уходит в том же проходе", async () => {
+    await link(owner.tenantId, owner.userId, 9501, true, "DAILY");
+    const fake = new FakeTelegram();
+    const summary = await runCycle(fake, { now: clock("22:00") });
+    expect(summary.scheduled).toBe(1);
+    expect(summary.sent).toBe(1);
+    expect((await runCycle(fake, { now: clock("22:00") })).scheduled).toBe(0);
+  });
+});
+
+describe("содержимое отчёта за период (этап 3)", () => {
+  const storeOf = async (tenantId: string) => (await db.query("SELECT id, name FROM stores WHERE tenant_id = $1", [tenantId])).rows[0] as { id: string; name: string };
+  const snapshotNow = async () => {
+    const store = await storeOf(owner.tenantId);
+    return withTenant(owner.tenantId, (tx) => buildSnapshot(tx, { storeId: store.id, storeName: store.name, reportDate: tashkentDate(new Date()) }));
+  };
+  const saleIdOf = async (productId: string) =>
+    (await db.query("SELECT s.id FROM sales s JOIN sale_items i ON i.sale_id = s.id WHERE i.product_id = $1 ORDER BY s.created_at LIMIT 1", [productId])).rows[0].id as string;
+
+  // Молоко: 2 шт наличными (30 000) и хлеб: 1 шт картой (15 000); потом возврат 1 шт молока наличными. Себестоимость 100 за штуку.
+  async function dayWithRefund() {
+    const milk = await createProduct(owner.cookie, "Молоко", "0");
+    const bread = await createProduct(owner.cookie, "Хлеб", "0");
+    await receive(owner.cookie, milk, "20");
+    await receive(owner.cookie, bread, "20");
+    const shiftId = await openShift(owner.cookie);
+    await sell(owner.cookie, shiftId, milk, "2", "CASH");
+    await sell(owner.cookie, shiftId, bread, "1", "CARD");
+    const saleId = await saleIdOf(milk);
+    const items = await (
+      await refundsGet(req("GET", `/api/v1/sales/${saleId}/refunds`, owner.cookie), { params: Promise.resolve({ id: saleId }) })
+    ).json();
+    const saleItemId = items.items.find((i: { productId: string }) => i.productId === milk).saleItemId as string;
+    const res = await refundsPost(
+      req("POST", `/api/v1/sales/${saleId}/refunds`, owner.cookie, {
+        clientUuid: randomUUID(),
+        shiftId,
+        reason: "Brak",
+        items: [{ saleItemId, qty: "1" }],
+        payments: [{ method: "CASH", amount: "15000.00" }],
+      }),
+      { params: Promise.resolve({ id: saleId }) },
+    );
+    expect(res.status).toBe(201);
+    return { milk, bread, shiftId };
+  }
+
+  it("выручка, оплаты, топ товаров, кассиры и прибыль считаются с учётом возврата", async () => {
+    await dayWithRefund();
+    const s = await snapshotNow();
+    expect(s).toMatchObject({ version: 2, salesCount: 2, revenue: "30000.00", cash: "15000.00", card: "15000.00", refundsCount: 1, refundsTotal: "15000.00" });
+    // Молоко: продано 2, возвращено 1 → 1 шт на 15 000; хлеб 1 шт на 15 000; при равенстве — по названию.
+    expect(s.topProducts).toEqual([
+      { productId: expect.any(String), name: "Молоко", unitCode: "pcs", qty: "1.000", amount: "15000.00" },
+      { productId: expect.any(String), name: "Хлеб", unitCode: "pcs", qty: "1.000", amount: "15000.00" },
+    ]);
+    expect(s.cashiers).toEqual([{ userId: owner.userId, name: "Owner", salesCount: 2, revenue: "45000.00", refunds: "15000.00" }]);
+    // Прибыль: (45 000 − 3×100) − (15 000 − 1×100) = 29 800.
+    expect(s.profit).toBe("29800.00");
+  });
+
+  it("если себестоимость хотя бы одной позиции неизвестна (0), прибыль не показывается совсем", async () => {
+    const { milk } = await dayWithRefund();
+    await db.query("UPDATE sale_items SET cost_at_sale = 0 WHERE product_id = $1", [milk]);
+    const s = await snapshotNow();
+    expect(s.profit).toBeUndefined();
+    expect(s.revenue).toBe("30000.00");
+    const text = renderReportForRole({ snapshot: s, role: "OWNER", locale: "ru", types: ["sales", "profit"] })!;
+    expect(text).toContain("Выручка");
+    expect(text).not.toContain("Прибыль");
+  });
+
+  it("без продаж: прибыли нет, топ и кассиры пусты, отчёт не ломается", async () => {
+    const s = await snapshotNow();
+    expect(s).toMatchObject({ salesCount: 0, revenue: "0.00", topProducts: [], cashiers: [] });
+    expect(s.profit).toBeUndefined();
+    const text = renderReportForRole({ snapshot: s, role: "OWNER", locale: "ru", types: ["profit", "top_products", "cashiers"] })!;
+    expect(text).toContain("За период по выбранным блокам данных нет");
+  });
+
+  it("прибыль видит только владелец, даже если блок выбран; сводка по кассирам и топ — владелец и администратор", async () => {
+    await dayWithRefund();
+    const s = await snapshotNow();
+    const types = ["sales", "profit", "top_products", "cashiers"] as const;
+    const owner_ = renderReportForRole({ snapshot: s, role: "OWNER", locale: "ru", types })!;
+    const admin = renderReportForRole({ snapshot: s, role: "ADMIN", locale: "ru", types })!;
+    expect(owner_).toContain(`Прибыль (по себестоимости): 29${NBSP}800`);
+    expect(owner_).toContain("Кассиры:");
+    expect(owner_).toContain(`Owner: чеков 2, 45${NBSP}000`);
+    expect(owner_).toContain(`возвраты 15${NBSP}000`);
+    expect(owner_).toContain("1. Молоко — 1 шт, 15");
+    expect(admin).not.toContain("Прибыль");
+    expect(admin).toContain("Кассиры:");
+    expect(renderReportForRole({ snapshot: s, role: "STOREKEEPER", locale: "ru", types })).toBeNull();
+  });
+
+  it("период: за неделю суммируются продажи семи дней, а возврат и топ считаются за тот же период", async () => {
+    await dayWithRefund();
+    const store = await storeOf(owner.tenantId);
+    const day = tashkentDate(new Date());
+    const start = new Date(`${day}T00:00:00Z`);
+    start.setUTCDate(start.getUTCDate() - 6);
+    const week = await withTenant(owner.tenantId, (tx) =>
+      buildSnapshot(tx, { storeId: store.id, storeName: store.name, reportDate: day, periodStart: start.toISOString().slice(0, 10) }),
+    );
+    expect(week.periodStart).toBe(start.toISOString().slice(0, 10));
+    expect(week).toMatchObject({ salesCount: 2, revenue: "30000.00" });
+    // Тот же период, но заканчивающийся неделю назад, — пусто.
+    const past = new Date(`${day}T00:00:00Z`);
+    past.setUTCDate(past.getUTCDate() - 8);
+    const old = await withTenant(owner.tenantId, (tx) =>
+      buildSnapshot(tx, { storeId: store.id, storeName: store.name, reportDate: past.toISOString().slice(0, 10), periodStart: past.toISOString().slice(0, 10) }),
+    );
+    expect(old).toMatchObject({ salesCount: 0, revenue: "0.00" });
+  });
+
+  it("узбекский текст с новыми блоками собирается", async () => {
+    await dayWithRefund();
+    const text = renderReportForRole({ snapshot: await snapshotNow(), role: "OWNER", locale: "uz-Latn", types: ["top_products", "cashiers", "profit"] })!;
+    expect(text).toContain("Eng ko‘p sotilgan tovarlar:");
+    expect(text).toContain("Kassirlar:");
+    expect(text).toContain("Foyda");
+  });
+
+  it("чужой магазин не попадает в отчёт: данные другого tenant не видны под RLS", async () => {
+    await dayWithRefund();
+    const other = await registerOwner("other@example.com");
+    const otherStore = await storeOf(other.tenantId);
+    const s = await withTenant(other.tenantId, (tx) => buildSnapshot(tx, { storeId: otherStore.id, storeName: otherStore.name, reportDate: tashkentDate(new Date()) }));
+    expect(s).toMatchObject({ salesCount: 0, revenue: "0.00", topProducts: [], cashiers: [] });
+    // Даже со «своим» storeId, но под чужим tenant, данные первого магазина не видны.
+    const mine = await storeOf(owner.tenantId);
+    const leaked = await withTenant(other.tenantId, (tx) => buildSnapshot(tx, { storeId: mine.id, storeName: mine.name, reportDate: tashkentDate(new Date()) }));
+    expect(leaked).toMatchObject({ salesCount: 0, revenue: "0.00", topProducts: [], cashiers: [] });
+    expect(leaked.profit).toBeUndefined();
   });
 });
 
@@ -1163,7 +1488,7 @@ describe("настройки отчётов (этап 2): бот", () => {
   });
 
   it("/settings: экран с текущими значениями, кнопками блоков, режимов и времени", async () => {
-    await link(owner.tenantId, owner.userId, 7201);
+    await link(owner.tenantId, owner.userId, 7201, true, "DAILY");
     const fake = new FakeTelegram();
     await handleUpdate(fake, msg("/settings", "7201"));
     expect(fake.sent).toHaveLength(1);
@@ -1171,9 +1496,9 @@ describe("настройки отчётов (этап 2): бот", () => {
     expect(text).toContain("Настройки отчётов: Магазин Барака");
     expect(text).toContain("Каждый день");
     expect(text).toContain("22:00 (Ташкент)");
-    expect(text).toContain("Выбор блоков действует сразу");
+    expect(text).toContain("Время указано по Ташкенту");
     const data = buttonData(fake.sent[0].buttons);
-    for (const d of ["sales", "payments", "refunds", "low_stock"]) expect(data).toContain(`set:t:${d}:${owner.userId}`);
+    for (const d of ["sales", "payments", "refunds", "profit", "top_products", "cashiers", "low_stock"]) expect(data).toContain(`set:t:${d}:${owner.userId}`);
     expect(data).toEqual(expect.arrayContaining([`set:m:DAILY:${owner.userId}`, `set:m:WEEKLY:${owner.userId}`, `set:m:SHIFT_CLOSE:${owner.userId}`, `set:d:-60:${owner.userId}`, `set:d:30:${owner.userId}`]));
     expect(data.some((d) => d.startsWith("set:w:"))).toBe(false);
     for (const d of data) expect(Buffer.byteLength(d)).toBeLessThanOrEqual(64);
@@ -1187,13 +1512,14 @@ describe("настройки отчётов (этап 2): бот", () => {
     expect(fake.edited).toHaveLength(1);
     expect(fake.edited[0]).toMatchObject({ chatId: "7301", messageId: 77 });
     expect(fake.edited[0].text).not.toContain("Продажи и выручка");
-    expect((await row(owner.userId)).report_types).toEqual(["payments", "refunds", "low_stock"]);
+    expect((await row(owner.userId)).report_types).toEqual(["payments", "refunds", "top_products", "low_stock"]);
 
     await handleUpdate(fake, press(`set:t:payments:${owner.userId}`, "7301"));
     await handleUpdate(fake, press(`set:t:refunds:${owner.userId}`, "7301"));
     await handleUpdate(fake, press(`set:t:low_stock:${owner.userId}`, "7301"));
-    expect((await row(owner.userId)).report_types).toEqual(["low_stock"]);
-    expect(fake.answered).toHaveLength(4);
+    await handleUpdate(fake, press(`set:t:top_products:${owner.userId}`, "7301"));
+    expect((await row(owner.userId)).report_types).toEqual(["top_products"]);
+    expect(fake.answered).toHaveLength(5);
   });
 
   it("режим, время со сдвигом по кругу суток и день недели", async () => {
@@ -1228,7 +1554,7 @@ describe("настройки отчётов (этап 2): бот", () => {
     await handleUpdate(fake, press(`set:t:sales:${owner.userId}`, "7502"));
     await handleUpdate(fake, press(`set:m:SHIFT_CLOSE:${owner.userId}`, "7777"));
     await handleUpdate(fake, press(`set:s:${owner.userId}`, "7502"));
-    for (const bad of ["set:t:profit:", "set:m:HOURLY:", "set:d:999:", "set:d:-61:", "set:w:0:", "set:w:8:", "set:w:x:"]) {
+    for (const bad of ["set:t:zzz:", "set:m:HOURLY:", "set:d:999:", "set:d:-61:", "set:w:0:", "set:w:8:", "set:w:x:"]) {
       await handleUpdate(fake, press(`${bad}${owner.userId}`, "7501"));
     }
     await handleUpdate(fake, press("set:t:sales:", "7501"));
@@ -1246,7 +1572,7 @@ describe("настройки отчётов (этап 2): бот", () => {
     const inactive = await makeUser(owner.tenantId, "ADMIN", false);
     const keeper = await makeUser(owner.tenantId, "STOREKEEPER");
     await link(owner.tenantId, inactive.userId, 7601);
-    await link(owner.tenantId, keeper.userId, 7602, false);
+    await link(owner.tenantId, keeper.userId, 7602, false, "DAILY");
     const fake = new FakeTelegram();
     await handleUpdate(fake, msg("/settings", "7601"));
     await handleUpdate(fake, press(`set:t:sales:${inactive.userId}`, "7601"));
@@ -1254,7 +1580,7 @@ describe("настройки отчётов (этап 2): бот", () => {
     await handleUpdate(fake, press(`set:m:SHIFT_CLOSE:${keeper.userId}`, "7602"));
     const texts = [...fake.sent, ...fake.edited].map((m) => m.text);
     expect(texts.filter((t) => t.includes("Нет магазинов, отчёты по которым вам доступны") || t.includes("недоступны"))).toHaveLength(4);
-    expect((await row(inactive.userId)).report_types).toEqual(["sales", "payments", "refunds", "low_stock"]);
+    expect((await row(inactive.userId)).report_types).toEqual(["sales", "payments", "refunds", "low_stock", "top_products"]);
     expect((await row(keeper.userId)).schedule_mode).toBe("DAILY");
   });
 
@@ -1272,8 +1598,8 @@ describe("настройки отчётов (этап 2): бот", () => {
   it("несколько магазинов: сначала выбор магазина, затем настройки именно его", async () => {
     const other = await registerOwner("other@example.com");
     await renameStore(other.tenantId, "Другой магазин");
-    await link(owner.tenantId, owner.userId, 7800);
-    await link(other.tenantId, other.userId, 7800);
+    await link(owner.tenantId, owner.userId, 7800, true, "DAILY");
+    await link(other.tenantId, other.userId, 7800, true, "DAILY");
     const fake = new FakeTelegram();
     await handleUpdate(fake, msg("/settings", "7800"));
     expect(fake.sent[0].text).toContain("Для какого магазина");
@@ -1301,6 +1627,7 @@ describe("настройки отчётов (этап 2): бот", () => {
     const fake = new FakeTelegram();
     await handleUpdate(fake, press(`set:t:sales:${owner.userId}`, "8001"));
     await handleUpdate(fake, press(`set:t:low_stock:${owner.userId}`, "8001"));
+    await handleUpdate(fake, press(`set:t:top_products:${owner.userId}`, "8001"));
     await handleUpdate(fake, msg("/report", "8001"));
     const report = fake.sent[fake.sent.length - 1].text;
     expect(report).toContain("Наличные");

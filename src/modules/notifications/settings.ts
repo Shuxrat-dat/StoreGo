@@ -1,9 +1,9 @@
 import { z } from "zod";
 
 // Настройки отчётов получателя: блоки, режим и время отправки (Asia/Tashkent). Чистая логика без базы и Telegram.
-// Блоки, которых в системе ещё нет (топ товаров, кассиры, прибыль), добавляются вместе с их расчётом на этапе 3.
+// Расходов в системе нет, поэтому блока «расходы» нет; прибыль — выручка минус себестоимость проданного (только владельцу).
 
-export const REPORT_TYPES = ["sales", "payments", "refunds", "low_stock"] as const;
+export const REPORT_TYPES = ["sales", "payments", "refunds", "profit", "top_products", "cashiers", "low_stock"] as const;
 export type ReportType = (typeof REPORT_TYPES)[number];
 
 export const SCHEDULE_MODES = ["DAILY", "WEEKLY", "SHIFT_CLOSE"] as const;
@@ -15,8 +15,9 @@ const DAY_MINUTES = 1440;
 
 export type ReportSettings = { types: ReportType[]; mode: ScheduleMode; minutes: number; weeklyDay: number };
 
-// По умолчанию: все блоки, ежедневно в 22:00; недельный отчёт — в воскресенье (7).
-export const DEFAULT_SETTINGS: ReportSettings = { types: [...REPORT_TYPES], mode: "DAILY", minutes: 22 * 60, weeklyDay: 7 };
+// По умолчанию: продажи, оплаты, возвраты, топ товаров, мало товара; ежедневно в 22:00; недельный отчёт — в воскресенье (7).
+// Сводка по кассирам и прибыль включаются вручную.
+export const DEFAULT_SETTINGS: ReportSettings = { types: ["sales", "payments", "refunds", "top_products", "low_stock"], mode: "DAILY", minutes: 22 * 60, weeklyDay: 7 };
 
 // Что можно менять: каждое поле необязательно, лишних полей нет.
 export const reportSettingsSchema = z
@@ -41,15 +42,17 @@ export function sortTypes(types: readonly string[]): ReportType[] {
 }
 
 // Кладовщик получает только «мало товара»; деньги ему недоступны независимо от настроек.
+// Прибыль видит только владелец (profit.view; флага «админу можно» в системе нет).
 export function allowedTypesForRole(role: string): ReportType[] {
-  return role === "STOREKEEPER" ? ["low_stock"] : [...REPORT_TYPES];
+  if (role === "STOREKEEPER") return ["low_stock"];
+  return role === "OWNER" ? [...REPORT_TYPES] : REPORT_TYPES.filter((t) => t !== "profit");
 }
 
-// Приводит выбор к разрешённому для роли; пустой выбор не бывает — берутся разрешённые блоки.
+// Приводит выбор к разрешённому для роли; пустой выбор не бывает — берутся блоки по умолчанию, разрешённые роли.
 export function normalizeTypes(types: readonly string[], role: string): ReportType[] {
   const allowed = allowedTypesForRole(role);
   const kept = sortTypes(types).filter((t) => allowed.includes(t));
-  return kept.length > 0 ? kept : allowed;
+  return kept.length > 0 ? kept : DEFAULT_SETTINGS.types.filter((t) => allowed.includes(t));
 }
 
 // Переключатель блока: последний включённый выключить нельзя (отчёт не может быть пустым).

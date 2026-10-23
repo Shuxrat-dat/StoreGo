@@ -22,8 +22,8 @@ async function main() {
   while (!stop) {
     try {
       const r = await runCycle(client);
-      if (r.claimed || r.swept || r.updates) {
-        console.log(`[${new Date().toISOString()}] отправлено ${r.sent}, повтор ${r.retried}, ошибок ${r.failed}, отменено ${r.cancelled}, догнано отчётов ${r.swept}, сообщений боту ${r.updates}`);
+      if (r.claimed || r.swept || r.updates || r.scheduled) {
+        console.log(`[${new Date().toISOString()}] отправлено ${r.sent}, повтор ${r.retried}, ошибок ${r.failed}, отменено ${r.cancelled}, догнано отчётов ${r.swept}, по расписанию поставлено ${r.scheduled}, сообщений боту ${r.updates}`);
       }
     } catch (e) {
       console.error("Цикл завершился ошибкой:", sanitizeError(e instanceof Error ? e.message : String(e), config.token));
