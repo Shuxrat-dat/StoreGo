@@ -1,6 +1,7 @@
 import type { Locale } from "@/lib/i18n/config";
 import { notifyTranslate } from "@/lib/i18n/notify-messages";
 import { hashToken } from "@/modules/auth/service";
+import { handleCallback, handleCommand } from "./bot";
 import { confirmTelegramLink, getPollOffset, savePollOffset } from "./queries";
 import type { TelegramClient, TelegramUpdate } from "./telegram";
 
@@ -8,17 +9,21 @@ const START_RE = /^\/start(?:@\w+)?(?:\s+([A-Za-z0-9_-]{16,64}))?$/;
 
 // Сообщение боту. Привязка только в личном чате и только по действующему одноразовому коду.
 export async function handleUpdate(client: TelegramClient, update: TelegramUpdate): Promise<void> {
+  if (update.callback) {
+    await handleCallback(client, update);
+    return;
+  }
   if (!update.text || !update.chatId) return;
   const reply = (locale: Locale, key: Parameters<typeof notifyTranslate>[1], vars?: Record<string, string | number>) =>
     client.sendMessage(update.chatId, notifyTranslate(locale, key, vars)).catch(() => undefined);
 
   const m = START_RE.exec(update.text.trim());
-  if (!m) return;
-  if (update.chatType !== "private") return;
-  if (!m[1]) {
-    await reply("ru", "bot.help");
+  // Не «/start <код>»: это команда меню (/start, /help, /shop, /report, ...) или посторонний текст.
+  if (!m || !m[1]) {
+    await handleCommand(client, update);
     return;
   }
+  if (update.chatType !== "private") return;
 
   let linked;
   try {

@@ -22,9 +22,10 @@ import { withTenant } from "@/lib/tenant-context";
 import { hashToken } from "@/modules/auth/service";
 import { BACKOFF_MINUTES, dispatchDue, MAX_ATTEMPTS, nextDelayMs } from "@/modules/notifications/dispatch";
 import { enqueueDailyReportForShift } from "@/modules/notifications/enqueue";
+import { handleCommand, REPORT_COOLDOWN_SEC, resetBotState } from "@/modules/notifications/bot";
 import { handleUpdate, pollUpdates } from "@/modules/notifications/link";
 import { renderReportForRole, tashkentDate, type DailyReportSnapshot } from "@/modules/notifications/report";
-import { createTelegramClient, getTelegramClient, sanitizeError, type SendResult, type TelegramClient, type TelegramUpdate } from "@/modules/notifications/telegram";
+import { createTelegramClient, getTelegramClient, sanitizeError, type SendOptions, type SendResult, type TelegramClient, type TelegramUpdate } from "@/modules/notifications/telegram";
 import { runCycle } from "@/modules/notifications/worker";
 import { getTestUrls } from "./test-env.cjs";
 
@@ -36,14 +37,18 @@ const NBSP = "\u00a0";
 
 // Вместо настоящего Telegram: очередь ответов на отправку и список принятых сообщений.
 class FakeTelegram implements TelegramClient {
-  sent: { chatId: string; text: string }[] = [];
+  sent: { chatId: string; text: string; buttons?: SendOptions["buttons"] }[] = [];
+  answered: string[] = [];
   queue: SendResult[] = [];
   updates: TelegramUpdate[] = [];
   polled: number[] = [];
-  async sendMessage(chatId: string, text: string): Promise<SendResult> {
+  async sendMessage(chatId: string, text: string, options?: SendOptions): Promise<SendResult> {
     const r = this.queue.shift() ?? { ok: true };
-    if (r.ok) this.sent.push({ chatId, text });
+    if (r.ok) this.sent.push({ chatId, text, buttons: options?.buttons });
     return r;
+  }
+  async answerCallback(callbackId: string): Promise<void> {
+    this.answered.push(callbackId);
   }
   async getUpdates(offset: number): Promise<TelegramUpdate[]> {
     this.polled.push(offset);
@@ -598,20 +603,23 @@ describe("привязка Telegram", () => {
     const fake = new FakeTelegram();
     fake.updates = [start(await codeFrom(owner.cookie), "5001", "private", 5), { updateId: 6, chatId: "5001", chatType: "private", text: "привет" }];
     expect(await pollUpdates(fake)).toBe(2);
-    expect(fake.sent).toHaveLength(1);
+    // Ответ на привязку и подсказка «не понял» на посторонний текст.
+    expect(fake.sent).toHaveLength(2);
     expect((await db.query("SELECT last_update_id::text AS v FROM telegram_poll_state")).rows[0].v).toBe("6");
     await pollUpdates(fake);
     expect(fake.polled).toEqual([1, 7]);
   });
 
-  it("/start без кода в личном чате даёт подсказку; прочий текст и группы игнорируются", async () => {
+  it("/start без кода в личном чате даёт приветствие; прочий текст — подсказку /help; группы игнорируются", async () => {
     const fake = new FakeTelegram();
     await handleUpdate(fake, { updateId: 1, chatId: "1", chatType: "private", text: "/start" });
     expect(fake.sent).toHaveLength(1);
-    expect(fake.sent[0].text).toContain("бот StoreGo");
+    expect(fake.sent[0].text).toContain("StoreGo Reports");
     await handleUpdate(fake, { updateId: 2, chatId: "1", chatType: "private", text: "hello" });
+    expect(fake.sent).toHaveLength(2);
+    expect(fake.sent[1].text).toContain("/help");
     await handleUpdate(fake, { updateId: 3, chatId: "1", chatType: "group", text: "/start" });
-    expect(fake.sent).toHaveLength(1);
+    expect(fake.sent).toHaveLength(2);
   });
 
   it("Telegram не настроен: ссылка и тест — 500, состояние это показывает", async () => {
@@ -755,5 +763,271 @@ describe("текст по ролям и словарь", () => {
         expect(placeholders(notifyMessages[locale][key])).toEqual(placeholders(notifyMessages.ru[key]));
       }
     }
+  });
+});
+
+describe("бот: команды и кнопки (этап 1)", () => {
+  const msg = (text: string, chatId: string, chatType = "private", updateId = 1): TelegramUpdate => ({ updateId, chatId, chatType, text });
+  const press = (data: string, chatId: string, chatType = "private", id = "cb-1"): TelegramUpdate => ({
+    updateId: 1,
+    chatId,
+    chatType,
+    text: null,
+    callback: { id, data },
+  });
+  const linkedChat = async (chatId: number) => (await db.query("SELECT user_id FROM notification_recipients WHERE chat_id = $1", [chatId])).rows.map((r) => r.user_id as string);
+  const callbacks = (fake: FakeTelegram) => fake.sent.flatMap((m) => (m.buttons ?? []).flat().map((b) => b.data));
+  const jsonResponse = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  const renameStore = (tenantId: string, name: string) => db.query("UPDATE stores SET name = $2 WHERE tenant_id = $1", [tenantId, name]);
+
+  beforeEach(() => {
+    resetBotState();
+  });
+
+  it("/start без кода: приветствие и кнопки, пароль не запрашивается, данные магазинов не раскрываются", async () => {
+    const fake = new FakeTelegram();
+    await handleUpdate(fake, msg("/start", "4001"));
+    expect(fake.sent).toHaveLength(1);
+    expect(fake.sent[0].text).toContain("StoreGo Reports");
+    expect(fake.sent[0].text).toContain("Пароль от StoreGo в Telegram вводить не нужно");
+    expect(callbacks(fake).sort()).toEqual(["cmd:connect", "cmd:help", "cmd:report", "cmd:shop"]);
+    expect(fake.sent[0].text).not.toContain("Барака");
+  });
+
+  it("/help, неизвестный текст; в группах бот молчит", async () => {
+    const fake = new FakeTelegram();
+    await handleUpdate(fake, msg("/help", "4001"));
+    expect(fake.sent[0].text).toContain("/report");
+    expect(fake.sent[0].text).toContain("/shop");
+    await handleUpdate(fake, msg("абракадабра", "4001"));
+    expect(fake.sent[1].text).toContain("/help");
+    await handleUpdate(fake, msg("/shop", "-100500", "group"));
+    await handleUpdate(fake, msg("/report", "-100500", "supergroup"));
+    await handleUpdate(fake, press("cmd:shop", "-100500", "group"));
+    expect(fake.sent).toHaveLength(2);
+  });
+
+  it("/shop: без привязки подсказка; с привязкой — только магазины этого чата; несколько магазинов раздельно", async () => {
+    const other = await registerOwner("other@example.com");
+    await renameStore(other.tenantId, "Другой магазин");
+    const third = await registerOwner("third@example.com");
+    await renameStore(third.tenantId, "Чужой магазин");
+    await link(owner.tenantId, owner.userId, 4100);
+    await link(other.tenantId, other.userId, 4100);
+    await link(third.tenantId, third.userId, 4200);
+
+    const fake = new FakeTelegram();
+    await handleUpdate(fake, msg("/shop", "4999"));
+    expect(fake.sent[0].text).toContain("не подключён ни один магазин");
+
+    await handleUpdate(fake, msg("/shop", "4100"));
+    const text = fake.sent[1].text;
+    expect(text).toContain("Магазин Барака");
+    expect(text).toContain("Другой магазин");
+    expect(text).not.toContain("Чужой магазин");
+    expect(text).toContain("Владелец");
+    expect(fake.sent[1].buttons).toHaveLength(2);
+  });
+
+  it("/report: каждый чат получает только отчёт своего магазина", async () => {
+    await runDay(owner);
+    const other = await registerOwner("other@example.com");
+    await renameStore(other.tenantId, "Другой магазин");
+    await link(owner.tenantId, owner.userId, 4301);
+    await link(other.tenantId, other.userId, 4302);
+
+    const fake = new FakeTelegram();
+    await handleUpdate(fake, msg("/report", "4301"));
+    await handleUpdate(fake, msg("/report", "4302"));
+    const mine = fake.sent.filter((m) => m.chatId === "4301");
+    const theirs = fake.sent.filter((m) => m.chatId === "4302");
+    expect(mine).toHaveLength(1);
+    expect(mine[0].text).toContain("Магазин Барака");
+    expect(mine[0].text).toContain(`45${NBSP}000`);
+    expect(mine[0].text).toContain("Молоко");
+    expect(theirs).toHaveLength(1);
+    expect(theirs[0].text).toContain("Другой магазин");
+    expect(theirs[0].text).toContain("Продаж: 0");
+    expect(theirs[0].text).not.toContain(`45${NBSP}000`);
+    expect(theirs[0].text).not.toContain("Молоко");
+    expect(theirs[0].text).not.toContain("Барака");
+  });
+
+  it("/report: чат с двумя магазинами получает два отчёта, каждый со своими данными", async () => {
+    await runDay(owner);
+    const other = await registerOwner("other@example.com");
+    await renameStore(other.tenantId, "Другой магазин");
+    await link(owner.tenantId, owner.userId, 4400);
+    await link(other.tenantId, other.userId, 4400);
+
+    const fake = new FakeTelegram();
+    await handleUpdate(fake, msg("/report", "4400"));
+    expect(fake.sent).toHaveLength(2);
+    const a = fake.sent.find((m) => m.text.includes("Барака"))!;
+    const b = fake.sent.find((m) => m.text.includes("Другой магазин"))!;
+    expect(a.text).toContain(`45${NBSP}000`);
+    expect(b.text).not.toContain(`45${NBSP}000`);
+    expect(a.text).not.toContain("Другой магазин");
+  });
+
+  it("/report: кассир, отключённый сотрудник и кладовщик без разрешения отчёт не получают", async () => {
+    await runDay(owner);
+    const cashier = await makeUser(owner.tenantId, "CASHIER");
+    const inactive = await makeUser(owner.tenantId, "ADMIN", false);
+    const keeperNo = await makeUser(owner.tenantId, "STOREKEEPER");
+    await link(owner.tenantId, cashier.userId, 4501);
+    await link(owner.tenantId, inactive.userId, 4502);
+    await link(owner.tenantId, keeperNo.userId, 4503, false);
+
+    const fake = new FakeTelegram();
+    for (const chat of ["4501", "4502", "4503"]) await handleUpdate(fake, msg("/report", chat));
+    expect(fake.sent).toHaveLength(3);
+    for (const m of fake.sent) {
+      expect(m.text).toContain("Нет магазинов, отчёты по которым вам доступны");
+      expect(m.text).not.toContain("Молоко");
+    }
+    await handleUpdate(fake, msg("/shop", "4502"));
+    expect(fake.sent[3].text).toContain("доступ приостановлен");
+  });
+
+  it("/report: кладовщик с разрешением видит только «мало товара», без денег", async () => {
+    await runDay(owner);
+    const keeper = await makeUser(owner.tenantId, "STOREKEEPER");
+    await link(owner.tenantId, keeper.userId, 4601, true);
+    const fake = new FakeTelegram();
+    await handleUpdate(fake, msg("/report", "4601"));
+    expect(fake.sent).toHaveLength(1);
+    expect(fake.sent[0].text).toContain("Молоко");
+    expect(fake.sent[0].text).not.toContain("Выручка");
+    expect(fake.sent[0].text).not.toContain(`45${NBSP}000`);
+  });
+
+  it("/report: частые запросы ограничены, после паузы снова работает", async () => {
+    await link(owner.tenantId, owner.userId, 4701);
+    const fake = new FakeTelegram();
+    const t0 = Date.now();
+    await handleCommand(fake, msg("/report", "4701"), t0);
+    await handleCommand(fake, msg("/report", "4701"), t0 + 5_000);
+    expect(fake.sent[1].text).toContain(`${REPORT_COOLDOWN_SEC} секунд`);
+    await handleCommand(fake, msg("/report", "4701"), t0 + (REPORT_COOLDOWN_SEC + 1) * 1000);
+    expect(fake.sent).toHaveLength(3);
+    expect(fake.sent[2].text).toContain("Отчёт за");
+  });
+
+  it("кнопки: отчёт и магазин работают, нажатие подтверждается, мусорные данные игнорируются", async () => {
+    await link(owner.tenantId, owner.userId, 4801);
+    const fake = new FakeTelegram();
+    await handleUpdate(fake, press("cmd:shop", "4801", "private", "c1"));
+    await handleUpdate(fake, press("cmd:report", "4801", "private", "c2"));
+    await handleUpdate(fake, press("cmd:connect", "4801", "private", "c3"));
+    expect(fake.answered).toEqual(["c1", "c2", "c3"]);
+    expect(fake.sent).toHaveLength(3);
+    expect(fake.sent[2].text).toContain("Ссылка одноразовая");
+    await handleUpdate(fake, press("cmd:zzz", "4801"));
+    await handleUpdate(fake, press("unlink:yes:not-a-uuid", "4801"));
+    await handleUpdate(fake, press(`unlink:drop:${owner.userId}`, "4801"));
+    await handleUpdate(fake, press("", "4801"));
+    expect(fake.sent).toHaveLength(3);
+    expect(await linkedChat(4801)).toEqual([owner.userId]);
+  });
+
+  it("отвязка: подтверждение, затем чат больше не получает отчёты; повторное нажатие безвредно", async () => {
+    await link(owner.tenantId, owner.userId, 4901);
+    const fake = new FakeTelegram();
+    await handleUpdate(fake, msg("/disconnect", "4901"));
+    expect(fake.sent[0].text).toContain("Отключить магазин «Магазин Барака»");
+    expect(callbacks(fake)).toContain(`unlink:yes:${owner.userId}`);
+    expect(await linkedChat(4901)).toHaveLength(1);
+
+    await handleUpdate(fake, press("unlink:no", "4901"));
+    expect(await linkedChat(4901)).toHaveLength(1);
+
+    await handleUpdate(fake, press(`unlink:yes:${owner.userId}`, "4901"));
+    expect(fake.sent[1].text).toContain("отключён от этого чата");
+    expect(await linkedChat(4901)).toHaveLength(0);
+    await handleUpdate(fake, press(`unlink:yes:${owner.userId}`, "4901"));
+    expect(fake.sent[2].text).toContain("уже не найдена");
+
+    const row = (await db.query("SELECT chat_id, linked_at FROM notification_recipients WHERE user_id = $1", [owner.userId])).rows[0];
+    expect(row.chat_id).toBeNull();
+    expect(row.linked_at).toBeNull();
+    await handleUpdate(fake, msg("/report", "4901"));
+    expect(fake.sent[3].text).toContain("Нет магазинов, отчёты по которым вам доступны");
+  });
+
+  it("отвязка чужой привязки невозможна: поддельные данные кнопки из другого чата ничего не меняют", async () => {
+    const other = await registerOwner("other@example.com");
+    await link(owner.tenantId, owner.userId, 5001);
+    await link(other.tenantId, other.userId, 5002);
+    const fake = new FakeTelegram();
+    // Чат 5002 подставляет id владельца первого магазина.
+    await handleUpdate(fake, press(`unlink:yes:${owner.userId}`, "5002"));
+    await handleUpdate(fake, press(`unlink:ask:${owner.userId}`, "5002"));
+    await handleUpdate(fake, press(`unlink:yes:${owner.userId}`, "7777"));
+    expect(fake.sent).toHaveLength(3);
+    expect(fake.sent.every((m) => m.text.includes("уже не найдена"))).toBe(true);
+    expect(await linkedChat(5001)).toEqual([owner.userId]);
+    expect(await linkedChat(5002)).toEqual([other.userId]);
+  });
+
+  it("отвязка одного из двух магазинов не затрагивает второй", async () => {
+    const other = await registerOwner("other@example.com");
+    await renameStore(other.tenantId, "Другой магазин");
+    await link(owner.tenantId, owner.userId, 5100);
+    await link(other.tenantId, other.userId, 5100);
+    const fake = new FakeTelegram();
+    await handleUpdate(fake, msg("/disconnect", "5100"));
+    expect(fake.sent[0].text).toContain("Какой магазин отключить");
+    expect(callbacks(fake)).toEqual(expect.arrayContaining([`unlink:ask:${owner.userId}`, `unlink:ask:${other.userId}`]));
+    await handleUpdate(fake, press(`unlink:yes:${other.userId}`, "5100"));
+    expect(await linkedChat(5100)).toEqual([owner.userId]);
+  });
+
+  it("привязка по коду по-прежнему работает рядом с командами", async () => {
+    const res = await call(linkPost, "POST", "/api/v1/notifications/telegram/link", owner.cookie);
+    const code = ((await res.json()).url as string).split("start=")[1];
+    const fake = new FakeTelegram();
+    await handleUpdate(fake, msg(`/start ${code}`, "5200"));
+    expect(fake.sent[0].text).toContain("Telegram подключён к пользователю Owner");
+    await handleUpdate(fake, msg("/shop", "5200"));
+    expect(fake.sent[1].text).toContain("Магазин Барака");
+  });
+
+  it("клиент Telegram: кнопки уходят как inline_keyboard, callback_query разбирается, сбой отправки не ломает бота", async () => {
+    const bodies: { url: string; body: Record<string, unknown> }[] = [];
+    const fetchImpl = (async (url: string, init: { body: string }) => {
+      bodies.push({ url, body: JSON.parse(init.body) });
+      if (url.endsWith("/getUpdates")) {
+        return jsonResponse(200, {
+          ok: true,
+          result: [
+            { update_id: 11, callback_query: { id: "cq1", data: "cmd:shop", message: { chat: { id: 66, type: "private" } } } },
+            { update_id: 12, callback_query: { id: "cq2", message: { chat: { id: 67, type: "private" } } } },
+          ],
+        });
+      }
+      return jsonResponse(200, { ok: true, result: {} });
+    }) as unknown as typeof fetch;
+    const client = createTelegramClient(TOKEN, fetchImpl);
+
+    await client.sendMessage("1", "hi", { buttons: [[{ text: "Да", data: "unlink:yes:x" }, { text: "Нет", data: "unlink:no" }]] });
+    expect(bodies[0].body.reply_markup).toEqual({ inline_keyboard: [[{ text: "Да", callback_data: "unlink:yes:x" }, { text: "Нет", callback_data: "unlink:no" }]] });
+    await client.sendMessage("1", "plain");
+    expect(bodies[1].body).not.toHaveProperty("reply_markup");
+
+    await client.answerCallback("cq1");
+    expect(bodies[2].url).toMatch(/answerCallbackQuery$/);
+    expect(bodies[2].body).toEqual({ callback_query_id: "cq1" });
+
+    const updates = await client.getUpdates(1);
+    expect(bodies[3].body.allowed_updates).toEqual(["message", "callback_query"]);
+    expect(updates[0]).toEqual({ updateId: 11, chatId: "66", chatType: "private", text: null, callback: { id: "cq1", data: "cmd:shop" } });
+    // Кнопка без данных не превращается в команду.
+    expect(updates[1]).toEqual({ updateId: 12, chatId: "67", chatType: "private", text: null });
+
+    const failing = createTelegramClient(TOKEN, (async () => {
+      throw new Error(`request to https://api.telegram.org/bot${TOKEN}/answerCallbackQuery failed`);
+    }) as unknown as typeof fetch);
+    await expect(failing.answerCallback("x")).resolves.toBeUndefined();
   });
 });

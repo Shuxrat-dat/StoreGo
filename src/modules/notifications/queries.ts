@@ -24,3 +24,37 @@ export async function getPollOffset(): Promise<number> {
 export async function savePollOffset(value: number) {
   await prisma.$executeRaw`SELECT telegram_poll_save(${value}::bigint)`;
 }
+
+export type ChatLink = {
+  userId: string;
+  tenantId: string;
+  storeId: string | null;
+  storeName: string | null;
+  fullName: string;
+  role: "OWNER" | "ADMIN" | "STOREKEEPER" | "CASHIER";
+  locale: string;
+  eligible: boolean;
+};
+
+// Все привязки этого чата. chat_id берётся только из пришедшего сообщения, магазин из текста пользователя не принимается.
+export async function chatLinks(chatId: bigint): Promise<ChatLink[]> {
+  const rows = await prisma.$queryRaw<
+    { out_user_id: string; out_tenant_id: string; out_store_id: string | null; out_store_name: string | null; out_full_name: string; out_role: ChatLink["role"]; out_locale: string; out_eligible: boolean }[]
+  >`SELECT * FROM telegram_chat_links(${chatId}::bigint)`;
+  return rows.map((r) => ({
+    userId: r.out_user_id,
+    tenantId: r.out_tenant_id,
+    storeId: r.out_store_id,
+    storeName: r.out_store_name,
+    fullName: r.out_full_name,
+    role: r.out_role,
+    locale: r.out_locale,
+    eligible: r.out_eligible,
+  }));
+}
+
+// Отвязка в этом чате: одного сотрудника или (userId = null) всех. Возвращает число отвязанных.
+export async function unlinkChat(chatId: bigint, userId: string | null): Promise<number> {
+  const rows = await prisma.$queryRaw<{ n: number }[]>`SELECT telegram_chat_unlink(${chatId}::bigint, ${userId}::uuid) AS n`;
+  return rows[0]?.n ?? 0;
+}
