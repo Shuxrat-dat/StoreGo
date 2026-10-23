@@ -15,6 +15,7 @@ import { EMPTY_CAPTURE, feedKey, isEditableTarget } from "./scan-capture";
 import { CloseShiftDialog, OpenShiftDialog } from "./shift-dialogs";
 import type { RegisterOption, ShiftView } from "./shift-api";
 import { SessionExpiredDialog } from "./session-expired-dialog";
+import { ShiftReceiptsDialog } from "./shift-receipts-dialog";
 import { Sidebar } from "./sidebar";
 import { Topbar } from "./topbar";
 
@@ -56,6 +57,9 @@ export function KassaScreen({
   const [paying, setPaying] = useState(false);
   const [done, setDone] = useState<{ receipt: ReceiptView; change: bigint } | null>(null);
   const [saleCount, setSaleCount] = useState(0);
+  // Повторная печать чека из списка «Последние чеки».
+  const [copy, setCopy] = useState<ReceiptView | null>(null);
+  const [receiptsOpen, setReceiptsOpen] = useState(false);
 
   const byId = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
   const selected = selectedId ? (byId.get(selectedId) ?? null) : null;
@@ -166,7 +170,7 @@ export function KassaScreen({
 
   return (
     <div className="pos-root fixed inset-0 z-50 flex overflow-hidden bg-pos-canvas text-pos-ink">
-      <Sidebar storeName={storeName} userName={userName} shift={shift} onCloseShift={() => setClosing(true)} />
+      <Sidebar storeName={storeName} userName={userName} shift={shift} onCloseShift={() => setClosing(true)} receiptsCount={recentSales.length} onOpenReceipts={() => setReceiptsOpen(true)} />
       <div className="relative flex min-w-0 flex-1 flex-col">
         <Topbar
           query={query}
@@ -202,7 +206,7 @@ export function KassaScreen({
               onSelect={setSelectedId}
               onAdd={add}
             />
-            <BottomStrip product={selected} categoryName={categoryName} sales={recentSales} />
+            <BottomStrip product={selected} categoryName={categoryName} sales={recentSales} onOpenReceipt={setCopy} />
           </div>
           <CartPanel
             key={saleCount}
@@ -230,6 +234,8 @@ export function KassaScreen({
             }}
           />
         )}
+        {receiptsOpen && <ShiftReceiptsDialog sales={recentSales} onOpen={setCopy} onClose={() => setReceiptsOpen(false)} />}
+        {copy && <ReceiptDialog receipt={copy} change={BigInt(0)} storeName={storeName} copy onClose={() => setCopy(null)} />}
         {done && <ReceiptDialog receipt={done.receipt} change={done.change} storeName={storeName} onClose={() => setDone(null)} />}
       </div>
     </div>

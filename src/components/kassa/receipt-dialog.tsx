@@ -21,16 +21,20 @@ export function getReceiptPrintDetails(receipt: ReceiptView, change: bigint) {
 }
 
 // Чек после проведения продажи. Всегда помечен «НЕ ФИСКАЛЬНЫЙ» (фискализации нет).
+// copy — повторная печать из списка «Последние чеки»: чек помечен «КОПИЯ ЧЕКА», суммы «Принято» и «Сдача» не показываются
+// (они известны только в момент продажи).
 export function ReceiptDialog({
   receipt,
   change,
   storeName,
   onClose,
+  copy = false,
 }: {
   receipt: ReceiptView;
   change: bigint;
   storeName: string;
   onClose: () => void;
+  copy?: boolean;
 }) {
   const { t, unit } = useT();
   // Окно чека появляется только после продажи (на клиенте), поэтому чтение localStorage при создании безопасно.
@@ -107,6 +111,7 @@ export function ReceiptDialog({
         <p className="mx-5 mt-4 rounded-lg bg-pos-warning-soft py-1.5 text-center text-xs font-bold tracking-wider text-pos-warning">
           {t("pos.receipt.notFiscal")}
         </p>
+        {copy && <p className="mx-5 mt-2 rounded-lg bg-pos-tint py-1.5 text-center text-xs font-bold tracking-wider text-pos-ink">{t("pos.receipt.copy")}</p>}
 
         <ul className="min-h-0 flex-1 divide-y divide-pos-line overflow-y-auto px-5 py-2 text-sm">
           {receipt.items.map((i, idx) => (
@@ -133,7 +138,7 @@ export function ReceiptDialog({
               <dd className="font-semibold tabular-nums">{formatMoney(p.amount, cur)}</dd>
             </div>
           ))}
-          {cashPayment && (
+          {cashPayment && !copy && (
             <div className="flex justify-between">
               <dt className="text-pos-muted">{t("pos.received")}</dt>
               <dd className="font-semibold tabular-nums">
@@ -174,7 +179,7 @@ export function ReceiptDialog({
             onClick={onClose}
             className="flex h-12 flex-1 items-center justify-center rounded-xl bg-pos-primary text-base font-bold text-white shadow-sm transition-colors hover:brightness-110 active:scale-[0.98]"
           >
-            {t("pos.receipt.new")}
+            {copy ? t("pos.receipt.close") : t("pos.receipt.new")}
           </button>
         </div>
       </div>
@@ -187,6 +192,11 @@ export function ReceiptDialog({
           <div style={{ fontSize: "10px", marginTop: "2px", fontWeight: "bold" }}>
             *** {t("pos.receipt.notFiscal")} ***
           </div>
+          {copy && (
+            <div style={{ fontSize: "10px", marginTop: "2px", fontWeight: "bold" }}>
+              *** {t("pos.receipt.copy")} ***
+            </div>
+          )}
           <div style={{ fontSize: "11px", marginTop: "4px" }}>
             {t("pos.receipt.title", { number: receipt.number })} · {formatDateTime(receipt.createdAt)}
           </div>
@@ -230,7 +240,7 @@ export function ReceiptDialog({
               <span>{formatMoney(p.amount, cur)}</span>
             </div>
           ))}
-          {cashPayment && (
+          {cashPayment && !copy && (
             <div style={{ display: "flex", justifyContent: "space-between" }}>
               <span>{t("pos.received")}:</span>
               <span>

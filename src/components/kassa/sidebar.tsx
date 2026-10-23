@@ -37,11 +37,15 @@ export function Sidebar({
   userName,
   shift,
   onCloseShift,
+  receiptsCount,
+  onOpenReceipts,
 }: {
   storeName: string;
   userName: string;
   shift: ShiftView | null;
   onCloseShift: () => void;
+  receiptsCount: number;
+  onOpenReceipts: () => void;
 }) {
   const { t, locale } = useT();
   const router = useRouter();
@@ -144,9 +148,18 @@ export function Sidebar({
           </dl>
           <button
             type="button"
+            onClick={onOpenReceipts}
+            disabled={!shift}
+            className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-lg border border-white/15 text-xs font-semibold text-white hover:bg-white/10 disabled:opacity-50 [@media(max-height:859px)]:mt-2"
+          >
+            <Receipt className="size-4" aria-hidden />
+            {t("pos.receipts.button", { count: receiptsCount })}
+          </button>
+          <button
+            type="button"
             onClick={onCloseShift}
             disabled={!shift}
-            className="mt-3 flex h-11 w-full [@media(max-height:859px)]:mt-2 items-center justify-center rounded-lg border border-white/15 text-xs font-semibold text-white hover:bg-white/10"
+            className="mt-2 flex h-11 w-full items-center justify-center rounded-lg border border-white/15 text-xs font-semibold text-white hover:bg-white/10"
           >
             {t("pos.store.closeShift")}
           </button>

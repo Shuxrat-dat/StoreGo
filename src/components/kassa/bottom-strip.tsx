@@ -1,5 +1,6 @@
 "use client";
 
+import { Printer } from "lucide-react";
 import { formatMoney } from "@/lib/format";
 import { useT } from "@/lib/i18n/client";
 import type { PosProduct } from "@/modules/inventory/service";
@@ -20,7 +21,7 @@ function methodOf(sale: ReceiptView): keyof typeof METHOD_STYLE {
   return methods.has("CARD") ? "card" : "cash";
 }
 
-function RecentSales({ sales }: { sales: ReceiptView[] }) {
+function RecentSales({ sales, onOpenReceipt }: { sales: ReceiptView[]; onOpenReceipt: (sale: ReceiptView) => void }) {
   const { t } = useT();
   const cur = t("pos.currency");
   return (
@@ -31,6 +32,7 @@ function RecentSales({ sales }: { sales: ReceiptView[] }) {
           {t("pos.recent.empty")}
         </p>
       ) : (
+        <div className="min-h-0 flex-1 overflow-y-auto">
         <table className="w-full text-xs">
           <thead className="text-left text-pos-muted">
             <tr>
@@ -45,11 +47,24 @@ function RecentSales({ sales }: { sales: ReceiptView[] }) {
             </tr>
           </thead>
           <tbody>
-            {sales.slice(0, 4).map((s) => {
+            {sales.slice(0, 10).map((s) => {
               const m = methodOf(s);
               return (
-                <tr key={s.id} className="border-t border-pos-line">
-                  <td className="py-[5px] font-semibold">№{s.number}</td>
+                <tr key={s.id} className="cursor-pointer border-t border-pos-line hover:bg-pos-tint" onClick={() => onOpenReceipt(s)}>
+                  <td className="font-semibold">
+                    <button
+                      type="button"
+                      aria-label={t("pos.recent.open", { number: s.number })}
+                      title={t("pos.recent.open", { number: s.number })}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpenReceipt(s);
+                      }}
+                      className="flex h-10 items-center gap-1.5"
+                    >
+                      <Printer className="size-4 text-pos-primary" aria-hidden />№{s.number}
+                    </button>
+                  </td>
                   <td className="py-[5px] text-pos-muted">
                     {formatTime(s.createdAt)}
                   </td>
@@ -74,6 +89,7 @@ function RecentSales({ sales }: { sales: ReceiptView[] }) {
             })}
           </tbody>
         </table>
+        </div>
       )}
     </section>
   );
@@ -146,14 +162,16 @@ export function BottomStrip({
   product,
   categoryName,
   sales,
+  onOpenReceipt,
 }: {
+  onOpenReceipt: (sale: ReceiptView) => void;
   product: PosProduct | null;
   categoryName: string | null;
   sales: ReceiptView[];
 }) {
   return (
     <div className="hidden h-[184px] shrink-0 grid-cols-[1.25fr_1fr] gap-3 [@media(min-height:860px)]:grid">
-      <RecentSales sales={sales} />
+      <RecentSales sales={sales} onOpenReceipt={onOpenReceipt} />
       <ProductDetail product={product} categoryName={categoryName} />
     </div>
   );
