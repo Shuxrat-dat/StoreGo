@@ -4,10 +4,16 @@
 export const INSTALLER_FILES = ["install.cmd", "install.ps1", "storego.tar.gz"] as const;
 
 // Содержимое install.cmd: запуск мастера без профиля и с обходом политики скриптов (только для этого файла).
-export const INSTALL_CMD = '@echo off\r\nchcp 65001 >nul\r\npowershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0install.ps1"\r\n';
+export function installCmd(ps1 = "install.ps1"): string {
+  return ["@echo off", "chcp 65001 >nul", `powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0${ps1}"`, ""].join("\r\n");
+}
+export const INSTALL_CMD = installCmd();
+
+// Автономный установщик: мастер install-offline.ps1 и один архив со всем (программа, node_modules, Node.js, PostgreSQL).
+export const OFFLINE_FILES = ["install.cmd", "install-offline.ps1", "storego-full.tar.gz"] as const;
 
 // Файл конфигурации IExpress (.sed). stageDir — папка с тремя файлами, target — куда положить готовый .exe.
-export function sedText(stageDir: string, target: string, friendlyName = "StoreGo"): string {
+export function sedText(stageDir: string, target: string, friendlyName = "StoreGo", files: readonly string[] = INSTALLER_FILES): string {
   const dir = stageDir.endsWith("\\") ? stageDir : stageDir + "\\";
   const lines = [
     "[Version]",
@@ -42,11 +48,11 @@ export function sedText(stageDir: string, target: string, friendlyName = "StoreG
     "PostInstallCmd=<None>",
     "AdminQuietInstCmd=",
     "UserQuietInstCmd=",
-    ...INSTALLER_FILES.map((f, i) => `FILE${i}="${f}"`),
+    ...files.map((f, i) => `FILE${i}="${f}"`),
     "[SourceFiles]",
     `SourceFiles0=${dir}`,
     "[SourceFiles0]",
-    ...INSTALLER_FILES.map((_, i) => `%FILE${i}%=`),
+    ...files.map((_, i) => `%FILE${i}%=`),
     "",
   ];
   return lines.join("\r\n");

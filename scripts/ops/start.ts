@@ -5,6 +5,7 @@ import { networkInterfaces } from "node:os";
 import path from "node:path";
 import { Client } from "pg";
 import { binPath, dbMode, run } from "./lib";
+import { bringUpEmbedded, isEmbedded, stopCluster } from "./native-db";
 import { restoreExternalLinks } from "./relink";
 
 // Запуск на компьютере магазина (npm run ops:start). Порядок: база данных -> миграции -> приложение и рабочий процесс
@@ -91,6 +92,7 @@ async function main() {
       stopping = true;
       log("Останавливаю…");
       for (const c of children) c.kill();
+      if (isEmbedded()) stopCluster();
       setTimeout(() => process.exit(0), 1500).unref();
     });
   }
@@ -100,6 +102,7 @@ async function main() {
     const up = await run({ cmd: "docker", args: ["compose", "up", "-d", "postgres"], env: process.env });
     if (up.code !== 0) throw new Error(`docker compose не запустил базу: ${up.stderr.trim().split("\n").slice(-2).join(" | ")}`);
   }
+  if (isEmbedded()) await bringUpEmbedded(process.env, log);
   await waitDb();
   log("База данных отвечает. Применяю миграции…");
   const migrate = await run({ cmd: process.execPath, args: [binPath("prisma", "prisma"), "migrate", "deploy"], env: process.env });
