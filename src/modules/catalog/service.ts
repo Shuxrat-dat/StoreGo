@@ -273,6 +273,12 @@ export async function importProducts(
           continue;
         }
 
+        // Для штучных единиц минимальный остаток только целый (как в форме товара).
+        if (d.minStock !== undefined && !isQuantityAllowed(unit.allowsFraction, d.minStock)) {
+          fail("min_stock_unit", "A unit without fractions needs a whole minimum stock");
+          continue;
+        }
+
         await tx.$executeRaw`SAVEPOINT import_row`;
         let newCategoryKey: string | undefined;
         try {
@@ -308,6 +314,7 @@ export async function importProducts(
                 unitId: unit.id,
                 isWeighed: weighed,
                 ...(categoryId ? { categoryId } : {}),
+                ...(d.minStock !== undefined ? { minStock: d.minStock } : {}),
               },
             });
           } else {
@@ -319,6 +326,7 @@ export async function importProducts(
                 unitId: unit.id,
                 isWeighed: weighed,
                 categoryId: categoryId ?? null,
+                ...(d.minStock !== undefined ? { minStock: d.minStock } : {}),
               },
             });
             if (d.barcode) {

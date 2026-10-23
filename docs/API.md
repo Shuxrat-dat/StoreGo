@@ -25,7 +25,7 @@ GET/POST /users · PATCH /users/:id · DELETE /users/:id (деактивация
 | POST/PATCH | /products, /products/:id | OWNER, ADMIN |
 | POST | /products/:id/barcodes | OWNER, ADMIN |
 | — | поле `minStock` в POST и PATCH /products | Минимальный остаток (по умолчанию `"0"` — не контролировать); для штучных единиц только целое |
-| POST | /products/import | OWNER, ADMIN — multipart CSV/XLSX; ответ: `{created, updated, errors:[{row, message}]}` |
+| POST | /products/import | OWNER, ADMIN — multipart CSV/XLSX; колонки: `name`, `price` (обязательные), `unit`, `barcode`, `category`, `weighed`, `min_stock` (минимальный остаток, до 3 знаков; пусто — не менять, у нового 0; для штучных только целое); ответ: `{created, updated, errors:[{row, code, message}]}` |
 | GET | /products/by-barcode/:code | все — для кассы; разбирает весовой код |
 
 ## Закупки и склад

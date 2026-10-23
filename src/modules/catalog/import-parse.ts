@@ -1,12 +1,12 @@
 import ExcelJS from "exceljs";
 import { AppError } from "@/lib/errors";
 import { parseCsv } from "./csv";
-import { BARCODE_PATTERN, moneySchema } from "./schema";
+import { BARCODE_PATTERN, moneySchema, quantitySchema } from "./schema";
 
 export const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
 export const MAX_IMPORT_ROWS = 5000;
 
-export type ImportColumn = "name" | "price" | "unit" | "barcode" | "category" | "weighed";
+export type ImportColumn = "name" | "price" | "unit" | "barcode" | "category" | "weighed" | "minStock";
 
 // Допустимые заголовки колонок (без учёта регистра): английские, русские, узбекские.
 const ALIASES: Record<ImportColumn, string[]> = {
@@ -16,6 +16,8 @@ const ALIASES: Record<ImportColumn, string[]> = {
   barcode: ["barcode", "штрихкод", "штрих-код", "shtrixkod"],
   category: ["category", "категория", "kategoriya"],
   weighed: ["weighed", "весовой", "vazn"],
+  // Минимальный остаток для списка «мало на складе» (0 — не контролировать).
+  minStock: ["min_stock", "minstock", "min stock", "минимальный остаток", "мин. остаток", "мин остаток", "минимум", "minimal qoldiq", "min qoldiq"],
 };
 
 export type ImportRow = { row: number; cells: Partial<Record<ImportColumn, string>> };
@@ -88,6 +90,8 @@ export type ParsedRow = {
   barcode?: string;
   category?: string;
   weighed?: boolean;
+  // Не указан в файле — у существующего товара не меняется, у нового 0.
+  minStock?: string;
 };
 export type RowResult = { ok: true; data: ParsedRow } | { ok: false; code: string; message: string };
 
@@ -115,6 +119,15 @@ export function parseRow(cells: ImportRow["cells"]): RowResult {
     else if (FALSE_VALUES.includes(w)) weighed = false;
     else return { ok: false, code: "weighed_invalid", message: "Invalid value in the weighed column" };
   }
+  // Минимальный остаток: неотрицательное число до 3 знаков, запятая допустима, пробелы между разрядами убираются.
+  const minStockText = (cells.minStock ?? "").replace(/[\s\u00a0]/g, "").replace(",", ".");
+  let minStock: string | undefined;
+  if (minStockText) {
+    if (!quantitySchema.safeParse(minStockText).success) {
+      return { ok: false, code: "min_stock_invalid", message: "Invalid minimum stock" };
+    }
+    minStock = minStockText;
+  }
   return {
     ok: true,
     data: {
@@ -124,6 +137,7 @@ export function parseRow(cells: ImportRow["cells"]): RowResult {
       barcode,
       category: cells.category || undefined,
       weighed,
+      minStock,
     },
   };
 }

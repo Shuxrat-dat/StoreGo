@@ -110,7 +110,7 @@ const ru = {
   "products.import": "Импорт из файла",
 
   "import.title": "Импорт товаров",
-  "import.hint": "Файл CSV (UTF-8) или XLSX до 5 МБ, до 5000 строк. Обязательные колонки: name (название) и price (цена). Товар с уже существующим штрихкодом обновляется, остальные создаются.",
+  "import.hint": "Файл CSV (UTF-8) или XLSX до 5 МБ, до 5000 строк. Обязательные колонки: name (название) и price (цена). Необязательные колонки: unit (единица), barcode (штрихкод), category (категория), weighed (весовой), min_stock (минимальный остаток для списка «мало на складе»; пусто — не менять, у нового товара 0). Товар с уже существующим штрихкодом обновляется, остальные создаются.",
   "import.template": "Скачать шаблон",
   "import.file": "Файл",
   "import.submit": "Загрузить",
@@ -127,6 +127,8 @@ const ru = {
   "import.err.weighed_invalid": "Неверное значение в колонке «весовой» (да или нет)",
   "import.err.unit_unknown": "Неизвестная единица измерения",
   "import.err.weighed_unit": "Для весового товара нужна единица с дробным количеством (кг, л)",
+  "import.err.min_stock_invalid": "Неверный минимальный остаток (число не меньше 0, до 3 знаков после запятой)",
+  "import.err.min_stock_unit": "Для штучной единицы минимальный остаток должен быть целым",
   "import.err.save_failed": "Не удалось сохранить строку",
 
   "product.new.title": "Новый товар",
@@ -433,7 +435,7 @@ const uzLatn: Record<MessageKey, string> = {
   "products.import": "Fayldan import",
 
   "import.title": "Tovarlarni import qilish",
-  "import.hint": "CSV (UTF-8) yoki XLSX fayl, 5 MB gacha, 5000 qatorgacha. Majburiy ustunlar: name (nomi) va price (narxi). Shtrixkodi mavjud tovar yangilanadi, qolganlari yaratiladi.",
+  "import.hint": "CSV (UTF-8) yoki XLSX fayl, 5 MB gacha, 5000 qatorgacha. Majburiy ustunlar: name (nomi) va price (narxi). Ixtiyoriy ustunlar: unit (birlik), barcode (shtrixkod), category (kategoriya), weighed (ogʻirlik), min_stock («omborda kam» roʻyxati uchun minimal qoldiq; boʻsh — oʻzgartirilmaydi, yangi tovarda 0). Shtrixkodi mavjud tovar yangilanadi, qolganlari yaratiladi.",
   "import.template": "Namunani yuklab olish",
   "import.file": "Fayl",
   "import.submit": "Yuklash",
@@ -450,6 +452,8 @@ const uzLatn: Record<MessageKey, string> = {
   "import.err.weighed_invalid": "Ogʻirlik ustunidagi qiymat notoʻgʻri (ha yoki yoʻq)",
   "import.err.unit_unknown": "Nomaʼlum oʻlchov birligi",
   "import.err.weighed_unit": "Ogʻirlik boʻyicha tovar uchun kasr miqdorli birlik kerak (kg, l)",
+  "import.err.min_stock_invalid": "Minimal qoldiq notoʻgʻri (0 dan kam boʻlmagan son, verguldan keyin 3 tagacha raqam)",
+  "import.err.min_stock_unit": "Dona birligi uchun minimal qoldiq butun son boʻlishi kerak",
   "import.err.save_failed": "Qatorni saqlab boʻlmadi",
 
   "product.new.title": "Yangi tovar",

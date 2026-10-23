@@ -4,6 +4,7 @@ import { POST as registerRoute } from "@/app/api/v1/auth/register/route";
 import { POST as importRoute } from "@/app/api/v1/products/import/route";
 import { GET as templateRoute } from "@/app/api/v1/products/import/template/route";
 import { GET as productsGet } from "@/app/api/v1/products/route";
+import { GET as lowGet } from "@/app/api/v1/stock/low/route";
 import { prisma } from "@/lib/db";
 import { hashToken } from "@/modules/auth/service";
 import { parseCsv } from "@/modules/catalog/csv";
@@ -249,6 +250,115 @@ describe("импорт: формат файла", () => {
     const text = await res.text();
     const body = await (await importCsv(owner.cookie, text)).json();
     expect(body).toEqual({ created: 2, updated: 0, errors: [] });
+  });
+});
+
+describe("импорт: минимальный остаток (min_stock)", () => {
+  const minOf = async (name: string) => (await db.query("SELECT min_stock::text AS m FROM products WHERE name = $1", [name])).rows[0]?.m as string | undefined;
+
+  it("новый товар получает минимальный остаток из файла; без колонки или пусто — 0", async () => {
+    const csv = [
+      "name;price;unit;barcode;min_stock",
+      "Молоко;12500;pcs;MS000001;20", // 2
+      "Яблоки;15000;kg;MS000002;10,5", // 3: запятая, дробное для кг
+      "Хлеб;3000;pcs;MS000003;", // 4: пусто
+      "Сахар;9000;pcs;MS000004;1 000", // 5: пробел между разрядами
+    ].join("\n");
+    expect(await (await importCsv(owner.cookie, csv)).json()).toEqual({ created: 4, updated: 0, errors: [] });
+    expect(await minOf("Молоко")).toBe("20.000");
+    expect(await minOf("Яблоки")).toBe("10.500");
+    expect(await minOf("Хлеб")).toBe("0.000");
+    expect(await minOf("Сахар")).toBe("1000.000");
+
+    expect(await (await importCsv(owner.cookie, "name;price\nБез колонки;100")).json()).toMatchObject({ created: 1 });
+    expect(await minOf("Без колонки")).toBe("0.000");
+  });
+
+  it("существующий товар: значение из файла обновляет остаток, пустое и отсутствующая колонка его не трогают", async () => {
+    await importCsv(owner.cookie, ["name;price;barcode;min_stock", "Молоко;100;MS100001;20"].join("\n"));
+    expect(await minOf("Молоко")).toBe("20.000");
+
+    await importCsv(owner.cookie, ["name;price;barcode;min_stock", "Молоко;110;MS100001;30"].join("\n"));
+    expect(await minOf("Молоко")).toBe("30.000");
+
+    const empty = await (await importCsv(owner.cookie, ["name;price;barcode;min_stock", "Молоко;120;MS100001;"].join("\n"))).json();
+    expect(empty).toEqual({ created: 0, updated: 1, errors: [] });
+    expect(await minOf("Молоко")).toBe("30.000");
+
+    await importCsv(owner.cookie, ["name;price;barcode", "Молоко;130;MS100001"].join("\n"));
+    expect(await minOf("Молоко")).toBe("30.000");
+
+    await importCsv(owner.cookie, ["name;price;barcode;min_stock", "Молоко;130;MS100001;0"].join("\n"));
+    expect(await minOf("Молоко")).toBe("0.000");
+  });
+
+  it("заголовки на русском и узбекском; XLSX тоже читается", async () => {
+    const csv = ["Название;Цена;Штрихкод;Минимальный остаток", "Рис;18000;MS200001;15"].join("\n");
+    expect(await (await importCsv(owner.cookie, csv)).json()).toMatchObject({ created: 1, errors: [] });
+    expect(await minOf("Рис")).toBe("15.000");
+
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet("products");
+    ws.addRow(["nomi", "narxi", "shtrixkod", "min qoldiq"]);
+    ws.addRow(["Guruch", 17000, "MS200002", 8]);
+    const bytes = new Uint8Array(await wb.xlsx.writeBuffer());
+    const form = new FormData();
+    form.append("file", new File([bytes], "p.xlsx"));
+    const res = await importRoute(new Request("http://localhost/api/v1/products/import", { method: "POST", headers: { cookie: owner.cookie }, body: form }));
+    expect(await res.json()).toMatchObject({ created: 1, errors: [] });
+    expect(await minOf("Guruch")).toBe("8.000");
+  });
+
+  it("неверные значения: ошибка строки, остальные сохраняются, дробный остаток у штучного товара отклоняется", async () => {
+    const csv = [
+      "name;price;unit;barcode;min_stock",
+      "Хорошо;100;pcs;MS300001;5", // 2
+      "Минус;100;pcs;MS300002;-1", // 3
+      "Буквы;100;pcs;MS300003;много", // 4
+      "Знаки;100;pcs;MS300004;1,2345", // 5: больше трёх знаков
+      "Дробное штучное;100;pcs;MS300005;2,5", // 6: у штучного только целое
+      "Дробное кг;100;kg;MS300006;2,5", // 7: допустимо
+      "Целое с нулями;100;pcs;MS300007;3,000", // 8: целое по значению
+    ].join("\n");
+    const body = await (await importCsv(owner.cookie, csv)).json();
+    expect(body.created).toBe(3);
+    expect(body.errors.map((e: { row: number; code: string }) => [e.row, e.code])).toEqual([
+      [3, "min_stock_invalid"],
+      [4, "min_stock_invalid"],
+      [5, "min_stock_invalid"],
+      [6, "min_stock_unit"],
+    ]);
+    expect(await minOf("Хорошо")).toBe("5.000");
+    expect(await minOf("Дробное кг")).toBe("2.500");
+    expect(await minOf("Целое с нулями")).toBe("3.000");
+    expect(await minOf("Минус")).toBeUndefined();
+  });
+
+  it("ошибка в остатке у существующего товара не меняет его", async () => {
+    await importCsv(owner.cookie, ["name;price;barcode;min_stock", "Молоко;100;MS400001;20"].join("\n"));
+    const body = await (await importCsv(owner.cookie, ["name;price;barcode;min_stock", "Молоко;999;MS400001;abc"].join("\n"))).json();
+    expect(body).toMatchObject({ created: 0, updated: 0 });
+    expect(body.errors[0].code).toBe("min_stock_invalid");
+    expect((await db.query("SELECT sale_price::text AS p FROM products WHERE name = 'Молоко'")).rows[0].p).toBe("100.00");
+    expect(await minOf("Молоко")).toBe("20.000");
+  });
+
+  it("шаблон содержит колонку min_stock и импортируется с остатками", async () => {
+    const res = await templateRoute(new Request("http://localhost/x", { headers: { cookie: owner.cookie } }));
+    const text = await res.text();
+    expect(text).toContain("min_stock");
+    expect(await (await importCsv(owner.cookie, text)).json()).toEqual({ created: 2, updated: 0, errors: [] });
+    expect(await minOf("Молоко 1л")).toBe("20.000");
+    expect(await minOf("Яблоки")).toBe("10.500");
+  });
+
+  it("импортированный остаток работает в списке «мало на складе»: остаток 0 при минимуме 20 — товар в списке", async () => {
+    await importCsv(owner.cookie, ["name;price;barcode;min_stock", "Молоко;100;MS500001;20", "Без минимума;100;MS500002;"].join("\n"));
+    const res = await lowGet(new Request("http://localhost/api/v1/stock/low", { headers: { cookie: owner.cookie } }));
+    expect(res.status).toBe(200);
+    const names = ((await res.json()) as { items: { name: string }[] }).items.map((i) => i.name);
+    expect(names).toContain("Молоко");
+    expect(names).not.toContain("Без минимума");
   });
 });
 
