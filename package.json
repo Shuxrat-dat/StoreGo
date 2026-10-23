@@ -24,6 +24,7 @@
     "ops:autostart": "tsx scripts/ops/install-autostart.ts",
     "ops:shortcut": "tsx scripts/ops/shortcut.ts",
     "release": "tsx scripts/ops/release.ts",
+    "installer": "tsx scripts/installer/build.ts",
     "notify:worker": "tsx scripts/notify-worker.ts",
     "postinstall": "prisma generate"
   },

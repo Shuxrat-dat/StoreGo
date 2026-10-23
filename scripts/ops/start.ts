@@ -5,6 +5,7 @@ import { networkInterfaces } from "node:os";
 import path from "node:path";
 import { Client } from "pg";
 import { binPath, dbMode, run } from "./lib";
+import { restoreExternalLinks } from "./relink";
 
 // Запуск на компьютере магазина (npm run ops:start). Порядок: база данных -> миграции -> приложение и рабочий процесс
 // уведомлений (если задан бот). Упавший процесс перезапускается с нарастающей паузой. Логи — в logs/.
@@ -106,6 +107,9 @@ async function main() {
   log("Миграции применены.");
 
   if (!existsSync(path.join(".next", "BUILD_ID"))) throw new Error("Нет сборки (.next). Распакуйте релиз, собранный командой npm run release.");
+  const links = restoreExternalLinks(process.cwd());
+  if (links.missing.length) throw new Error(`Не хватает пакетов в node_modules: ${links.missing.join(", ")}. Выполните npm ci в папке программы.`);
+  if (links.created) log(`Восстановлено ссылок на пакеты: ${links.created}`);
 
   const jobs = [supervise("app", process.execPath, [binPath("next", "next"), "start", "-p", PORT, "-H", HOST])];
   if (process.env.TELEGRAM_BOT_TOKEN && process.env.TELEGRAM_BOT_USERNAME) {
