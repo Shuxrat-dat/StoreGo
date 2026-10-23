@@ -92,6 +92,28 @@ describe("кассы", () => {
     expect((await registers()).status).toBe(401);
   });
 
+  it("список касс показывает, какая занята, кем и с какого времени; своя смена помечена mine", async () => {
+    const registerId = await firstRegisterId(owner.cookie);
+    const cashier = await staff(owner.tenantId, "CASHIER");
+    expect((await (await registers(cashier)).json())[0].busy).toBeNull();
+
+    expect((await open(cashier, { registerId, openingCash: "0" })).status).toBe(201);
+    const seenByOwner = (await (await registers(owner.cookie)).json())[0];
+    expect(seenByOwner).toMatchObject({ id: registerId, name: "Kassa 1", busy: { cashierName: "CASHIER", mine: false } });
+    expect(new Date(seenByOwner.busy.openedAt).toString()).not.toBe("Invalid Date");
+    expect((await (await registers(cashier)).json())[0].busy.mine).toBe(true);
+  });
+
+  it("другой магазин не видит чужие кассы и смены", async () => {
+    const registerId = await firstRegisterId(owner.cookie);
+    await open(owner.cookie, { registerId, openingCash: "0" });
+    const other = await registerOwner("other@example.com");
+    const list = await (await registers(other.cookie)).json();
+    expect(list).toHaveLength(1);
+    expect(list[0].id).not.toBe(registerId);
+    expect(list[0].busy).toBeNull();
+  });
+
   it("кладовщику смены недоступны — 403", async () => {
     const keeper = await staff(owner.tenantId, "STOREKEEPER");
     expect((await registers(keeper)).status).toBe(403);
@@ -127,6 +149,49 @@ describe("открытие смены", () => {
     const cashier = await staff(owner.tenantId, "CASHIER");
     expect((await open(owner.cookie, { registerId, openingCash: "0" })).status).toBe(201);
     expect((await open(cashier, { registerId, openingCash: "0" })).status).toBe(409);
+  });
+
+  it("отказ объясняет причину: касса занята другим кассиром (имя и время), без лишних данных", async () => {
+    const registerId = await firstRegisterId(owner.cookie);
+    const cashier = await staff(owner.tenantId, "CASHIER");
+    expect((await open(cashier, { registerId, openingCash: "0" })).status).toBe(201);
+    const res = await open(owner.cookie, { registerId, openingCash: "0" });
+    expect(res.status).toBe(409);
+    const { error } = await res.json();
+    expect(error.code).toBe("CONFLICT");
+    expect(error.details).toEqual({ reason: "REGISTER_BUSY", registerName: "Kassa 1", cashierName: "CASHIER", openedAt: expect.any(String) });
+  });
+
+  it("отказ объясняет причину: у пользователя уже открыта смена (в другом окне или на другой кассе)", async () => {
+    const first = await firstRegisterId(owner.cookie);
+    expect((await open(owner.cookie, { registerId: first, openingCash: "0" })).status).toBe(201);
+    const { rows } = await db.query(
+      "INSERT INTO registers (tenant_id, store_id, name, updated_at) VALUES ($1, (SELECT id FROM stores WHERE tenant_id = $1 LIMIT 1), 'Kassa 2', now()) RETURNING id",
+      [owner.tenantId],
+    );
+    const res = await open(owner.cookie, { registerId: rows[0].id, openingCash: "0" });
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.details).toEqual({ reason: "OWN_SHIFT_OPEN", registerName: "Kassa 1", openedAt: expect.any(String) });
+    // Та же ситуация на той же кассе: своя смена важнее «касса занята».
+    const same = await open(owner.cookie, { registerId: first, openingCash: "0" });
+    expect((await same.json()).error.details.reason).toBe("OWN_SHIFT_OPEN");
+  });
+
+  it("свободная вторая касса: другой кассир открывает смену на ней, занятая первая отказывает с именем", async () => {
+    const first = await firstRegisterId(owner.cookie);
+    const { rows } = await db.query(
+      "INSERT INTO registers (tenant_id, store_id, name, updated_at) VALUES ($1, (SELECT id FROM stores WHERE tenant_id = $1 LIMIT 1), 'Kassa 2', now()) RETURNING id",
+      [owner.tenantId],
+    );
+    const cashier = await staff(owner.tenantId, "CASHIER");
+    expect((await open(owner.cookie, { registerId: first, openingCash: "0" })).status).toBe(201);
+    expect((await open(cashier, { registerId: first, openingCash: "0" })).status).toBe(409);
+    expect((await open(cashier, { registerId: rows[0].id, openingCash: "0" })).status).toBe(201);
+    const list = await (await registers(owner.cookie)).json();
+    expect(list.map((r: { name: string; busy: { cashierName: string } | null }) => [r.name, r.busy?.cashierName ?? null])).toEqual([
+      ["Kassa 1", "Owner"],
+      ["Kassa 2", "CASHIER"],
+    ]);
   });
 
   it("кладовщик не может открыть смену — 403", async () => {

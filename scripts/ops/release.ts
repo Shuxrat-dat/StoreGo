@@ -6,7 +6,7 @@ import { stamp } from "./lib";
 // Готовая сборка для моноблока: собирает проект и пакует в release/storego-<дата>.tar.gz без node_modules и секретов.
 // На моноблоке: распаковать, npm ci (нужен интернет один раз), npm run ops:make-env, npm run ops:start.
 // Запуск на машине разработчика: npm run release
-const INCLUDE = [".next", "public", "prisma", "scripts", "src", "docs/RUNBOOK.md", "docs/TELEGRAM_BOT.md", "package.json", "package-lock.json", "next.config.ts", "tsconfig.json", "prisma.config.ts", "docker-compose.yml", "docker", ".env.example", "components.json", "postcss.config.mjs"];
+const INCLUDE = [".next", "public", "prisma", "scripts", "src", "docs/RUNBOOK.md", "docs/TELEGRAM_BOT.md", "docs/PILOT_DEVICES.md", "package.json", "package-lock.json", "next.config.ts", "tsconfig.json", "prisma.config.ts", "docker-compose.yml", "docker", ".env.example", "components.json", "postcss.config.mjs"];
 const EXCLUDE = [".next/cache", "src/generated"];
 
 function main() {

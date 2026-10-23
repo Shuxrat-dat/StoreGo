@@ -40,8 +40,8 @@ GET/POST /users · PATCH /users/:id · DELETE /users/:id (деактивация
 | GET | /stock/low | Товары, у которых остаток не больше минимального (`minStock` > 0): `{items:[{productId,name,unitCode,qty,minStock}], total}`, сначала с большей нехваткой (OWNER, ADMIN, STOREKEEPER). Закупочных цен нет |
 
 ## Смены
-| GET | /registers | Кассы магазина пользователя (OWNER, ADMIN, CASHIER) |
-| POST | /shifts/open | `{registerId, openingCash}` |
+| GET | /registers | Кассы магазина пользователя (OWNER, ADMIN, CASHIER): `{id, name, busy}`, где `busy` — `null` или `{cashierName, openedAt, mine}` (касса занята открытой сменой) |
+| POST | /shifts/open | `{registerId, openingCash}`; отказ 409 `CONFLICT` с `error.details.reason`: `REGISTER_BUSY` (+ `registerName`, `cashierName`, `openedAt`), `OWN_SHIFT_OPEN` (+ `registerName`, `openedAt`) или `RETRY` |
 | POST | /shifts/:id/close | `{countedCash}` → ответ с ожидаемой суммой и расхождением |
 | GET | /shifts/current | Текущая смена кассира |
 

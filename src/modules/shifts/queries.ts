@@ -28,6 +28,13 @@ export const findRegister = (tx: TenantTx, id: string, storeId: string) =>
 export const listRegisters = (tx: TenantTx, storeId: string) =>
   tx.register.findMany({ where: { storeId }, orderBy: { name: "asc" } });
 
+// Открытые смены магазина с именем кассира: чтобы показать, какая касса занята и кем.
+export const openShiftsOfStore = (tx: TenantTx, storeId: string) =>
+  tx.shift.findMany({
+    where: { closedAt: null, register: { storeId } },
+    select: { registerId: true, userId: true, openedAt: true, user: { select: { fullName: true } } },
+  });
+
 // Наличные продажи смены: сумма платежей CASH по чекам смены.
 export async function cashSalesTotal(tx: TenantTx, shiftId: string): Promise<Prisma.Decimal> {
   const agg = await tx.payment.aggregate({ where: { method: "CASH", sale: { shiftId } }, _sum: { amount: true } });

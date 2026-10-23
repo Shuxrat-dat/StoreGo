@@ -24,13 +24,15 @@ export class AppError extends Error {
   constructor(
     readonly code: ErrorCode,
     message: string,
+    // Необязательные подробности для клиента (например, кто занял кассу); без секретов.
+    readonly details?: Record<string, unknown>,
   ) {
     super(message);
   }
 }
 
-export function errorResponse(code: ErrorCode, message: string) {
-  return Response.json({ error: { code, message } }, { status: STATUS[code] });
+export function errorResponse(code: ErrorCode, message: string, details?: Record<string, unknown>) {
+  return Response.json({ error: { code, message, ...(details ? { details } : {}) } }, { status: STATUS[code] });
 }
 
 // Общая обёртка для тонких route handlers.
@@ -38,7 +40,7 @@ export async function handle(fn: () => Promise<Response>): Promise<Response> {
   try {
     return await fn();
   } catch (e) {
-    if (e instanceof AppError) return errorResponse(e.code, e.message);
+    if (e instanceof AppError) return errorResponse(e.code, e.message, e.details);
     if (e instanceof ZodError) {
       return errorResponse("VALIDATION_ERROR", e.issues.map((i) => i.message).join("; "));
     }

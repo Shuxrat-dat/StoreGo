@@ -3,17 +3,19 @@
 import { MoneyInput } from "@/components/ui/money-input";
 import { Lock, Unlock } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { formatMoney } from "@/lib/format";
 import { useT } from "@/lib/i18n/client";
 import {
   closeShiftRequest,
   normalizeAmount,
   openShiftRequest,
+  pickRegister,
   type RegisterOption,
   type ShiftResult,
   type ShiftView,
 } from "./shift-api";
+import { formatTime } from "./time";
 
 // Окно лежит поверх рабочей области (не поверх боковой панели, чтобы можно было выйти).
 function Modal({ icon, title, hint, children }: { icon: ReactNode; title: string; hint: string; children: ReactNode }) {
@@ -39,10 +41,30 @@ const primaryBtn =
 export function OpenShiftDialog({ registers }: { registers: RegisterOption[] }) {
   const { t } = useT();
   const router = useRouter();
-  const [registerId, setRegisterId] = useState(registers[0]?.id ?? "");
+  const [chosen, setChosen] = useState("");
   const [cash, setCash] = useState("0");
   const [error, setError] = useState<string>();
   const [pending, setPending] = useState(false);
+  // Выбранная касса, если она свободна; иначе первая свободная. Занятые кассы выбрать нельзя.
+  const registerId = pickRegister(registers, chosen);
+  const allBusy = registers.length > 0 && registerId === "";
+
+  // Смену могли открыть или закрыть в другом окне: при возврате на вкладку берём свежее состояние с сервера.
+  useEffect(() => {
+    let last = 0;
+    const refresh = () => {
+      const now = Date.now();
+      if (document.visibilityState !== "visible" || now - last < 3000) return;
+      last = now;
+      router.refresh();
+    };
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [router]);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -53,7 +75,12 @@ export function OpenShiftDialog({ registers }: { registers: RegisterOption[] }) 
     const result: ShiftResult = await openShiftRequest(registerId, amount);
     setPending(false);
     if (result.ok) return router.refresh();
-    setError(t(result.messageKey));
+    const c = result.conflict;
+    if (c?.reason === "OWN_SHIFT_OPEN") setError(t("pos.shift.error.ownOpen", { register: c.registerName }));
+    else if (c?.reason === "REGISTER_BUSY") setError(t("pos.shift.error.registerBusy", { register: c.registerName, cashier: c.cashierName, time: formatTime(c.openedAt) }));
+    else setError(t(result.messageKey));
+    // Свежее состояние: у своей смены окно закроется само, занятая касса отметится в списке.
+    router.refresh();
   }
 
   return (
@@ -66,13 +93,13 @@ export function OpenShiftDialog({ registers }: { registers: RegisterOption[] }) 
             {t("pos.shift.register")}
             <select
               value={registerId}
-              onChange={(e) => setRegisterId(e.target.value)}
+              onChange={(e) => setChosen(e.target.value)}
               disabled={pending}
               className="h-11 rounded-lg border border-pos-line bg-white px-3 text-base outline-none focus:border-pos-primary"
             >
               {registers.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.name}
+                <option key={r.id} value={r.id} disabled={r.busy !== null}>
+                  {r.busy ? t("pos.shift.registerBusyOption", { name: r.name, cashier: r.busy.cashierName }) : r.name}
                 </option>
               ))}
             </select>
@@ -81,12 +108,13 @@ export function OpenShiftDialog({ registers }: { registers: RegisterOption[] }) 
             {t("pos.shift.openingCash")}
             <MoneyInput bare value={cash} onValueChange={setCash} disabled={pending} autoFocus className={inputCls} />
           </label>
+          {allBusy && <p className="rounded-lg bg-pos-warning-soft p-3 text-sm font-medium text-pos-warning">{t("pos.shift.allBusy")}</p>}
           {error && (
             <p role="alert" className="text-sm font-medium text-pos-danger">
               {error}
             </p>
           )}
-          <button type="submit" disabled={pending} className={primaryBtn}>
+          <button type="submit" disabled={pending || allBusy} className={primaryBtn}>
             {t("pos.shift.open")}
           </button>
         </form>
