@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>StoreGo</title>
+  <style>
+    :root { color-scheme: dark; }
+    html, body { height: 100%; margin: 0; }
+    body { display: flex; align-items: center; justify-content: center; background: #0e1a2e; color: #e6edf7; font-family: "Segoe UI", system-ui, sans-serif; }
+    main { text-align: center; max-width: 520px; padding: 24px; }
+    .logo { font-size: 44px; font-weight: 800; letter-spacing: .5px; color: #fff; }
+    .logo span { color: #6ea8ff; }
+    p { margin: 14px 0 0; font-size: 20px; line-height: 1.4; }
+    .sub { color: #9fb3d1; font-size: 17px; }
+    .spin { width: 44px; height: 44px; margin: 28px auto 0; border: 5px solid #24385a; border-top-color: #6ea8ff; border-radius: 50%; animation: s 1s linear infinite; }
+    @keyframes s { to { transform: rotate(360deg); } }
+    .hint { color: #ffd58a; font-size: 17px; }
+    button { margin-top: 22px; height: 52px; min-width: 220px; border: 0; border-radius: 12px; background: #1c5fe8; color: #fff; font-size: 18px; font-weight: 700; cursor: pointer; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="logo">Store<span>Go</span></div>
+    <p id="msg">Программа запускается…</p>
+    <p class="sub" id="msg-uz">Dastur ishga tushmoqda…</p>
+    <div class="spin" id="spin"></div>
+    <div id="fail" hidden>
+      <p class="hint">Программа не отвечает. Нажмите «Повторить». Если не помогает, запустите ярлык «StoreGo Запустить программу» и подождите 1–2 минуты.</p>
+      <p class="hint">Dastur javob bermayapti. «Qayta urinish»ni bosing. Yordam bermasa, «StoreGo Запустить программу» yorlig‘ini ishga tushiring va 1–2 daqiqa kuting.</p>
+      <button id="retry" type="button">Повторить / Qayta urinish</button>
+    </div>
+  </main>
+  <script>
+    // Ждёт, пока программа на этом компьютере начнёт отвечать, и открывает кассу. Порт передаётся параметром ?port=3000.
+    (function () {
+      var port = new URLSearchParams(location.search).get("port") || "3000";
+      if (!/^\d{2,5}$/.test(port)) port = "3000";
+      var base = "http://localhost:" + port;
+      var LIMIT_MS = 180000;
+      var started = Date.now();
+      var timer = null;
+
+      function open() {
+        location.replace(base + "/app/kassa");
+      }
+      function giveUp() {
+        document.getElementById("spin").hidden = true;
+        document.getElementById("fail").hidden = false;
+      }
+      function check() {
+        // no-cors: ответ нельзя прочитать, но если соединение удалось, запрос завершается без ошибки сети.
+        fetch(base + "/api/health", { mode: "no-cors", cache: "no-store" }).then(open, function () {
+          if (Date.now() - started > LIMIT_MS) return giveUp();
+          timer = setTimeout(check, 1500);
+        });
+      }
+      document.getElementById("retry").addEventListener("click", function () {
+        document.getElementById("fail").hidden = true;
+        document.getElementById("spin").hidden = false;
+        started = Date.now();
+        clearTimeout(timer);
+        check();
+      });
+      check();
+    })();
+  </script>
+</body>
+</html>
