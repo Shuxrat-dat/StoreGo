@@ -98,7 +98,7 @@ POST /leads — вызывает только сервер лендинга. З�
 | GET | /notifications | Настроен ли Telegram, мой статус; получатели (OWNER, ADMIN) без `chat_id`. Кассир и кладовщик без разрешения — 403 |
 | POST | /notifications/telegram/link | Ссылка на бота с одноразовым кодом (15 минут): `{url, expiresAt}` |
 | DELETE | /notifications/telegram/link | Отвязать свой Telegram |
-| PATCH | /notifications/recipients/:userId | `{enabled?}` — разрешение (только OWNER, для ADMIN и STOREKEEPER); `{locale?}` — язык своих сообщений (`ru`, `uz-Latn`) |
+| PATCH | /notifications/recipients/:userId | `{enabled?}` — разрешение (только OWNER, для ADMIN и STOREKEEPER); `{locale?}` — язык своих сообщений (`ru`, `uz-Latn`); `{settings?}` — настройки своих отчётов `{types?, mode?, minutes?, weeklyDay?}` (блоки `sales|payments|refunds|low_stock`, режим `DAILY|WEEKLY|SHIFT_CLOSE`, время в минутах от полуночи по Ташкенту с шагом 5, день недели 1–7); только для себя, чужие — 403; кладовщику доступен только `low_stock` |
 | POST | /notifications/test | Тестовое сообщение в свой Telegram |
 | GET | /notifications/outbox | История отправок магазина: статусы, попытки, ошибки (OWNER, ADMIN), без текста отчётов |
 | POST | /notifications/outbox/:id/retry | Повторить сообщение со статусом `FAILED` (OWNER, ADMIN) |

@@ -6,7 +6,7 @@ export type SendResult =
   | { ok: false; kind: "retry" | "blocked" | "permanent"; retryAfterSec?: number; error: string };
 
 // Нажатие кнопки под сообщением: id нужен, чтобы «погасить» кнопку; data приходит от клиента и ничему не доверяется.
-export type TelegramCallback = { id: string; data: string };
+export type TelegramCallback = { id: string; data: string; messageId?: number };
 export type TelegramUpdate = { updateId: number; chatId: string; chatType: string; text: string | null; callback?: TelegramCallback };
 
 // Кнопки под сообщением: строки кнопок, у каждой подпись и данные для обратного вызова (до 64 байт).
@@ -15,6 +15,8 @@ export type SendOptions = { buttons?: TelegramButton[][] };
 
 export interface TelegramClient {
   sendMessage(chatId: string, text: string, options?: SendOptions): Promise<SendResult>;
+  // Заменяет текст и кнопки уже отправленного сообщения (экран настроек обновляется на месте, а не новым сообщением).
+  editMessage(chatId: string, messageId: number, text: string, options?: SendOptions): Promise<SendResult>;
   answerCallback(callbackId: string): Promise<void>;
   getUpdates(offset: number): Promise<TelegramUpdate[]>;
 }
@@ -77,6 +79,26 @@ export function createTelegramClient(token: string, fetchImpl: typeof fetch = fe
       }
     },
 
+    async editMessage(chatId, messageId, text, options) {
+      try {
+        const replyMarkup = options?.buttons?.length
+          ? { reply_markup: { inline_keyboard: options.buttons.map((row) => row.map((b) => ({ text: b.text, callback_data: b.data }))) } }
+          : {};
+        const { res, data } = await call("editMessageText", { chat_id: chatId, message_id: messageId, text, disable_web_page_preview: true, ...replyMarkup });
+        if (res.ok && data?.ok) return { ok: true };
+        const code = data?.error_code ?? res.status;
+        // Тот же текст и кнопки: Telegram отвечает 400 «not modified» — это не ошибка.
+        if (code === 400 && /not modified/i.test(data?.description ?? "")) return { ok: true };
+        const error = sanitizeError(`Telegram ${code}: ${data?.description ?? `HTTP ${res.status}`}`, token);
+        if (code === 429) return { ok: false, kind: "retry", retryAfterSec: Number(data?.parameters?.retry_after) || 30, error };
+        if (code === 403) return { ok: false, kind: "blocked", error };
+        if (code >= 500) return { ok: false, kind: "retry", error };
+        return { ok: false, kind: "permanent", error };
+      } catch (e) {
+        return { ok: false, kind: "retry", error: sanitizeError(e instanceof Error ? e.message : "network error", token) };
+      }
+    },
+
     async answerCallback(callbackId) {
       // Только гасит «часики» на кнопке: сбой здесь ни на что не влияет.
       await call("answerCallbackQuery", { callback_query_id: callbackId }).catch(() => undefined);
@@ -91,13 +113,14 @@ export function createTelegramClient(token: string, fetchImpl: typeof fetch = fe
       type Raw = {
         update_id: number;
         message?: { chat?: { id: number; type: string }; text?: string };
-        callback_query?: { id?: string; data?: string; message?: { chat?: { id: number; type: string } } };
+        callback_query?: { id?: string; data?: string; message?: { message_id?: number; chat?: { id: number; type: string } } };
       };
       for (const u of data.result as Raw[]) {
         // Чат берётся из сообщения, под которым нажата кнопка, а не из данных кнопки.
         const cb = u.callback_query;
         const chat = u.message?.chat ?? cb?.message?.chat;
-        const callback = cb && typeof cb.id === "string" && typeof cb.data === "string" ? { callback: { id: cb.id, data: cb.data } } : {};
+        const messageId = typeof cb?.message?.message_id === "number" ? { messageId: cb.message.message_id } : {};
+        const callback = cb && typeof cb.id === "string" && typeof cb.data === "string" ? { callback: { id: cb.id, data: cb.data, ...messageId } } : {};
         updates.push({
           updateId: u.update_id,
           chatId: String(chat?.id ?? ""),

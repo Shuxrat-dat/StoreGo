@@ -8,6 +8,7 @@ import { can, type Role } from "@/lib/permissions";
 import type { TenantTx } from "@/lib/tenant-context";
 import { lowStockRows } from "@/modules/inventory/queries";
 import { DIGEST_MAX_LINES, formatLowStockDigest, formatQty, type LowStockItem } from "./digest";
+import { REPORT_TYPES, type ReportType } from "./settings";
 
 const TZ = "Asia/Tashkent";
 
@@ -83,35 +84,44 @@ export async function buildSnapshot(
 
 // Текст сообщения под роль получателя. Деньги видят только те, у кого есть revenue.view (владелец, администратор);
 // остальным (кладовщик) уходит только список «мало товара». null — отправлять нечего.
-export function renderReportForRole(args: { snapshot: DailyReportSnapshot; role: Role; locale: Locale }): string | null {
+// types — блоки, выбранные получателем (по умолчанию все); для кладовщика деньги недоступны при любом выборе.
+export function renderReportForRole(args: { snapshot: DailyReportSnapshot; role: Role; locale: Locale; types?: readonly ReportType[] }): string | null {
   const { snapshot: s, role, locale } = args;
+  const types = args.types ?? REPORT_TYPES;
   const t = (key: NotifyKey, vars?: Record<string, string | number>) => notifyTranslate(locale, key, vars);
   const date = displayDate(s.reportDate);
 
   if (!can({ id: "report", role }, "revenue.view")) {
+    if (!types.includes("low_stock")) return null;
     return formatLowStockDigest({ locale, storeName: s.storeName, date, items: s.lowStock })?.text ?? null;
   }
 
   const money = (v: string) => formatMoney(v, t("report.currency"));
-  const lines = [
-    t("report.header", { date, store: s.storeName, time: tashkentTime(new Date(s.generatedAt)) }),
-    t("report.sales", { count: s.salesCount }),
-    t("report.revenue", { amount: money(s.revenue) }),
-    t("report.cash", { amount: money(s.cash) }),
-    t("report.card", { amount: money(s.card) }),
-  ];
-  if (s.refundsCount) lines.push(t("report.refunds", { count: s.refundsCount, amount: money(s.refundsTotal ?? "0.00") }));
-  if (s.lowStock.length === 0) {
-    lines.push(t("report.lowNone"));
-  } else {
-    lines.push(t("report.lowTitle", { count: s.lowStock.length }));
-    for (const i of s.lowStock.slice(0, DIGEST_MAX_LINES)) {
-      lines.push(
-        stockAlertTranslate(locale, "lowstock.line", { name: i.name, qty: formatQty(i.qty), unit: unitLabel(locale, i.unitCode), min: formatQty(i.minStock) }),
-      );
-    }
-    const hidden = s.lowStock.length - DIGEST_MAX_LINES;
-    if (hidden > 0) lines.push(stockAlertTranslate(locale, "lowstock.more", { count: hidden }));
+  const lines = [t("report.header", { date, store: s.storeName, time: tashkentTime(new Date(s.generatedAt)) })];
+  if (types.includes("sales")) {
+    lines.push(t("report.sales", { count: s.salesCount }), t("report.revenue", { amount: money(s.revenue) }));
   }
+  if (types.includes("payments")) {
+    lines.push(t("report.cash", { amount: money(s.cash) }), t("report.card", { amount: money(s.card) }));
+  }
+  if (types.includes("refunds")) {
+    if (s.refundsCount) lines.push(t("report.refunds", { count: s.refundsCount, amount: money(s.refundsTotal ?? "0.00") }));
+  }
+  if (types.includes("low_stock")) {
+    if (s.lowStock.length === 0) {
+      lines.push(t("report.lowNone"));
+    } else {
+      lines.push(t("report.lowTitle", { count: s.lowStock.length }));
+      for (const i of s.lowStock.slice(0, DIGEST_MAX_LINES)) {
+        lines.push(
+          stockAlertTranslate(locale, "lowstock.line", { name: i.name, qty: formatQty(i.qty), unit: unitLabel(locale, i.unitCode), min: formatQty(i.minStock) }),
+        );
+      }
+      const hidden = s.lowStock.length - DIGEST_MAX_LINES;
+      if (hidden > 0) lines.push(stockAlertTranslate(locale, "lowstock.more", { count: hidden }));
+    }
+  }
+  // Выбраны только «Возвраты», а их сегодня не было: отчёт не должен состоять из одного заголовка.
+  if (lines.length === 1) lines.push(t("report.refundsNone"));
   return lines.join("\n");
 }

@@ -543,6 +543,11 @@ model NotificationRecipient {
   enabled   Boolean   @default(true)
   chatId    BigInt?   @map("chat_id")
   locale    String    @default("ru")
+  // Настройки отчётов (этап 2): блоки, режим и время по Asia/Tashkent. Режим и время ведёт планировщик (этап 3).
+  reportTypes  String[] @default(["sales", "payments", "refunds", "low_stock"]) @map("report_types")
+  scheduleMode String   @default("DAILY") @map("schedule_mode")
+  sendMinutes  Int      @default(1320) @map("send_minutes") @db.SmallInt
+  weeklyDay    Int      @default(7) @map("weekly_day") @db.SmallInt
   linkedAt  DateTime? @map("linked_at") @db.Timestamptz(3)
   createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)

@@ -6,12 +6,17 @@ import { assertCan, can } from "@/lib/permissions";
 import { withTenant, type TenantTx } from "@/lib/tenant-context";
 import { hashToken, type CurrentUser } from "@/modules/auth/service";
 import { idSchema, updateRecipientSchema } from "./schema";
+import { DEFAULT_SETTINGS, normalizeTypes, settingsFromRow, type ReportSettings } from "./settings";
 import { getTelegramConfig, type TelegramClient } from "./telegram";
 
 export const LINK_CODE_TTL_MS = 15 * 60 * 1000;
 const LISTED_ROLES = ["OWNER", "ADMIN", "STOREKEEPER"] as const;
 
 const ownRecipient = (tx: TenantTx, userId: string) => tx.notificationRecipient.findUnique({ where: { userId } });
+
+// Настройки отчётов получателя; без записи — значения по умолчанию (блоки по роли).
+const settingsOf = (rec: Parameters<typeof settingsFromRow>[0] | null, role: string): ReportSettings =>
+  rec ? settingsFromRow(rec, role) : { ...DEFAULT_SETTINGS, types: normalizeTypes(DEFAULT_SETTINGS.types, role) };
 
 // Кладовщик получает уведомления только с разрешением владельца; кассир — никогда.
 function assertCanReceive(actor: CurrentUser, recipient: { enabled: boolean } | null) {
@@ -25,7 +30,7 @@ export async function getNotificationState(actor: CurrentUser) {
     assertCanReceive(actor, me);
     const base = {
       telegram: { configured: config !== null, botUsername: config?.username ?? null },
-      me: { userId: actor.id, enabled: me ? me.enabled : true, linked: me?.chatId != null, locale: (me?.locale ?? "ru") as Locale },
+      me: { userId: actor.id, enabled: me ? me.enabled : true, linked: me?.chatId != null, locale: (me?.locale ?? "ru") as Locale, settings: settingsOf(me, actor.role) },
     };
     if (!can(actor, "notifications.manage")) return { ...base, recipients: null };
 
@@ -100,8 +105,31 @@ export async function updateRecipient(actor: CurrentUser, rawUserId: string, raw
         update: { locale: input.locale },
       });
     }
+    if (input.settings !== undefined) {
+      // Настройки отчётов меняет только сам получатель; владелец чужие настройки не трогает.
+      if (userId !== actor.id) throw new AppError("FORBIDDEN", "Forbidden");
+      const current = settingsOf(await ownRecipient(tx, userId), actor.role);
+      const next = {
+        types: input.settings.types ? normalizeTypes(input.settings.types, actor.role) : current.types,
+        mode: input.settings.mode ?? current.mode,
+        minutes: input.settings.minutes ?? current.minutes,
+        weeklyDay: input.settings.weeklyDay ?? current.weeklyDay,
+      };
+      const data = { reportTypes: next.types, scheduleMode: next.mode, sendMinutes: next.minutes, weeklyDay: next.weeklyDay };
+      await tx.notificationRecipient.upsert({
+        where: { userId },
+        create: { tenantId: actor.tenantId, userId, ...data },
+        update: data,
+      });
+    }
     const rec = await tx.notificationRecipient.findUnique({ where: { userId } });
-    return { userId, enabled: rec?.enabled ?? true, linked: rec?.chatId != null, locale: (rec?.locale ?? "ru") as Locale };
+    return {
+      userId,
+      enabled: rec?.enabled ?? true,
+      linked: rec?.chatId != null,
+      locale: (rec?.locale ?? "ru") as Locale,
+      settings: settingsOf(rec, actor.role),
+    };
   });
 }
 

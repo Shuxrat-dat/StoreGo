@@ -26,7 +26,7 @@ export default async function NotificationsPage() {
   return (
     <PageBody width="md">
       <PageHeader title={t("settings.title")} />
-      <NotificationsPanel locale={locale} state={state} outbox={outbox} canGrant={user.role === "OWNER"} />
+      <NotificationsPanel locale={locale} state={state} outbox={outbox} canGrant={user.role === "OWNER"} role={user.role} />
     </PageBody>
   );
 }

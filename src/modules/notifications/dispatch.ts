@@ -2,6 +2,7 @@ import type { Locale } from "@/lib/i18n/config";
 import { withTenant } from "@/lib/tenant-context";
 import { claimDue } from "./queries";
 import { renderReportForRole, type DailyReportSnapshot } from "./report";
+import { normalizeTypes } from "./settings";
 import { sanitizeError, type TelegramClient } from "./telegram";
 
 // Повторы с нарастающей паузой: после n-й неудачи ждём BACKOFF_MINUTES[n-1]; после MAX_ATTEMPTS — FAILED (повторить вручную).
@@ -44,6 +45,7 @@ async function processOne(client: TelegramClient, tenantId: string, outboxId: st
     snapshot: o.report.snapshot as unknown as DailyReportSnapshot,
     role: o.user.role,
     locale: recipient.locale as Locale,
+    types: normalizeTypes(recipient.reportTypes, o.user.role),
   });
   if (text === null) {
     await cancel("nothing to report");

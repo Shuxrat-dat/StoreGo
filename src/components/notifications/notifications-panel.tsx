@@ -5,10 +5,11 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { Locale } from "@/lib/i18n/config";
 import { notifyTranslate, type NotifyKey } from "@/lib/i18n/notify-messages";
+import { allowedTypesForRole, formatMinutes, parseTime, SCHEDULE_MODES, toggleType, type ReportSettings } from "@/modules/notifications/settings";
 
 export type PanelState = {
   telegram: { configured: boolean; botUsername: string | null };
-  me: { userId: string; enabled: boolean; linked: boolean; locale: Locale };
+  me: { userId: string; enabled: boolean; linked: boolean; locale: Locale; settings: ReportSettings };
   recipients: { userId: string; fullName: string; role: string; enabled: boolean; linked: boolean }[] | null;
 };
 export type OutboxItem = {
@@ -28,11 +29,13 @@ export function NotificationsPanel({
   state,
   outbox,
   canGrant,
+  role,
 }: {
   locale: Locale;
   state: PanelState;
   outbox: OutboxItem[] | null;
   canGrant: boolean;
+  role: string;
 }) {
   const router = useRouter();
   const t = (key: NotifyKey, vars?: Record<string, string | number>) => notifyTranslate(locale, key, vars);
@@ -73,6 +76,10 @@ export function NotificationsPanel({
     }
     setPending(false);
   }
+
+  // Настройки отчётов меняются только для себя; сервер принимает только допустимые значения.
+  const saveSettings = (settings: Record<string, unknown>) =>
+    act("PATCH", `/recipients/${state.me.userId}`, { settings }, undefined, t("settings.reports.saved"));
 
   return (
     <div className="flex flex-col gap-8">
@@ -134,6 +141,73 @@ export function NotificationsPanel({
             {message.text}
           </p>
         )}
+      </section>
+
+      <section className="flex flex-col gap-3">
+        <h2 className="text-xl font-semibold">{t("settings.reports")}</h2>
+        <fieldset className="flex flex-col gap-2" disabled={pending}>
+          <legend className="mb-1 text-sm text-neutral-600">{t("settings.reports.typesLabel")}</legend>
+          {allowedTypesForRole(role).map((type) => (
+            <label key={type} className="flex items-center gap-3 text-base">
+              <input
+                type="checkbox"
+                className="size-5"
+                checked={state.me.settings.types.includes(type)}
+                onChange={() => saveSettings({ types: toggleType(state.me.settings.types, type, role) })}
+              />
+              {t(`set.type.${type}` as NotifyKey)}
+            </label>
+          ))}
+        </fieldset>
+        <label className="flex flex-wrap items-center gap-3 text-base">
+          {t("settings.reports.modeLabel")}
+          <select
+            value={state.me.settings.mode}
+            disabled={pending}
+            onChange={(e) => saveSettings({ mode: e.target.value })}
+            className="h-10 rounded-lg border border-input bg-background px-2"
+          >
+            {SCHEDULE_MODES.map((m) => (
+              <option key={m} value={m}>
+                {t(`set.mode.${m}` as NotifyKey)}
+              </option>
+            ))}
+          </select>
+        </label>
+        {state.me.settings.mode !== "SHIFT_CLOSE" && (
+          <label className="flex flex-wrap items-center gap-3 text-base">
+            {t("settings.reports.timeLabel")}
+            <input
+              type="time"
+              step={300}
+              value={formatMinutes(state.me.settings.minutes)}
+              disabled={pending}
+              onChange={(e) => {
+                const minutes = parseTime(e.target.value);
+                if (minutes !== null) saveSettings({ minutes });
+              }}
+              className="h-10 rounded-lg border border-input bg-background px-2"
+            />
+          </label>
+        )}
+        {state.me.settings.mode === "WEEKLY" && (
+          <label className="flex flex-wrap items-center gap-3 text-base">
+            {t("settings.reports.dayLabel")}
+            <select
+              value={state.me.settings.weeklyDay}
+              disabled={pending}
+              onChange={(e) => saveSettings({ weeklyDay: Number(e.target.value) })}
+              className="h-10 rounded-lg border border-input bg-background px-2"
+            >
+              {[1, 2, 3, 4, 5, 6, 7].map((n) => (
+                <option key={n} value={n}>
+                  {t(`set.dayLong.${n}` as NotifyKey)}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <p className="text-sm text-neutral-500">{t("set.note")}</p>
       </section>
 
       {state.recipients && (
