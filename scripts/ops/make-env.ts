@@ -47,7 +47,7 @@ function main() {
   ];
   writeFileSync(".env", lines.join("\n"), { mode: 0o600 });
   console.log(".env создан (пароли и ключи сгенерированы, не показываются).");
-  console.log("Дальше: docker compose up -d postgres, затем npm run ops:start (первый раз) и npm run owner:create.");
+  console.log("Дальше: npm run ops:start (сам запустит базу и применит миграции), затем в другом окне npm run owner:create.");
 }
 
 try {
