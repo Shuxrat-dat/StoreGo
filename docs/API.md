@@ -61,6 +61,8 @@ POST /sales — тело:
 Ошибки: `VALIDATION_ERROR` (сумма платежей ≠ итогу, закрытая смена), `FORBIDDEN`.
 Остаток НЕ блокирует продажу.
 GET /sales, GET /sales/:id
+POST /sales/:id/print — печать чека на принтер напрямую (ESC/POS), тело `{width: "58"|"80", locale, copy?, change?}`; нужны права на продажи и доступ к чеку. Ответ 200 `{ok: true, drawerOpened}`. Ящик открывается только при `PRINTER_DRAWER=on`, наличной оплате и не для копии. Ошибка 409 `CONFLICT` с `details.reason`: `PRINTER_OFF` (выключено, касса печатает через браузер) или `PRINTER_FAILED` (`kind`: `CONNECT|TIMEOUT|SPOOLER`, `detail`).
+GET /printer — состояние (режим, адрес, кодировка, ящик, ошибка настроек); POST /printer/test `{width, locale}` — тестовая печать; POST /printer/drawer — открыть ящик. Только `printer.manage` (OWNER, ADMIN).
 
 ### Возврат (T12b)
 `POST /sales/:id/refunds` — тело:

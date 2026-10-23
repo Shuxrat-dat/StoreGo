@@ -1,12 +1,13 @@
 "use client";
 
 import { CircleCheck, Printer, TriangleAlert } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { formatMoney } from "@/lib/format";
 import { useT } from "@/lib/i18n/client";
 import type { MessageKey } from "@/lib/i18n/messages";
 import { money, parseSom, stockText } from "./cart";
 import type { ReceiptView } from "./sale-api";
+import { printReceiptRequest } from "./print-api";
 import { loadPrintWidth, savePrintWidth, type PrintWidth } from "./print-width";
 import { formatDateTime } from "./time";
 
@@ -29,14 +30,19 @@ export function ReceiptDialog({
   storeName,
   onClose,
   copy = false,
+  directPrint = false,
 }: {
   receipt: ReceiptView;
   change: bigint;
   storeName: string;
   onClose: () => void;
   copy?: boolean;
+  // Прямая печать на принтер через сервер (PRINTER_MODE в .env). Не вышло — печать через браузер, как раньше.
+  directPrint?: boolean;
 }) {
-  const { t, unit } = useT();
+  const { t, unit, locale } = useT();
+  const [printing, setPrinting] = useState(false);
+  const [printNote, setPrintNote] = useState<string>();
   // Окно чека появляется только после продажи (на клиенте), поэтому чтение localStorage при создании безопасно.
   const [printWidth, setPrintWidth] = useState<PrintWidth>(() => loadPrintWidth());
   const cur = t("pos.currency");
@@ -51,16 +57,29 @@ export function ReceiptDialog({
     savePrintWidth(width);
   }
 
-  function handlePrint() {
+  async function handlePrint() {
+    if (!directPrint) return window.print();
+    if (printing) return;
+    setPrinting(true);
+    setPrintNote(undefined);
+    const result = await printReceiptRequest(receipt.id, { width: printWidth, locale, copy, change: change > BigInt(0) ? change.toString() : undefined });
+    setPrinting(false);
+    if (result.ok) return setPrintNote(t("pos.print.sent"));
+    // Принтер не ответил: чек не должен остаться непечатанным, печатаем через браузер.
+    setPrintNote(t("pos.print.fallback"));
     window.print();
   }
 
-  // F10 — быстрая печать чека
+  // F10 — быстрая печать чека. Обработчик подписан один раз, поэтому берёт актуальную версию функции из ссылки.
+  const printRef = useRef(handlePrint);
+  useEffect(() => {
+    printRef.current = handlePrint;
+  });
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       if (e.key === "F10") {
         e.preventDefault();
-        handlePrint();
+        void printRef.current();
       }
     }
     window.addEventListener("keydown", onKeyDown);
@@ -163,15 +182,22 @@ export function ReceiptDialog({
           </p>
         )}
 
+        {printNote && (
+          <p role="status" className="mx-5 mt-3 rounded-lg bg-pos-tint px-3 py-2 text-center text-sm font-medium">
+            {printNote}
+          </p>
+        )}
+
         <div className="flex gap-3 p-5">
           <button
             type="button"
-            onClick={handlePrint}
+            disabled={printing}
+            onClick={() => void handlePrint()}
             title={`${t("pos.receipt.print")} (F10)`}
-            className="flex h-12 flex-1 items-center justify-center gap-2 rounded-xl border border-pos-line bg-white text-base font-bold text-pos-ink shadow-sm transition-colors hover:bg-pos-tint active:scale-[0.98]"
+            className="flex h-12 flex-1 items-center justify-center gap-2 rounded-xl border border-pos-line bg-white text-base font-bold text-pos-ink shadow-sm transition-colors hover:bg-pos-tint active:scale-[0.98] disabled:opacity-60"
           >
             <Printer className="size-5 text-pos-primary" aria-hidden />
-            <span>{t("pos.receipt.print")}</span>
+            <span>{printing ? t("pos.print.busy") : t("pos.receipt.print")}</span>
           </button>
           <button
             type="button"

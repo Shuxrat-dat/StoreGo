@@ -7,11 +7,11 @@ const keys = (role: Role) => navFor({ id: `${role}-1`, role }).map((i) => i.key)
 
 describe("разделы кабинета по ролям", () => {
   it("владелец видит всё", () => {
-    expect(keys("OWNER")).toEqual(["home", "kassa", "receipts", "products", "catalog", "stock", "staff", "refunds", "notifications"]);
+    expect(keys("OWNER")).toEqual(["home", "kassa", "receipts", "products", "catalog", "stock", "staff", "refunds", "notifications", "printer"]);
   });
 
   it("администратор: всё, кроме прав на возвраты", () => {
-    expect(keys("ADMIN")).toEqual(["home", "kassa", "receipts", "products", "catalog", "stock", "staff", "notifications"]);
+    expect(keys("ADMIN")).toEqual(["home", "kassa", "receipts", "products", "catalog", "stock", "staff", "notifications", "printer"]);
   });
 
   it("кассир: касса, свои чеки, товары; без склада, сотрудников и настроек", () => {

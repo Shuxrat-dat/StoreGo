@@ -5,6 +5,7 @@ import { getT } from "@/lib/i18n/server";
 import { can } from "@/lib/permissions";
 import { getSessionUser } from "@/lib/session";
 import { getPosCatalog } from "@/modules/inventory/service";
+import { printerConfig } from "@/modules/printing/device";
 import { listSales } from "@/modules/sales/service";
 import { getCurrentShift, getRegisters } from "@/modules/shifts/service";
 
@@ -32,6 +33,7 @@ export default async function KassaPage() {
       products={catalog.products}
       categories={catalog.categories}
       recentSales={sales.items}
+      directPrint={printerConfig().mode !== "off"}
     />
   );
 }

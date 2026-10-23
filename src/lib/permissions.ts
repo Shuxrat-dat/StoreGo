@@ -20,6 +20,7 @@ export const ACTIONS = [
   "notifications.receive", // получать отчёты в Telegram (кладовщик — только если владелец разрешил)
   "notifications.manage", // смотреть получателей и историю отправок, повторять отправку (выдаёт разрешения только владелец)
   "sales.refund", // возврат по чеку: владелец и администратор; кассир — только с отдельным разрешением владельца
+  "printer.manage", // принтер чеков: состояние, тестовая печать, открытие денежного ящика (владелец и администратор)
 ] as const;
 
 export type Action = (typeof ACTIONS)[number];
@@ -64,6 +65,7 @@ export function can(actor: Actor, action: Action, resource: PermissionResource =
       if (role === "OWNER" || role === "ADMIN") return true;
       return role === "STOREKEEPER" && resource.notificationsGranted === true;
     case "notifications.manage":
+    case "printer.manage":
       return role === "OWNER" || role === "ADMIN";
     case "sales.refund":
       if (role === "OWNER" || role === "ADMIN") return true;

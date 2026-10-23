@@ -1,0 +1,116 @@
+import { z } from "zod";
+import { AppError } from "@/lib/errors";
+import { LOCALES, type Locale } from "@/lib/i18n/config";
+import { translate, unitLabel } from "@/lib/i18n/messages";
+import { assertCan } from "@/lib/permissions";
+import type { CurrentUser } from "@/modules/auth/service";
+import { getSale } from "@/modules/sales/service";
+import { printerConfig, PrinterError, sendRaw, type PrinterConfig } from "./device";
+import { buildReceiptBytes, buildTestBytes, drawerBytes, type ReceiptLabels } from "./escpos";
+
+// Прямая печать чека на термопринтер (ESC/POS) и открытие денежного ящика. По умолчанию выключена (PRINTER_MODE=off):
+// касса печатает через браузер. Чек берётся из базы тем же способом, что и в API чеков (магазин и права проверяются там).
+
+const widthSchema = z.enum(["58", "80"]).default("80");
+const localeSchema = z.enum(LOCALES as unknown as [Locale, ...Locale[]]).default("ru");
+
+export const printSaleSchema = z
+  .object({
+    width: widthSchema,
+    locale: localeSchema,
+    // Копия чека (повторная печать): метка «КОПИЯ ЧЕКА», без «Принято» и «Сдача», ящик не открывается.
+    copy: z.boolean().default(false),
+    // Сдача в целых сумах, известна кассе только в момент продажи.
+    change: z.string().regex(/^\d{1,12}$/).optional(),
+  })
+  .strict();
+
+export const printTestSchema = z.object({ width: widthSchema, locale: localeSchema }).strict();
+
+function labels(locale: Locale, number?: number): ReceiptLabels {
+  const t = (key: Parameters<typeof translate>[1], vars?: Record<string, string | number>) => translate(locale, key, vars);
+  return {
+    brand: "StoreGo",
+    notFiscal: t("pos.receipt.notFiscal"),
+    copy: t("pos.receipt.copy"),
+    title: t("pos.receipt.title", { number: number ?? 0 }),
+    total: t("pos.total"),
+    cash: t("pos.pay.cash"),
+    card: t("pos.pay.card"),
+    received: t("pos.received"),
+    change: t("pos.change"),
+    thanks: t("pos.receipt.thanks"),
+    currency: t("pos.currency"),
+  };
+}
+
+function activeConfig(): PrinterConfig {
+  const config = printerConfig();
+  if (config.mode === "off") throw new AppError("CONFLICT", "Direct printing is off", { reason: "PRINTER_OFF", ...(config.problem ? { problem: config.problem } : {}) });
+  return config;
+}
+
+// Ошибка отправки: клиент получает тип сбоя и короткое пояснение (без путей и секретов).
+async function deliver(config: PrinterConfig, bytes: Uint8Array) {
+  try {
+    await sendRaw(config, bytes);
+  } catch (e) {
+    if (e instanceof PrinterError) throw new AppError("CONFLICT", "Printer is not available", { reason: "PRINTER_FAILED", kind: e.kind, detail: e.message });
+    throw e;
+  }
+}
+
+// Состояние для страницы «Принтер»: режим и цель без паролей (их в настройках принтера нет).
+export function getPrinterStatus(actor: CurrentUser) {
+  assertCan(actor, "printer.manage");
+  const c = printerConfig();
+  return {
+    mode: c.mode,
+    target: c.mode === "windows" ? (c.name ?? null) : c.mode === "network" ? `${c.host}:${c.port}` : null,
+    codepage: c.codepage,
+    drawer: c.drawer,
+    problem: c.problem ?? null,
+  };
+}
+
+export async function printSale(actor: CurrentUser, saleId: string, raw: unknown) {
+  assertCan(actor, "sales.create");
+  const input = printSaleSchema.parse(raw ?? {});
+  const config = activeConfig();
+  const sale = await getSale(actor, saleId);
+  const hasCash = sale.payments.some((p) => p.method === "CASH");
+  const bytes = buildReceiptBytes(sale, {
+    width: input.width,
+    codepage: config.codepage,
+    labels: labels(input.locale, sale.number),
+    storeName: actor.storeName ?? "",
+    unitLabel: (code) => unitLabel(input.locale, code),
+    copy: input.copy,
+    change: input.change,
+    openDrawer: config.drawer && hasCash && !input.copy,
+  });
+  await deliver(config, bytes);
+  return { ok: true, drawerOpened: config.drawer && hasCash && !input.copy };
+}
+
+export async function printTestPage(actor: CurrentUser, raw: unknown) {
+  assertCan(actor, "printer.manage");
+  const input = printTestSchema.parse(raw ?? {});
+  const config = activeConfig();
+  await deliver(
+    config,
+    buildTestBytes({
+      width: input.width,
+      codepage: config.codepage,
+      title: "StoreGo: TEST",
+      sample: "Тест печати: АБВГДЕЁЖЗИЙКЛМНОПРСТУВХЦЧШЩЪЫЬЭЮЯ абвгдеёжзийклмнопрстуфхцчшщъыьэюя № Oʻzbekcha: oʻ gʻ shahar",
+    }),
+  );
+  return { ok: true };
+}
+
+export async function openCashDrawer(actor: CurrentUser) {
+  assertCan(actor, "printer.manage");
+  await deliver(activeConfig(), drawerBytes());
+  return { ok: true };
+}

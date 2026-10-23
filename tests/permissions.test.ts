@@ -13,8 +13,8 @@ const actor = (role: Role, id = `${role}-1`): Actor => ({ id, role });
 
 // Безусловные права по матрице (docs/REQUIREMENTS.md). Записано независимо от кода.
 const UNCONDITIONAL: Record<Role, Action[]> = {
-  OWNER: ["sales.create", "shift.manage", "catalog.view", "catalog.edit", "stock.manage", "cost.view", "revenue.view", "profit.view", "users.manage", "audit.view", "notifications.receive", "notifications.manage", "sales.refund"],
-  ADMIN: ["sales.create", "shift.manage", "catalog.view", "catalog.edit", "stock.manage", "cost.view", "revenue.view", "audit.view", "notifications.receive", "notifications.manage", "sales.refund"],
+  OWNER: ["sales.create", "shift.manage", "catalog.view", "catalog.edit", "stock.manage", "cost.view", "revenue.view", "profit.view", "users.manage", "audit.view", "notifications.receive", "notifications.manage", "sales.refund", "printer.manage"],
+  ADMIN: ["sales.create", "shift.manage", "catalog.view", "catalog.edit", "stock.manage", "cost.view", "revenue.view", "audit.view", "notifications.receive", "notifications.manage", "sales.refund", "printer.manage"],
   STOREKEEPER: ["catalog.view", "stock.manage", "cost.view"],
   CASHIER: ["sales.create", "shift.manage", "catalog.view"],
 };
@@ -91,6 +91,11 @@ describe("notifications.receive: кладовщику нужно разреше�
     expect(can(actor("ADMIN"), "notifications.manage")).toBe(true);
     expect(can(actor("STOREKEEPER"), "notifications.manage", { notificationsGranted: true })).toBe(false);
     expect(can(actor("CASHIER"), "notifications.manage")).toBe(false);
+    // Принтер чеков: тестовая печать и ящик — только владелец и администратор.
+    expect(can(actor("OWNER"), "printer.manage")).toBe(true);
+    expect(can(actor("ADMIN"), "printer.manage")).toBe(true);
+    expect(can(actor("STOREKEEPER"), "printer.manage")).toBe(false);
+    expect(can(actor("CASHIER"), "printer.manage")).toBe(false);
   });
 });
 
@@ -123,7 +128,7 @@ describe("permissionsFor()", () => {
     expect(permissionsFor(actor("CASHIER"))).toEqual(["sales.create", "shift.manage", "catalog.view", "revenue.view"]);
     expect(permissionsFor(actor("ADMIN"))).toEqual([
       "sales.create", "shift.manage", "catalog.view", "catalog.edit", "stock.manage",
-      "cost.view", "revenue.view", "users.manage", "audit.view", "notifications.receive", "notifications.manage", "sales.refund",
+      "cost.view", "revenue.view", "users.manage", "audit.view", "notifications.receive", "notifications.manage", "sales.refund", "printer.manage",
     ]);
     expect(permissionsFor(actor("OWNER"))).toEqual([...ACTIONS]);
     expect(permissionsFor(actor("STOREKEEPER"))).toEqual(["catalog.view", "stock.manage", "cost.view"]);

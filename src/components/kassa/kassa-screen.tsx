@@ -30,6 +30,7 @@ export function KassaScreen({
   products,
   categories,
   recentSales,
+  directPrint,
 }: {
   storeName: string;
   userId: string;
@@ -40,6 +41,8 @@ export function KassaScreen({
   products: PosProduct[];
   categories: PosCategory[];
   recentSales: ReceiptView[];
+  // Прямая печать на принтер включена в настройках сервера (PRINTER_MODE).
+  directPrint: boolean;
 }) {
   const { t } = useT();
   const router = useRouter();
@@ -235,8 +238,8 @@ export function KassaScreen({
           />
         )}
         {receiptsOpen && <ShiftReceiptsDialog sales={recentSales} onOpen={setCopy} onClose={() => setReceiptsOpen(false)} />}
-        {copy && <ReceiptDialog receipt={copy} change={BigInt(0)} storeName={storeName} copy onClose={() => setCopy(null)} />}
-        {done && <ReceiptDialog receipt={done.receipt} change={done.change} storeName={storeName} onClose={() => setDone(null)} />}
+        {copy && <ReceiptDialog receipt={copy} change={BigInt(0)} storeName={storeName} copy directPrint={directPrint} onClose={() => setCopy(null)} />}
+        {done && <ReceiptDialog receipt={done.receipt} change={done.change} storeName={storeName} directPrint={directPrint} onClose={() => setDone(null)} />}
       </div>
     </div>
   );
