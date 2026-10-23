@@ -18,9 +18,10 @@ import {
 import { formatTime } from "./time";
 
 // Окно лежит поверх рабочей области (не поверх боковой панели, чтобы можно было выйти).
-function Modal({ icon, title, hint, children }: { icon: ReactNode; title: string; hint: string; children: ReactNode }) {
+// top — поверх остальных окон (например, «Сессия истекла» над окном закрытия смены).
+export function Modal({ icon, title, hint, children, top = false }: { icon: ReactNode; title: string; hint: string; children: ReactNode; top?: boolean }) {
   return (
-    <div className="absolute inset-0 z-10 flex items-center justify-center bg-pos-ink/50 p-4" role="dialog" aria-modal="true" aria-label={title}>
+    <div className={`absolute inset-0 ${top ? "z-20" : "z-10"} flex items-center justify-center bg-pos-ink/50 p-4`} role="dialog" aria-modal="true" aria-label={title}>
       <div className="w-full max-w-[440px] rounded-2xl bg-white p-6 shadow-pos-card">
         <div className="mb-1 flex items-center gap-3">
           <div className="flex size-10 items-center justify-center rounded-xl bg-pos-primary-soft text-pos-primary">{icon}</div>
@@ -35,10 +36,10 @@ function Modal({ icon, title, hint, children }: { icon: ReactNode; title: string
 
 const inputCls =
   "h-11 w-full rounded-lg border border-pos-line bg-white px-3 text-right text-base font-semibold tabular-nums outline-none focus:border-pos-primary";
-const primaryBtn =
+export const primaryBtn =
   "flex h-12 w-full items-center justify-center rounded-xl bg-pos-primary text-base font-bold text-white hover:brightness-110 disabled:opacity-50";
 
-export function OpenShiftDialog({ registers }: { registers: RegisterOption[] }) {
+export function OpenShiftDialog({ registers, onSessionExpired }: { registers: RegisterOption[]; onSessionExpired?: () => void }) {
   const { t } = useT();
   const router = useRouter();
   const [chosen, setChosen] = useState("");
@@ -75,6 +76,7 @@ export function OpenShiftDialog({ registers }: { registers: RegisterOption[] }) 
     const result: ShiftResult = await openShiftRequest(registerId, amount);
     setPending(false);
     if (result.ok) return router.refresh();
+    if (result.sessionExpired) return onSessionExpired?.();
     const c = result.conflict;
     if (c?.reason === "OWN_SHIFT_OPEN") setError(t("pos.shift.error.ownOpen", { register: c.registerName }));
     else if (c?.reason === "REGISTER_BUSY") setError(t("pos.shift.error.registerBusy", { register: c.registerName, cashier: c.cashierName, time: formatTime(c.openedAt) }));
@@ -123,7 +125,7 @@ export function OpenShiftDialog({ registers }: { registers: RegisterOption[] }) 
   );
 }
 
-export function CloseShiftDialog({ shift, onCancel }: { shift: ShiftView; onCancel: () => void }) {
+export function CloseShiftDialog({ shift, onCancel, onSessionExpired }: { shift: ShiftView; onCancel: () => void; onSessionExpired?: () => void }) {
   const { t } = useT();
   const router = useRouter();
   const [counted, setCounted] = useState("");
@@ -141,6 +143,7 @@ export function CloseShiftDialog({ shift, onCancel }: { shift: ShiftView; onCanc
     const result = await closeShiftRequest(shift.id, amount);
     setPending(false);
     if (result.ok) return setClosed(result.shift);
+    if (result.sessionExpired) return onSessionExpired?.();
     setError(t(result.messageKey));
   }
 

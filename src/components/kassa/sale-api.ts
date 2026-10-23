@@ -19,10 +19,11 @@ export type SalePayload = {
   payments: { method: "CASH" | "CARD"; amount: string }[];
 };
 
-// retryable — можно повторить с тем же clientUuid (сеть); refresh — данные кассы устарели, нужно обновить страницу.
+// retryable — можно повторить с тем же clientUuid (сеть, истёкшая сессия: чек не создавался); refresh — данные кассы устарели,
+// нужно обновить страницу; sessionExpired — сессия истекла, нужен повторный вход (корзина остаётся на экране).
 export type SaleResult =
   | { ok: true; receipt: ReceiptView }
-  | { ok: false; messageKey: MessageKey; retryable: boolean; refresh: boolean };
+  | { ok: false; messageKey: MessageKey; retryable: boolean; refresh: boolean; sessionExpired?: boolean };
 
 // client_uuid чека (UUID v4). crypto.randomUUID есть только в защищённом контексте (https, localhost),
 // поэтому для кассы в локальной сети по http — запасной вариант на crypto.getRandomValues.
@@ -46,6 +47,9 @@ export async function postSale(payload: SalePayload): Promise<SaleResult> {
     if (res.ok) return { ok: true, receipt: data as ReceiptView };
     const code: string | undefined = data?.error?.code;
     const message: string | undefined = data?.error?.message;
+    if (code === "UNAUTHENTICATED" || res.status === 401) {
+      return { ok: false, messageKey: "pos.session.expired", retryable: true, refresh: false, sessionExpired: true };
+    }
     if (code === "VALIDATION_ERROR" && message === "Price has changed") {
       return { ok: false, messageKey: "pos.sale.error.price", retryable: false, refresh: true };
     }

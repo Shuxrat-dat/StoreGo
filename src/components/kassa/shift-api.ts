@@ -25,7 +25,7 @@ export type OpenConflict =
 
 export type ShiftResult =
   | { ok: true; shift: ShiftView }
-  | { ok: false; messageKey: MessageKey; conflict?: OpenConflict };
+  | { ok: false; messageKey: MessageKey; conflict?: OpenConflict; sessionExpired?: boolean };
 
 // Выбранная касса, если она свободна; иначе первая свободная; иначе пусто (все заняты).
 export function pickRegister(registers: RegisterOption[], selectedId: string): string {
@@ -55,7 +55,7 @@ const ERROR_BY_CODE: Record<string, MessageKey> = {
   VALIDATION_ERROR: "error.validation",
   FORBIDDEN: "error.forbidden",
   NOT_FOUND: "error.notFound",
-  UNAUTHENTICATED: "error.forbidden",
+  UNAUTHENTICATED: "pos.session.expired",
 };
 
 async function post(path: string, body: unknown): Promise<ShiftResult> {
@@ -67,7 +67,13 @@ async function post(path: string, body: unknown): Promise<ShiftResult> {
     });
     if (res.ok) return { ok: true, shift: (await res.json()) as ShiftView };
     const data = await res.json().catch(() => null);
-    return { ok: false, messageKey: ERROR_BY_CODE[data?.error?.code] ?? "error.unknown", conflict: parseConflict(data?.error?.details) };
+    const sessionExpired = data?.error?.code === "UNAUTHENTICATED" || res.status === 401;
+    return {
+      ok: false,
+      messageKey: ERROR_BY_CODE[data?.error?.code] ?? (sessionExpired ? "pos.session.expired" : "error.unknown"),
+      conflict: parseConflict(data?.error?.details),
+      ...(sessionExpired ? { sessionExpired: true } : {}),
+    };
   } catch {
     return { ok: false, messageKey: "error.network" };
   }

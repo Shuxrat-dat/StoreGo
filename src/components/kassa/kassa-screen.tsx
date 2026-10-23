@@ -14,12 +14,14 @@ import { newClientUuid, postSale, type ReceiptView } from "./sale-api";
 import { EMPTY_CAPTURE, feedKey, isEditableTarget } from "./scan-capture";
 import { CloseShiftDialog, OpenShiftDialog } from "./shift-dialogs";
 import type { RegisterOption, ShiftView } from "./shift-api";
+import { SessionExpiredDialog } from "./session-expired-dialog";
 import { Sidebar } from "./sidebar";
 import { Topbar } from "./topbar";
 
 // Экран кассы: каталог и остатки из БД, продажа через POST /api/v1/sales (атомарно на сервере).
 export function KassaScreen({
   storeName,
+  userId,
   userName,
   roleLabel,
   shift,
@@ -29,6 +31,7 @@ export function KassaScreen({
   recentSales,
 }: {
   storeName: string;
+  userId: string;
   userName: string;
   roleLabel: string;
   shift: ShiftView | null;
@@ -47,6 +50,9 @@ export function KassaScreen({
   const [lines, setLines] = useState<CartLine[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string>();
+  // Сессия истекла: поверх кассы окно входа, корзина и смена остаются как были.
+  const [expired, setExpired] = useState(false);
+  const [info, setInfo] = useState<string>();
   const [paying, setPaying] = useState(false);
   const [done, setDone] = useState<{ receipt: ReceiptView; change: bigint } | null>(null);
   const [saleCount, setSaleCount] = useState(0);
@@ -96,6 +102,7 @@ export function KassaScreen({
     if (!shift || paying || lines.length === 0) return;
     setPaying(true);
     setNotice(undefined);
+    setInfo(undefined);
     const clientUuid = pendingUuid.current ?? newClientUuid();
     pendingUuid.current = clientUuid;
     const result = await postSale({
@@ -117,6 +124,8 @@ export function KassaScreen({
       return;
     }
     if (!result.retryable) pendingUuid.current = null;
+    // Чек не создан, clientUuid сохранён: после входа повторная оплата не даст дубля.
+    if (result.sessionExpired) return setExpired(true);
     setNotice(t(result.messageKey));
     if (result.refresh) router.refresh();
   }
@@ -169,6 +178,14 @@ export function KassaScreen({
         />
         <div className="flex min-h-0 flex-1 gap-4 px-4 pb-4">
           <div className="flex min-w-0 flex-1 flex-col gap-3">
+            {info && (
+              <p role="status" className="flex items-center justify-between gap-3 rounded-xl bg-pos-primary-soft px-4 py-2.5 text-sm font-semibold text-pos-primary">
+                {info}
+                <button type="button" aria-label="×" onClick={() => setInfo(undefined)} className="shrink-0">
+                  <X className="size-4" aria-hidden />
+                </button>
+              </p>
+            )}
             {notice && (
               <p role="alert" className="flex items-center justify-between gap-3 rounded-xl bg-pos-danger-soft px-4 py-2.5 text-sm font-semibold text-pos-danger">
                 {notice}
@@ -200,8 +217,19 @@ export function KassaScreen({
           />
         </div>
         {/* Без открытой смены продавать нельзя: рабочая область закрыта окном открытия смены. */}
-        {!shift && <OpenShiftDialog registers={registers} />}
-        {shift && closing && <CloseShiftDialog shift={shift} onCancel={() => setClosing(false)} />}
+        {!shift && <OpenShiftDialog registers={registers} onSessionExpired={() => setExpired(true)} />}
+        {shift && closing && <CloseShiftDialog shift={shift} onCancel={() => setClosing(false)} onSessionExpired={() => setExpired(true)} />}
+        {expired && (
+          <SessionExpiredDialog
+            userId={userId}
+            userName={userName}
+            onRestored={() => {
+              setExpired(false);
+              setInfo(t("pos.session.restored"));
+              router.refresh();
+            }}
+          />
+        )}
         {done && <ReceiptDialog receipt={done.receipt} change={done.change} storeName={storeName} onClose={() => setDone(null)} />}
       </div>
     </div>

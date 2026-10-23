@@ -23,6 +23,7 @@ export default async function KassaPage() {
 
   return (
     <KassaScreen
+      userId={user.id}
       userName={user.fullName}
       storeName={user.storeName ?? ""}
       roleLabel={t(`role.${user.role}` as MessageKey)}
