@@ -11,6 +11,7 @@ import { CartPanel, type PaymentPlan } from "./cart-panel";
 import { Catalog, matchesQuery } from "./catalog";
 import { ReceiptDialog } from "./receipt-dialog";
 import { newClientUuid, postSale, type ReceiptView } from "./sale-api";
+import { EMPTY_CAPTURE, feedKey, isEditableTarget } from "./scan-capture";
 import { CloseShiftDialog, OpenShiftDialog } from "./shift-dialogs";
 import type { RegisterOption, ShiftView } from "./shift-api";
 import { Sidebar } from "./sidebar";
@@ -79,6 +80,18 @@ export function KassaScreen({
     }
   }
 
+  // Скан вне поля поиска (курсор на кнопке или на странице): ищем только точное совпадение штрихкода.
+  function onScanned(code: string) {
+    const product = products.find((p) => p.barcodes.includes(code));
+    if (product) add(product);
+    else setNotice(t("pos.scan.notFound", { code }));
+  }
+  // Актуальные значения для слушателя клавиатуры, который подписан один раз.
+  const scanRef = useRef({ enabled: false, onScanned });
+  useEffect(() => {
+    scanRef.current = { enabled: !!shift && !closing && !done && !paying, onScanned };
+  });
+
   async function pay(plan: PaymentPlan) {
     if (!shift || paying || lines.length === 0) return;
     setPaying(true);
@@ -118,6 +131,28 @@ export function KassaScreen({
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  // Сканер (USB/Bluetooth в режиме HID) печатает код как клавиатура: ловим быструю серию символов на всём экране.
+  // В полях ввода ничего не трогаем: поиск обрабатывает Enter сам.
+  useEffect(() => {
+    let state = EMPTY_CAPTURE;
+    function onKey(e: KeyboardEvent) {
+      if (isEditableTarget(document.activeElement)) {
+        state = EMPTY_CAPTURE;
+        return;
+      }
+      const step = feedKey(state, { key: e.key, ctrl: e.ctrlKey, alt: e.altKey, meta: e.metaKey }, e.timeStamp);
+      state = step.state;
+      if (step.code && scanRef.current.enabled) {
+        e.preventDefault();
+        scanRef.current.onScanned(step.code);
+      } else if (step.code) {
+        e.preventDefault();
+      }
+    }
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, []);
 
   return (

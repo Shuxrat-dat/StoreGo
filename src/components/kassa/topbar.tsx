@@ -79,7 +79,6 @@ export function Topbar({
   roleLabel: string;
 }) {
   const { t } = useT();
-  const [scanReady, setScanReady] = useState(false);
   const savedWidth = useSyncExternalStore(subscribeWidth, () => loadPrintWidth(), () => "80" as PrintWidth);
   const [chosenWidth, setChosenWidth] = useState<PrintWidth | null>(null);
   const width = chosenWidth ?? savedWidth;
@@ -99,8 +98,6 @@ export function Topbar({
           autoFocus
           value={query}
           onChange={(e) => onQuery(e.target.value)}
-          onFocus={() => setScanReady(true)}
-          onBlur={() => setScanReady(false)}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               e.preventDefault();
@@ -129,12 +126,12 @@ export function Topbar({
             type="button"
             title={t("pos.hw.scannerHint")}
             onClick={focusSearch}
-            className={`${CHIP} ${scanReady ? "border-pos-primary/40 bg-pos-primary-soft" : "border-pos-line bg-white"}`}
+            className={`${CHIP} border-pos-primary/30 bg-pos-primary-soft`}
           >
-            <ScanLine className={`size-[18px] shrink-0 ${scanReady ? "text-pos-primary" : "text-pos-ink"}`} aria-hidden />
+            <ScanLine className="size-[18px] shrink-0 text-pos-primary" aria-hidden />
             <div className="hidden leading-tight min-[1700px]:block">
               <div className="text-xs font-semibold">{t("pos.hw.scanner")}</div>
-              <div className="text-[11px] font-medium text-pos-muted">{scanReady ? t("pos.hw.ready") : t("pos.hw.tapScan")}</div>
+              <div className="text-[11px] font-medium text-pos-muted">{t("pos.hw.ready")}</div>
             </div>
           </button>
         </li>
