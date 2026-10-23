@@ -4,7 +4,7 @@ import { POST as registerRoute } from "@/app/api/v1/auth/register/route";
 import { prisma } from "@/lib/db";
 import { registrationOpen } from "@/lib/registration";
 import { sessionCookieSecure, sessionSetCookie } from "@/lib/session-cookie";
-import { createOwner } from "../scripts/lib/owner";
+import { createOwner, resetOwnerPassword } from "../scripts/lib/owner";
 import { getTestUrls } from "./test-env.cjs";
 
 const { ownerUrl, dbName } = getTestUrls();
@@ -92,6 +92,33 @@ describe("первый владелец командой (owner:create)", () => 
     await expect(createOwner(db, { ...input, login: "y@example.com", storeName: "  " })).rejects.toThrow(/магазина/);
     const { rows } = await db.query("SELECT count(*)::int AS c FROM tenants");
     expect(rows[0].c).toBe(1);
+  });
+});
+
+describe("сброс пароля владельца (owner:reset-password)", () => {
+  const input = { tenantName: "Baraka", storeName: "Baraka Market", fullName: "Anvar", login: "anvar@example.com", password: "long-enough-pass" };
+
+  it("меняет пароль владельца, закрывает его сессии и не трогает остальных", async () => {
+    const owner = await createOwner(db, input);
+    await db.query("INSERT INTO sessions (user_id, tenant_id, token_hash, expires_at) VALUES ($1, $2, 'h1', now() + interval '1 day')", [owner.userId, owner.tenantId]);
+    const before = (await db.query("SELECT password_hash FROM users WHERE id = $1", [owner.userId])).rows[0].password_hash;
+
+    await resetOwnerPassword(db, { login: "Anvar@Example.com", password: "another-long-pass" });
+
+    const after = (await db.query("SELECT password_hash FROM users WHERE id = $1", [owner.userId])).rows[0].password_hash;
+    expect(after).not.toBe(before);
+    expect(after).toMatch(/^\$argon2id\$/);
+    const sessions = await db.query("SELECT count(*)::int AS c FROM sessions WHERE user_id = $1", [owner.userId]);
+    expect(sessions.rows[0].c).toBe(0);
+  });
+
+  it("не находит чужого или несуществующего владельца и проверяет данные", async () => {
+    const owner = await createOwner(db, input);
+    await db.query("UPDATE users SET role = 'ADMIN' WHERE id = $1", [owner.userId]);
+    await expect(resetOwnerPassword(db, { login: "anvar@example.com", password: "another-long-pass" })).rejects.toThrow(/не найден/);
+    await expect(resetOwnerPassword(db, { login: "nobody@example.com", password: "another-long-pass" })).rejects.toThrow(/не найден/);
+    await expect(resetOwnerPassword(db, { login: "bad-login", password: "another-long-pass" })).rejects.toThrow(/Логин/);
+    await expect(resetOwnerPassword(db, { login: "anvar@example.com", password: "short" })).rejects.toThrow(/Пароль короче/);
   });
 });
 

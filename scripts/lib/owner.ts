@@ -29,3 +29,17 @@ export async function createOwner(db: Client, input: OwnerInput) {
     throw e;
   }
 }
+
+// Сброс пароля владельца командой на компьютере магазина (из интерфейса сброса нет, у владельца нет «вышестоящего»).
+// Меняется только пароль существующего владельца; все его сессии закрываются, вход возможен только с новым паролем.
+export async function resetOwnerPassword(db: Client, input: { login: string; password: string }) {
+  const login = normalizeLogin(input.login);
+  if (!login) throw new Error("Логин: email или телефон в формате +998XXXXXXXXX.");
+  if (input.password.length < MIN_OWNER_PASSWORD) throw new Error(`Пароль короче ${MIN_OWNER_PASSWORD} символов.`);
+
+  const passwordHash = await hash(input.password, { algorithm: ARGON2ID });
+  const { rows } = await db.query("UPDATE users SET password_hash = $1, updated_at = now() WHERE login = $2 AND role = 'OWNER' RETURNING id", [passwordHash, login]);
+  if (rows.length === 0) throw new Error("Владелец с таким логином не найден, ничего не изменено.");
+  await db.query("DELETE FROM sessions WHERE user_id = $1", [rows[0].id]);
+  return { login };
+}

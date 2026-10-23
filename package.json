@@ -15,6 +15,7 @@
     "db:seed": "prisma db seed",
     "admin:create": "tsx scripts/create-admin.ts",
     "owner:create": "tsx scripts/create-owner.ts",
+    "owner:reset-password": "tsx scripts/reset-owner-password.ts",
     "db:deploy": "prisma migrate deploy",
     "ops:make-env": "tsx scripts/ops/make-env.ts",
     "ops:start": "tsx scripts/ops/start.ts",
