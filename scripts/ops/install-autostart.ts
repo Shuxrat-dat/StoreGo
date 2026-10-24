@@ -36,15 +36,23 @@ WantedBy=multi-user.target
   process.exit(0);
 }
 
+// Ошибка одного задания не мешает остальным: без прав администратора «StoreGo POS» (при входе в Windows) не создаётся,
+// а ночная копия создаться может.
+let failed = 0;
 for (const task of tasks) {
   const args = remove ? ["/Delete", "/TN", task.name, "/F"] : task.create;
   console.log(`schtasks ${args.join(" ")}`);
   if (dry) continue;
   const r = spawnSync("schtasks", args, { encoding: "utf8" });
   if (r.status !== 0) {
+    failed++;
     console.error(`Не удалось (${task.name}): ${(r.stderr || r.stdout).trim()}`);
-    process.exit(1);
+    continue;
   }
   console.log(remove ? `Задание «${task.name}» удалено.` : `Задание «${task.name}» создано.`);
 }
 if (dry) console.log("(пробный запуск: ничего не создано)");
+if (failed > 0) {
+  if (!remove) console.error("Задание при входе в Windows создаёт только администратор: запустите эту команду (или установщик) от имени администратора.");
+  process.exit(1);
+}

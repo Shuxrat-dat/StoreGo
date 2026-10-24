@@ -86,7 +86,22 @@ function lanAddresses(): string[] {
   return out;
 }
 
+// Программа уже работает (ярлык в «Автозагрузке», задание Планировщика или повторный щелчок): второй экземпляр не запускаем,
+// иначе второй сервер упрётся в занятый порт, а второй worker будет дублировать опрос Telegram.
+async function alreadyRunning(): Promise<boolean> {
+  try {
+    const res = await fetch(`http://127.0.0.1:${PORT}/api/health`, { signal: AbortSignal.timeout(3000) });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 async function main() {
+  if (await alreadyRunning()) {
+    log(`Программа уже работает: http://localhost:${PORT}. Второй запуск не нужен.`);
+    return;
+  }
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
     process.on(signal, () => {
       stopping = true;

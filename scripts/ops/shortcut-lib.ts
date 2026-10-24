@@ -69,12 +69,16 @@ export type ShortcutItem = {
   args: string;
   workDir: string;
   description: string;
+  // Свёрнутое окно (для запуска программы: окно консоли не мешает кассе).
+  minimized?: boolean;
 };
 
-const SHORTCUT_NAMES = { kassa: "StoreGo Касса", start: "StoreGo Запустить программу" } as const;
+const SHORTCUT_NAMES = { kassa: "StoreGo Касса", start: "StoreGo Запустить программу", program: "StoreGo Программа" } as const;
 
-// Какие ярлыки создаются: окно кассы (на рабочем столе и в автозапуске) и «Запустить программу» (запуск задания «StoreGo POS»,
-// если программа не работает; повторный запуск запущенной задачи Планировщик не делает).
+// Какие ярлыки создаются: окно кассы (на рабочем столе и в автозапуске), «Запустить программу» на рабочем столе и
+// «Программа» в автозапуске. Оба запускают run-pos.cmd напрямую (свёрнуто): задание Планировщика «при входе в Windows»
+// создаёт только администратор, а ярлык в папке «Автозагрузка» работает у любого пользователя. Повторный запуск безопасен:
+// start.ts выходит, если программа уже отвечает.
 export function shortcutPlan(opts: { browser: Browser; env: Env; root: string; startup: boolean }): ShortcutItem[] {
   const profileDir = `${opts.env.LOCALAPPDATA ?? path.join(opts.env.USERPROFILE ?? "C:\\Users\\Public", "AppData", "Local")}\\StoreGo\\browser`;
   const url = launcherUrl(path.join(opts.root, "scripts", "ops", "launch.html"), appPort(opts.env));
@@ -87,11 +91,18 @@ export function shortcutPlan(opts: { browser: Browser; env: Env; root: string; s
     workDir: opts.root,
     description: "StoreGo: касса",
   });
-  const items: ShortcutItem[] = [
-    kassa("Desktop"),
-    { location: "Desktop", name: SHORTCUT_NAMES.start, target: "schtasks.exe", args: '/Run /TN "StoreGo POS"', workDir: opts.root, description: "StoreGo: запустить программу" },
-  ];
-  if (opts.startup) items.push(kassa("Startup"));
+  const runPos = path.join(opts.root, "scripts", "ops", "run-pos.cmd");
+  const program = (location: ShortcutItem["location"], name: string): ShortcutItem => ({
+    location,
+    name,
+    target: runPos,
+    args: "",
+    workDir: opts.root,
+    description: "StoreGo: запустить программу",
+    minimized: true,
+  });
+  const items: ShortcutItem[] = [kassa("Desktop"), program("Desktop", SHORTCUT_NAMES.start)];
+  if (opts.startup) items.push(kassa("Startup"), program("Startup", SHORTCUT_NAMES.program));
   return items;
 }
 
@@ -107,7 +118,7 @@ export function shortcutScript(items: ShortcutItem[], remove: boolean): string {
       lines.push(`$f = ${file}; if (Test-Path $f) { Remove-Item -LiteralPath $f -Force; Write-Output ('удалён: ' + $f) } else { Write-Output ('нет: ' + $f) }`);
     } else {
       lines.push(
-        `$l = $shell.CreateShortcut(${file}); $l.TargetPath = ${ps(it.target)}; $l.Arguments = ${ps(it.args)}; $l.WorkingDirectory = ${ps(it.workDir)}; $l.Description = ${ps(it.description)}; $l.IconLocation = ${ps(`${it.target},0`)}; $l.Save(); Write-Output ('создан: ' + $l.FullName)`,
+        `$l = $shell.CreateShortcut(${file}); $l.TargetPath = ${ps(it.target)}; $l.Arguments = ${ps(it.args)}; $l.WorkingDirectory = ${ps(it.workDir)}; $l.Description = ${ps(it.description)};${it.minimized ? " $l.WindowStyle = 7;" : ""} $l.IconLocation = ${ps(`${it.target},0`)}; $l.Save(); Write-Output ('создан: ' + $l.FullName)`,
       );
     }
   }

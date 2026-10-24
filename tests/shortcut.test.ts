@@ -66,19 +66,23 @@ describe("аргументы браузера и ярлыки", () => {
     expect(joinArgs(["--a", "--user-data-dir=C:\\Program Files\\x", "--b=1"])).toBe('--a "--user-data-dir=C:\\Program Files\\x" --b=1');
   });
 
-  it("план ярлыков: окно кассы на рабочем столе и в автозапуске, ярлык запуска программы; без автозапуска — два", () => {
+  it("план ярлыков: окно кассы и запуск программы на рабочем столе и в автозапуске; без автозапуска — два", () => {
     const browser = { kind: "chrome" as const, exe: chromePf };
     const plan = shortcutPlan({ browser, env, root: "C:\\storego", startup: true });
     expect(plan.map((p) => [p.location, p.name])).toEqual([
       ["Desktop", "StoreGo Касса"],
       ["Desktop", "StoreGo Запустить программу"],
       ["Startup", "StoreGo Касса"],
+      ["Startup", "StoreGo Программа"],
     ]);
     expect(plan[0].target).toBe(chromePf);
     expect(plan[0].args).toContain("--kiosk-printing");
     expect(plan[0].args).toContain("launch.html?port=3000");
     expect(plan[0].args).toContain("StoreGo\\browser");
-    expect(plan[1]).toMatchObject({ target: "schtasks.exe", args: '/Run /TN "StoreGo POS"' });
+    // Запуск программы — напрямую run-pos.cmd, свёрнуто (задание Планировщика «при входе» требует прав администратора).
+    expect(plan[1]).toMatchObject({ target: "C:\\storego\\scripts\\ops\\run-pos.cmd", args: "", minimized: true });
+    expect(plan[3]).toMatchObject({ target: "C:\\storego\\scripts\\ops\\run-pos.cmd", minimized: true });
+    expect(shortcutScript(plan, false)).toContain("$l.WindowStyle = 7;");
     expect(shortcutPlan({ browser, env, root: "C:\\storego", startup: false })).toHaveLength(2);
     // Порт из .env попадает в адрес заставки.
     expect(shortcutPlan({ browser, env: { ...env, PORT: "3010" }, root: "C:\\storego", startup: false })[0].args).toContain("?port=3010");
