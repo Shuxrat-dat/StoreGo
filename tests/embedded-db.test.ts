@@ -22,6 +22,7 @@ describe("встроенная база PostgreSQL", () => {
     expect(opts).toContain("-p 54330");
     expect(opts).toContain("listen_addresses=127.0.0.1");
     expect(opts).not.toContain("0.0.0.0");
+    expect(opts).toContain("-c timezone=UTC"); // как в Docker: иначе Prisma сдвигает записанные даты
   });
 
   it("initdb: UTF-8, ICU ru-RU (поиск без учёта регистра для кириллицы), пароль файлом, а не в командной строке", () => {

@@ -17,8 +17,10 @@ const dataDir = (env: Env): string => path.resolve(env.PG_DATA_DIR ?? "data/pg")
 const SAFE_IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 // Параметры сервера: слушает только этот компьютер; скромная память для слабого моноблока.
+// Часовой пояс обязательно UTC, как в образе Docker: Prisma передаёт время без пояса, и любой другой пояс сдвигает все записанные
+// приложением даты (код привязки Telegram «истекал» сразу, смены и чеки получали неверное время). Местное время считается в запросах.
 export function serverOptions(port: string): string {
-  return `-p ${port} -c listen_addresses=127.0.0.1 -c max_connections=60 -c shared_buffers=128MB -c timezone=Asia/Tashkent`;
+  return `-p ${port} -c listen_addresses=127.0.0.1 -c max_connections=60 -c shared_buffers=128MB -c timezone=UTC`;
 }
 
 // Аргументы initdb. Пароль передаётся файлом (не в командной строке). ICU ru-RU нужен, чтобы поиск без учёта регистра
