@@ -21,7 +21,9 @@ const displayDate = (isoDate: string): string => isoDate.split("-").reverse().jo
 // кладовщику — только «мало», администратору — без прибыли. Снимок наружу через API не отдаётся.
 export type TopProduct = { productId: string; name: string; unitCode: string; qty: string; amount: string };
 export type CashierRow = { userId: string; name: string; salesCount: number; revenue: string; refunds: string };
-export type ShiftInfo = { id: string; openedAt: string; closedAt: string; cashier: string };
+// Деньги в кассе на закрытии (D51): ожидалось = открытие + наличные продажи − наличные возвраты, пересчитано кассиром.
+// В старых снимках смены этих полей нет.
+export type ShiftInfo = { id: string; openedAt: string; closedAt: string; cashier: string; expectedCash?: string; countedCash?: string };
 
 export type DailyReportSnapshot = {
   version: 1 | 2;
@@ -62,7 +64,7 @@ export async function buildSnapshot(
     storeName: string;
     reportDate: string;
     periodStart?: string;
-    shift?: { id: string; openedAt: Date; closedAt: Date; cashier: string };
+    shift?: { id: string; openedAt: Date; closedAt: Date; cashier: string; expectedCash?: Prisma.Decimal | null; countedCash?: Prisma.Decimal | null };
     now?: Date;
   },
 ): Promise<DailyReportSnapshot> {
@@ -151,7 +153,17 @@ export async function buildSnapshot(
     storeName,
     reportDate,
     ...(args.periodStart && args.periodStart !== reportDate ? { periodStart: args.periodStart } : {}),
-    ...(shift ? { shift: { id: shift.id, openedAt: shift.openedAt.toISOString(), closedAt: shift.closedAt.toISOString(), cashier: shift.cashier } } : {}),
+    ...(shift
+      ? {
+          shift: {
+            id: shift.id,
+            openedAt: shift.openedAt.toISOString(),
+            closedAt: shift.closedAt.toISOString(),
+            cashier: shift.cashier,
+            ...(shift.expectedCash && shift.countedCash ? { expectedCash: shift.expectedCash.toFixed(2), countedCash: shift.countedCash.toFixed(2) } : {}),
+          },
+        }
+      : {}),
     generatedAt: (args.now ?? new Date()).toISOString(),
     salesCount,
     revenue: (totals[0]?.total ?? zero).minus(refundsTotal).toFixed(2),
@@ -205,6 +217,14 @@ export function renderReportForRole(args: { snapshot: DailyReportSnapshot; role:
   }
   if (types.includes("payments")) {
     lines.push(t("report.cash", { amount: money(s.cash) }), t("report.card", { amount: money(s.card) }));
+    if (s.shift?.expectedCash !== undefined && s.shift.countedCash !== undefined) {
+      const diff = new Prisma.Decimal(s.shift.countedCash).minus(s.shift.expectedCash);
+      // Знак разницы явно: «−» недостача, «+» излишек.
+      const sign = diff.isNegative() ? "−" : diff.isZero() ? "" : "+";
+      lines.push(
+        t("report.drawer", { expected: money(s.shift.expectedCash), counted: money(s.shift.countedCash), diff: sign + money(diff.abs().toFixed(2)) }),
+      );
+    }
   }
   if (types.includes("refunds") && s.refundsCount) {
     lines.push(t("report.refunds", { count: s.refundsCount, amount: money(s.refundsTotal ?? "0.00") }));

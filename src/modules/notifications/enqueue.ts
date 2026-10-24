@@ -12,6 +12,8 @@ export async function enqueueDailyReportForShift(tenantId: string, shiftId: stri
         id: true,
         openedAt: true,
         closedAt: true,
+        expectedCash: true,
+        countedCash: true,
         user: { select: { fullName: true } },
         register: { select: { storeId: true, store: { select: { name: true } } } },
       },
@@ -26,7 +28,14 @@ export async function enqueueDailyReportForShift(tenantId: string, shiftId: stri
       storeId,
       storeName: shift.register.store.name,
       reportDate: reportDay,
-      shift: { id: shift.id, openedAt: shift.openedAt, closedAt: shift.closedAt, cashier: shift.user.fullName },
+      shift: {
+        id: shift.id,
+        openedAt: shift.openedAt,
+        closedAt: shift.closedAt,
+        cashier: shift.user.fullName,
+        expectedCash: shift.expectedCash,
+        countedCash: shift.countedCash,
+      },
     });
     const inserted = await tx.dailyReport.createMany({
       data: [{ tenantId, storeId, reportDate: new Date(`${reportDay}T00:00:00.000Z`), shiftId, snapshot: snapshot as unknown as Prisma.InputJsonValue }],

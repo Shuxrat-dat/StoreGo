@@ -268,6 +268,36 @@ describe("ежедневный отчёт: постановка в очеред�
 
     const text = renderReportForRole({ snapshot: byShift[second], role: "OWNER", locale: "ru" })!;
     expect(text.split("\n")[0]).toMatch(/^Смена \d{2}\.\d{2}\.\d{4}, \d{2}:\d{2}–\d{2}:\d{2} · Магазин Барака · кассир Owner$/);
+
+    // Деньги в кассе на закрытии (D51): первая смена — 30 000 наличными, пересчитано 30 000.
+    expect(byShift[shiftId].shift).toMatchObject({ expectedCash: "30000.00", countedCash: "30000.00" });
+    const first = renderReportForRole({ snapshot: byShift[shiftId], role: "OWNER", locale: "ru" })!;
+    expect(first).toContain(`В кассе: ожидалось 30${NBSP}000${NBSP}сум, пересчитано 30${NBSP}000${NBSP}сум, разница 0${NBSP}сум`);
+  });
+
+  it("строка «В кассе»: недостача со знаком −, излишек со знаком +; без блока «Оплаты» и у кладовщика её нет (D51)", () => {
+    const base: DailyReportSnapshot = {
+      version: 2,
+      storeName: "Konimix",
+      reportDate: "2026-10-24",
+      generatedAt: "2026-10-24T09:27:17.594Z",
+      salesCount: 3,
+      revenue: "65000.00",
+      cash: "65000.00",
+      card: "0.00",
+      lowStock: [],
+      shift: { id: "s", openedAt: "2026-10-24T08:45:55.407Z", closedAt: "2026-10-24T09:27:17.567Z", cashier: "Shoxrux", expectedCash: "75000.00", countedCash: "12000.00" },
+    };
+    const short = renderReportForRole({ snapshot: base, role: "OWNER", locale: "ru" })!;
+    expect(short).toContain(`В кассе: ожидалось 75${NBSP}000${NBSP}сум, пересчитано 12${NBSP}000${NBSP}сум, разница −63${NBSP}000${NBSP}сум`);
+    const over = renderReportForRole({ snapshot: { ...base, shift: { ...base.shift!, countedCash: "75500.00" } }, role: "ADMIN", locale: "uz-Latn" })!;
+    expect(over).toContain("Kassada:");
+    expect(over).toContain(`farq +500${NBSP}`);
+    expect(renderReportForRole({ snapshot: base, role: "OWNER", locale: "ru", types: ["sales"] })).not.toContain("В кассе");
+    expect(renderReportForRole({ snapshot: base, role: "STOREKEEPER", locale: "ru" }) ?? "").not.toContain("В кассе");
+    // Старый снимок смены без сумм кассы — строки нет.
+    const old = renderReportForRole({ snapshot: { ...base, shift: { id: "s", openedAt: base.shift!.openedAt, closedAt: base.shift!.closedAt, cashier: "Shoxrux" } }, role: "OWNER", locale: "ru" })!;
+    expect(old).not.toContain("В кассе");
   });
 
   it("параллельная постановка по одной смене даёт один отчёт и одно сообщение", async () => {
