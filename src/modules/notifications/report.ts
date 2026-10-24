@@ -21,6 +21,7 @@ const displayDate = (isoDate: string): string => isoDate.split("-").reverse().jo
 // кладовщику — только «мало», администратору — без прибыли. Снимок наружу через API не отдаётся.
 export type TopProduct = { productId: string; name: string; unitCode: string; qty: string; amount: string };
 export type CashierRow = { userId: string; name: string; salesCount: number; revenue: string; refunds: string };
+export type ShiftInfo = { id: string; openedAt: string; closedAt: string; cashier: string };
 
 export type DailyReportSnapshot = {
   version: 1 | 2;
@@ -28,6 +29,8 @@ export type DailyReportSnapshot = {
   // Последний день периода; для недельного отчёта период — periodStart…reportDate.
   reportDate: string;
   periodStart?: string;
+  // Отчёт смены (D50): цифры только этой смены (продажи и возвраты, оформленные в ней), время по Ташкенту в заголовке.
+  shift?: ShiftInfo;
   generatedAt: string;
   salesCount: number;
   revenue: string;
@@ -51,14 +54,26 @@ export const CASHIERS_LIMIT = 10;
 
 // Продажи магазина за период [periodStart; reportDate] по Ташкенту, оплаты наличными и картой, за вычетом возвратов периода,
 // топ товаров, кассиры и прибыль (если себестоимость известна). Без periodStart — один день reportDate.
+// С shift — только продажи и возвраты этой смены (возврат относится к смене, в которой оформлен); «мало» — на момент снимка.
 export async function buildSnapshot(
   tx: TenantTx,
-  args: { storeId: string; storeName: string; reportDate: string; periodStart?: string; now?: Date },
+  args: {
+    storeId: string;
+    storeName: string;
+    reportDate: string;
+    periodStart?: string;
+    shift?: { id: string; openedAt: Date; closedAt: Date; cashier: string };
+    now?: Date;
+  },
 ): Promise<DailyReportSnapshot> {
-  const { storeId, storeName, reportDate } = args;
+  const { storeId, storeName, reportDate, shift } = args;
   const from = args.periodStart ?? reportDate;
-  const saleWhere = Prisma.sql`s.store_id = ${storeId}::uuid AND (s.created_at AT TIME ZONE 'Asia/Tashkent')::date BETWEEN ${from}::date AND ${reportDate}::date`;
-  const refundWhere = Prisma.sql`r.store_id = ${storeId}::uuid AND (r.created_at AT TIME ZONE 'Asia/Tashkent')::date BETWEEN ${from}::date AND ${reportDate}::date`;
+  const saleWhere = shift
+    ? Prisma.sql`s.store_id = ${storeId}::uuid AND s.shift_id = ${shift.id}::uuid`
+    : Prisma.sql`s.store_id = ${storeId}::uuid AND (s.created_at AT TIME ZONE 'Asia/Tashkent')::date BETWEEN ${from}::date AND ${reportDate}::date`;
+  const refundWhere = shift
+    ? Prisma.sql`r.store_id = ${storeId}::uuid AND r.shift_id = ${shift.id}::uuid`
+    : Prisma.sql`r.store_id = ${storeId}::uuid AND (r.created_at AT TIME ZONE 'Asia/Tashkent')::date BETWEEN ${from}::date AND ${reportDate}::date`;
 
   const totals = await tx.$queryRaw<{ cnt: bigint; total: Prisma.Decimal }[]>`
     SELECT count(*) AS cnt, COALESCE(sum(s.total), 0) AS total FROM sales s WHERE ${saleWhere}`;
@@ -136,6 +151,7 @@ export async function buildSnapshot(
     storeName,
     reportDate,
     ...(args.periodStart && args.periodStart !== reportDate ? { periodStart: args.periodStart } : {}),
+    ...(shift ? { shift: { id: shift.id, openedAt: shift.openedAt.toISOString(), closedAt: shift.closedAt.toISOString(), cashier: shift.cashier } } : {}),
     generatedAt: (args.now ?? new Date()).toISOString(),
     salesCount,
     revenue: (totals[0]?.total ?? zero).minus(refundsTotal).toFixed(2),
@@ -172,9 +188,17 @@ export function renderReportForRole(args: { snapshot: DailyReportSnapshot; role:
 
   const money = (v: string) => formatMoney(v, t("report.currency"));
   const time = tashkentTime(new Date(s.generatedAt));
-  const header = s.periodStart
-    ? t("report.headerPeriod", { from: displayDate(s.periodStart), to: date, store: s.storeName, time })
-    : t("report.header", { date, store: s.storeName, time });
+  const header = s.shift
+    ? t("report.headerShift", {
+        date,
+        from: tashkentTime(new Date(s.shift.openedAt)),
+        to: tashkentTime(new Date(s.shift.closedAt)),
+        store: s.storeName,
+        cashier: s.shift.cashier,
+      })
+    : s.periodStart
+      ? t("report.headerPeriod", { from: displayDate(s.periodStart), to: date, store: s.storeName, time })
+      : t("report.header", { date, store: s.storeName, time });
   const lines = [header];
   if (types.includes("sales")) {
     lines.push(t("report.sales", { count: s.salesCount }), t("report.revenue", { amount: money(s.revenue) }));

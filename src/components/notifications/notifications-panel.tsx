@@ -42,6 +42,8 @@ export function NotificationsPanel({
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<Message | null>(null);
   const [link, setLink] = useState<string | null>(null);
+  // Отключение — в два шага: случайное нажатие рядом с «Проверить» не должно снимать привязку.
+  const [confirmDisconnect, setConfirmDisconnect] = useState(false);
 
   async function act(method: string, path: string, body?: unknown, onOk?: (data: unknown) => void, okText?: string) {
     setPending(true);
@@ -110,12 +112,35 @@ export function NotificationsPanel({
               <Button type="button" size="lg" variant="outline" disabled={pending} onClick={() => act("POST", "/test", undefined, undefined, t("settings.testSent"))}>
                 {t("settings.test")}
               </Button>
-              <Button type="button" size="lg" variant="outline" disabled={pending} onClick={() => act("DELETE", "/telegram/link")}>
-                {t("settings.disconnect")}
-              </Button>
+              {!confirmDisconnect && (
+                <Button type="button" size="lg" variant="outline" disabled={pending} onClick={() => setConfirmDisconnect(true)}>
+                  {t("settings.disconnect")}
+                </Button>
+              )}
             </>
           )}
         </div>
+        {state.me.linked && confirmDisconnect && (
+          <div role="alertdialog" aria-labelledby="disconnect-confirm" className="flex flex-col gap-3 rounded-md border border-amber-300 bg-amber-50 p-3">
+            <p id="disconnect-confirm" className="text-base text-amber-900">
+              {t("settings.disconnectConfirm")}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                size="lg"
+                variant="destructive"
+                disabled={pending}
+                onClick={() => act("DELETE", "/telegram/link", undefined, () => setConfirmDisconnect(false))}
+              >
+                {t("settings.disconnectYes")}
+              </Button>
+              <Button type="button" size="lg" variant="outline" disabled={pending} onClick={() => setConfirmDisconnect(false)}>
+                {t("settings.disconnectCancel")}
+              </Button>
+            </div>
+          </div>
+        )}
         {link && (
           <div className="flex flex-col gap-1 rounded-md border p-3 text-sm">
             <a href={link} target="_blank" rel="noopener noreferrer" className="break-all underline underline-offset-4">

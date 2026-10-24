@@ -6,7 +6,8 @@ import { sanitizeError } from "./telegram";
 
 // Отчёты по расписанию: ежедневные и недельные, в заданное получателем время (Asia/Tashkent, UTC+5 без перехода на летнее).
 // Решение «пора ли» — чистая функция dueSlot (время подставляется, поэтому проверяется тестами);
-// постановка в очередь идемпотентна: снимок уникален по магазину, дню, виду и времени, сообщение — по снимку и получателю.
+// постановка в очередь идемпотентна: снимок уникален по магазину, дню, виду и времени (частичный индекс БД),
+// сообщение — по снимку и получателю.
 
 const TZ = "Asia/Tashkent";
 // Время отправки с 12:00 и позже — отчёт за сегодня; раньше — за вчерашний день (итоги, а не «пока ничего нет»).
@@ -74,8 +75,9 @@ export async function queueScheduledReport(c: ScheduleCandidate, slot: Slot, now
     });
     if (already) return "skipped";
 
-    const key = { storeId_reportDate_kind_slotMinutes: { storeId: c.storeId, reportDate, kind: slot.kind, slotMinutes: slot.slotMinutes } };
-    let report = await tx.dailyReport.findUnique({ where: key, select: { id: true } });
+    // Уникальность (магазин, дата, вид, время) — частичный индекс для DAILY/WEEKLY, поэтому findFirst, а не findUnique.
+    const key = { storeId: c.storeId, reportDate, kind: slot.kind, slotMinutes: slot.slotMinutes };
+    let report = await tx.dailyReport.findFirst({ where: key, select: { id: true } });
     if (!report) {
       const snapshot = await buildSnapshot(tx, { storeId: c.storeId, storeName: c.storeName, reportDate: slot.reportDay, periodStart: slot.periodStart, now });
       await tx.dailyReport.createMany({
@@ -92,7 +94,7 @@ export async function queueScheduledReport(c: ScheduleCandidate, slot: Slot, now
         ],
         skipDuplicates: true,
       });
-      report = await tx.dailyReport.findUniqueOrThrow({ where: key, select: { id: true } });
+      report = await tx.dailyReport.findFirstOrThrow({ where: key, select: { id: true } });
     }
     const inserted = await tx.notificationOutbox.createMany({ data: [{ tenantId: c.tenantId, reportId: report.id, userId: c.userId }], skipDuplicates: true });
     return inserted.count > 0 ? "queued" : "skipped";

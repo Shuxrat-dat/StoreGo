@@ -595,7 +595,9 @@ model DailyReport {
   store  Store                @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Restrict)
   outbox NotificationOutbox[]
 
-  @@unique([storeId, reportDate, kind, slotMinutes])
+  // Отчёт смены уникален по shiftId. Уникальность (storeId, reportDate, kind, slotMinutes) для DAILY и WEEKLY —
+  // частичный индекс только в миграции 20261029090000_shift_reports (Prisma частичные индексы не описывает).
+  @@unique([shiftId])
   @@unique([id, tenantId])
   @@map("daily_reports")
 }

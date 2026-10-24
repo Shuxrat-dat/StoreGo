@@ -230,17 +230,44 @@ describe("ежедневный отчёт: постановка в очеред�
     expect(report.snapshot.profit).toBe("44700.00");
   });
 
-  it("вторая смена в тот же день и повторное закрытие не создают отчёт заново", async () => {
+  it("каждая смена дня получает свой отчёт по своим цифрам; повторное закрытие отчёт не дублирует (D50)", async () => {
     await link(owner.tenantId, owner.userId, 1001);
-    const { shiftId } = await runDay(owner);
+    const { shiftId, milk } = await runDay(owner);
     expect(await reports()).toHaveLength(1);
     expect(await outbox()).toHaveLength(1);
-
     expect((await closeShift(owner.cookie, shiftId, "30000")).status).toBe(409);
-    const second = await openShift(owner.cookie);
-    expect((await closeShift(owner.cookie, second, "0")).status).toBe(200);
     expect(await reports()).toHaveLength(1);
-    expect(await outbox()).toHaveLength(1);
+
+    // Вторая смена: продажа 1 шт картой и возврат 1 шт молока из чека первой смены наличными.
+    const second = await openShift(owner.cookie);
+    await sell(owner.cookie, second, milk, "1", "CARD");
+    const firstSale = (await db.query("SELECT id FROM sales WHERE shift_id = $1 ORDER BY created_at LIMIT 1", [shiftId])).rows[0].id as string;
+    const items = await (await refundsGet(req("GET", `/api/v1/sales/${firstSale}/refunds`, owner.cookie), { params: Promise.resolve({ id: firstSale }) })).json();
+    const refund = await refundsPost(
+      req("POST", `/api/v1/sales/${firstSale}/refunds`, owner.cookie, {
+        clientUuid: randomUUID(),
+        shiftId: second,
+        reason: "Brak",
+        items: [{ saleItemId: items.items[0].saleItemId, qty: "1" }],
+        payments: [{ method: "CASH", amount: "15000.00" }],
+      }),
+      { params: Promise.resolve({ id: firstSale }) },
+    );
+    expect(refund.status).toBe(201);
+    expect((await closeShift(owner.cookie, second, "0")).status).toBe(200);
+
+    const rows = (await db.query("SELECT shift_id, snapshot FROM daily_reports")).rows as { shift_id: string; snapshot: DailyReportSnapshot }[];
+    expect(rows).toHaveLength(2);
+    const byShift = Object.fromEntries(rows.map((r) => [r.shift_id, r.snapshot]));
+    // Первая смена не изменилась; вторая — только свои продажи и возврат, оформленный в ней.
+    expect(byShift[shiftId]).toMatchObject({ salesCount: 2, revenue: "45000.00", cash: "30000.00", card: "15000.00" });
+    expect(byShift[shiftId].refundsCount).toBeUndefined();
+    expect(byShift[second]).toMatchObject({ salesCount: 1, revenue: "0.00", cash: "-15000.00", card: "15000.00", refundsCount: 1, refundsTotal: "15000.00" });
+    expect(byShift[second].shift).toMatchObject({ id: second, cashier: "Owner" });
+    expect(await outbox()).toHaveLength(2);
+
+    const text = renderReportForRole({ snapshot: byShift[second], role: "OWNER", locale: "ru" })!;
+    expect(text.split("\n")[0]).toMatch(/^Смена \d{2}\.\d{2}\.\d{4}, \d{2}:\d{2}–\d{2}:\d{2} · Магазин Барака · кассир Owner$/);
   });
 
   it("параллельная постановка по одной смене даёт один отчёт и одно сообщение", async () => {
@@ -454,7 +481,7 @@ describe("отправка", () => {
     await runDay(owner);
     const fake = new FakeTelegram();
     await dispatchDue(fake);
-    expect(fake.sent[0].text).toContain("hisoboti");
+    expect(fake.sent[0].text).toMatch(/^Smena .* kassir Owner/);
     expect(fake.sent[0].text).toContain("Tushum:");
   });
 });
