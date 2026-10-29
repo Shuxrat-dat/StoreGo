@@ -124,7 +124,7 @@ describe("страница-заставка launch.html", () => {
   it("ждёт /api/health, открывает кассу, проверяет порт, есть повтор и узбекский текст", () => {
     expect(html).toContain("/api/health");
     expect(html).toContain('mode: "no-cors"');
-    expect(html).toContain('location.replace(base + "/app/kassa")');
+    expect(html).toContain('location.replace(base + "/pos")');
     expect(html).toContain("\\d{2,5}");
     expect(html).toContain("Повторить");
     expect(html).toContain("Dastur ishga tushmoqda");

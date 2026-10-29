@@ -1,8 +1,8 @@
 import { can, type Actor } from "@/lib/permissions";
 
-// Разделы кабинета и кому они видны. Показываются только существующие страницы и только по праву роли:
+// Разделы кабинета и кому они видны. Касса — отдельное приложение (/pos, D66), в меню кабинета её нет. Показываются только существующие страницы и только по праву роли:
 // мёртвых пунктов нет. Права проверяются и на сервере; здесь — только показ.
-export type NavKey = "home" | "kassa" | "receipts" | "products" | "catalog" | "stock" | "staff" | "refunds" | "notifications" | "printer";
+export type NavKey = "home" | "receipts" | "products" | "catalog" | "stock" | "staff" | "refunds" | "notifications" | "printer";
 export type NavGroup = "work" | "accounting" | "admin";
 export type NavItem = { key: NavKey; href: string; group: NavGroup };
 
@@ -10,7 +10,6 @@ export const NAV_GROUPS: NavGroup[] = ["work", "accounting", "admin"];
 
 const ITEMS: (NavItem & { allowed: (a: Actor) => boolean })[] = [
   { key: "home", href: "/app", group: "work", allowed: () => true },
-  { key: "kassa", href: "/app/kassa", group: "work", allowed: (a) => can(a, "shift.manage") },
   { key: "receipts", href: "/app/receipts", group: "work", allowed: (a) => can(a, "revenue.view", { shiftOwnerId: a.id }) },
   { key: "products", href: "/app/products", group: "accounting", allowed: (a) => can(a, "catalog.view") },
   { key: "catalog", href: "/app/catalog", group: "accounting", allowed: (a) => can(a, "catalog.edit") },

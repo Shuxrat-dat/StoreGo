@@ -21,7 +21,7 @@ const startup = !process.argv.includes("--no-startup");
 
 function main() {
   if (process.platform !== "win32") {
-    console.log("Ярлыки создаются только в Windows. На Linux откройте http://localhost:3000/app/kassa в браузере в режиме приложения (chromium --app=…).");
+    console.log("Ярлыки создаются только в Windows. На Linux откройте http://localhost:3000/pos в браузере в режиме приложения (chromium --app=…).");
     return;
   }
   const env = process.env;

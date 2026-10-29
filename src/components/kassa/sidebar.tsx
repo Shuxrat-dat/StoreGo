@@ -1,17 +1,8 @@
 "use client";
 
-import {
-  House,
-  LogOut,
-  Package,
-  Receipt,
-  ShoppingCart,
-  Store,
-  Warehouse,
-  type LucideIcon,
-} from "lucide-react";
+import { LogOut, Receipt, ShoppingCart, Store, type LucideIcon } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import { postAuth } from "@/components/auth/api";
 import { StoreGoMark } from "@/components/brand/storego-logo";
@@ -23,13 +14,10 @@ import { formatTime } from "./time";
 
 type NavItem = { key: string; icon: LucideIcon; href?: string; hotkey: string };
 
-// Только разделы с готовой страницей. Чеки, клиенты, отчёты, сотрудники и настройки вернуть вместе с их страницами.
+// Приложение «Касса» (D66): только продажа и чеки. Разделов кабинета (товары, склад, настройки) здесь нет.
 const NAV: NavItem[] = [
-  { key: "home", icon: House, href: "/app", hotkey: "" },
-  { key: "kassa", icon: ShoppingCart, href: "/app/kassa", hotkey: "" },
-  { key: "receipts", icon: Receipt, href: "/app/receipts", hotkey: "" },
-  { key: "products", icon: Package, href: "/app/products", hotkey: "" },
-  { key: "stock", icon: Warehouse, href: "/app/stock", hotkey: "" },
+  { key: "kassa", icon: ShoppingCart, href: "/pos", hotkey: "" },
+  { key: "receipts", icon: Receipt, href: "/pos/receipts", hotkey: "" },
 ];
 
 export function Sidebar({
@@ -43,12 +31,14 @@ export function Sidebar({
   storeName: string;
   userName: string;
   shift: ShiftView | null;
-  onCloseShift: () => void;
-  receiptsCount: number;
-  onOpenReceipts: () => void;
+  // Кнопки смены есть только на экране продажи; на странице чеков их нет.
+  onCloseShift?: () => void;
+  receiptsCount?: number;
+  onOpenReceipts?: () => void;
 }) {
   const { t, locale } = useT();
   const router = useRouter();
+  const pathname = usePathname();
   const [pending, setPending] = useState(false);
 
   async function logout() {
@@ -70,7 +60,7 @@ export function Sidebar({
 
       <nav className="flex flex-1 flex-col gap-1 px-3" aria-label="StoreGo">
         {NAV.map(({ key, icon: Icon, href, hotkey }) => {
-          const active = key === "kassa";
+          const active = pathname === href;
           const cls = `flex h-11 items-center gap-3 rounded-xl px-3 text-sm font-medium transition-colors [@media(min-height:1000px)]:h-12 ${
             active ? "bg-pos-primary text-white" : "hover:bg-white/10 hover:text-white"
           }`;
@@ -146,23 +136,27 @@ export function Sidebar({
               <dd className="truncate font-semibold text-white">{shift?.registerName ?? "—"}</dd>
             </div>
           </dl>
-          <button
-            type="button"
-            onClick={onOpenReceipts}
-            disabled={!shift}
-            className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-lg border border-white/15 text-xs font-semibold text-white hover:bg-white/10 disabled:opacity-50 [@media(max-height:859px)]:mt-2"
-          >
-            <Receipt className="size-4" aria-hidden />
-            {t("pos.receipts.button", { count: receiptsCount })}
-          </button>
-          <button
-            type="button"
-            onClick={onCloseShift}
-            disabled={!shift}
-            className="mt-2 flex h-11 w-full items-center justify-center rounded-lg border border-white/15 text-xs font-semibold text-white hover:bg-white/10"
-          >
-            {t("pos.store.closeShift")}
-          </button>
+          {onOpenReceipts && (
+            <button
+              type="button"
+              onClick={onOpenReceipts}
+              disabled={!shift}
+              className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-lg border border-white/15 text-xs font-semibold text-white hover:bg-white/10 disabled:opacity-50 [@media(max-height:859px)]:mt-2"
+            >
+              <Receipt className="size-4" aria-hidden />
+              {t("pos.receipts.button", { count: receiptsCount ?? 0 })}
+            </button>
+          )}
+          {onCloseShift && (
+            <button
+              type="button"
+              onClick={onCloseShift}
+              disabled={!shift}
+              className="mt-2 flex h-11 w-full items-center justify-center rounded-lg border border-white/15 text-xs font-semibold text-white hover:bg-white/10"
+            >
+              {t("pos.store.closeShift")}
+            </button>
+          )}
         </div>
       </div>
     </aside>

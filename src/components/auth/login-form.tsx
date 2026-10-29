@@ -9,7 +9,8 @@ import { normalizeLogin } from "@/modules/auth/schema";
 import { postAuth } from "./api";
 import { FormField } from "./form-field";
 
-export function LoginForm({ showRegister = true }: { showRegister?: boolean }) {
+// returnTo — проверенный адрес возврата (ярлык кассы ведёт на /pos); без него «/» отправит по роли.
+export function LoginForm({ showRegister = true, returnTo = null }: { showRegister?: boolean; returnTo?: string | null }) {
   const router = useRouter();
   const { t } = useT();
   const [login, setLogin] = useState("");
@@ -28,7 +29,7 @@ export function LoginForm({ showRegister = true }: { showRegister?: boolean }) {
     setPending(true);
     const result = await postAuth("login", { login, password });
     if (result.ok) {
-      router.replace("/app");
+      router.replace(returnTo ?? "/");
       router.refresh();
       return;
     }

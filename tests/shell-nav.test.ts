@@ -7,18 +7,20 @@ const keys = (role: Role) => navFor({ id: `${role}-1`, role }).map((i) => i.key)
 
 describe("разделы кабинета по ролям", () => {
   it("владелец видит всё", () => {
-    expect(keys("OWNER")).toEqual(["home", "kassa", "receipts", "products", "catalog", "stock", "staff", "refunds", "notifications", "printer"]);
+    expect(keys("OWNER")).toEqual(["home", "receipts", "products", "catalog", "stock", "staff", "refunds", "notifications", "printer"]);
   });
 
   it("администратор: всё, кроме прав на возвраты", () => {
-    expect(keys("ADMIN")).toEqual(["home", "kassa", "receipts", "products", "catalog", "stock", "staff", "notifications", "printer"]);
+    expect(keys("ADMIN")).toEqual(["home", "receipts", "products", "catalog", "stock", "staff", "notifications", "printer"]);
   });
 
-  it("кассир: касса, свои чеки, товары; без склада, сотрудников и настроек", () => {
-    expect(keys("CASHIER")).toEqual(["home", "kassa", "receipts", "products"]);
+  it("касса — отдельное приложение: в меню кабинета её нет ни у одной роли", () => {
+    for (const role of ["OWNER", "ADMIN", "STOREKEEPER", "CASHIER"] as const) {
+      expect(navFor({ id: `${role}-1`, role }).some((i) => i.href.startsWith("/pos") || i.href === "/app/kassa")).toBe(false);
+    }
   });
 
-  it("кладовщик: товары, склад, Telegram; без кассы и чеков", () => {
+  it("кладовщик: товары, склад, Telegram; без чеков", () => {
     expect(keys("STOREKEEPER")).toEqual(["home", "products", "stock", "notifications"]);
   });
 

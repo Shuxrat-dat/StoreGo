@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { formatTime } from "@/components/kassa/time";
 import { navFor } from "@/components/shell/nav";
+import { POS_HOME } from "@/lib/app-home";
 import { NAV_ICONS } from "@/components/shell/nav-icons";
 import type { MessageKey } from "@/lib/i18n/messages";
 import { getT } from "@/lib/i18n/server";
@@ -46,7 +47,7 @@ export default async function AppHomePage() {
                 </div>
               </div>
               <p className="text-sm text-pos-muted">{shift ? ts("home.shift.register", { name: shift.registerName }) : ts("home.shift.closedHint")}</p>
-              <Link href="/app/kassa" className="inline-flex h-11 items-center gap-2 self-start rounded-xl bg-pos-primary px-4 text-sm font-semibold text-white hover:brightness-110">
+              <Link href={POS_HOME} target="_blank" className="inline-flex h-11 items-center gap-2 self-start rounded-xl bg-pos-primary px-4 text-sm font-semibold text-white hover:brightness-110">
                 {ts("home.shift.go")}
                 <ArrowRight className="size-4" aria-hidden />
               </Link>
@@ -88,8 +89,8 @@ export default async function AppHomePage() {
                     <Icon className="size-6" aria-hidden />
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block font-semibold">{ts(`nav.${item.key}` as "nav.kassa")}</span>
-                    <span className="block text-sm text-pos-muted">{ts(`tile.${item.key}` as "tile.kassa")}</span>
+                    <span className="block font-semibold">{ts(`nav.${item.key}` as "nav.home")}</span>
+                    <span className="block text-sm text-pos-muted">{ts(`tile.${item.key}` as "tile.receipts")}</span>
                   </span>
                   <ArrowRight className="size-4 shrink-0 text-pos-muted transition group-hover:translate-x-0.5 group-hover:text-pos-primary" aria-hidden />
                 </Link>

@@ -36,9 +36,6 @@ export function OfficeShell({
   const [langPending, startLang] = useTransition();
   const [logoutPending, setLogoutPending] = useState(false);
 
-  // Экран кассы занимает весь экран и имеет свою панель.
-  if (pathname.startsWith("/app/kassa")) return <>{children}</>;
-
   function chooseLocale(next: Locale) {
     startLang(async () => {
       await setLocale(next);
