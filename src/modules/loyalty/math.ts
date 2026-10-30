@@ -46,3 +46,17 @@ export function accrualReversalFor(r: RefundShare & { accrued: number; alreadyRe
   if (r.accrued <= 0 || left === 0) return 0;
   return exhausts(r) ? left : Math.min(left, proportional(r.accrued, r.refundTotal, r.saleTotal));
 }
+
+// Начисление с учётом ускорителей (K2b). Множитель строки — в десятых долях (×2 = 20, ×1,5 = 15, без ускорителя = 10).
+// Часть чека, оплаченная монетами, уменьшает начисление пропорционально по всем строкам:
+// floor(moneyPaid × Σ(сумма строки × множитель) × процент / (сумма чека × 100)). Без ускорителей совпадает с accrualFor.
+export function accrualForLines(a: {
+  lines: { lineTotal: number; multiplierTenths: number }[];
+  moneyPaid: number;
+  accrualPercent: number | string;
+}): number {
+  const total = a.lines.reduce((s, l) => s + l.lineTotal, 0);
+  if (a.moneyPaid <= 0 || total <= 0) return 0;
+  const weighted = a.lines.reduce((s, l) => s + BigInt(l.lineTotal) * BigInt(l.multiplierTenths), BigInt(0));
+  return Number((BigInt(a.moneyPaid) * weighted * basisPoints(a.accrualPercent)) / (BigInt(total) * BigInt(10) * BP));
+}

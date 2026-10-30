@@ -91,5 +91,8 @@ erDiagram
 ## Монеты клиентов (K2a) — с `tenant_id` и RLS
 `payment_method` получил значение `COINS`. `customers.coins_balance` (целое, CHECK ≥ 0) меняется только вместе со строкой журнала в одной транзакции под блокировкой строки клиента. `loyalty_settings` (одна строка на магазин: `accrual_percent`, `max_redeem_percent` 0–100, `welcome_coins`; нет строки — всё 0). `coin_ledger` (customer_id, type = ACCRUAL/REDEEM/WELCOME/REFUND_RETURN/REFUND_REVERSAL/ADJUST, amount со знаком ≠ 0, sale_id, refund_id, note — для ADJUST обязательна, created_by): приложению запрещены UPDATE и DELETE. `refund_payments` с методом COINS — монеты, возвращённые клиенту.
 
+## Ускорители монет (K2b) — с `tenant_id` и RLS
+`coin_boosters` (title 1–100, multiplier 1.1–10.0 с одним знаком, starts_on и ends_on — даты включительно по Ташкенту, ends_on ≥ starts_on, is_active), `coin_booster_products` (booster_id, product_id; составные FK на (id, tenant_id), товар не удаляется, пока на него ссылается ускоритель). Ускорители не удаляются.
+
 ## Заложено на будущее (в демо не реализуем)
 Batch (партии, сроки), SerialNumber (IMEI), ProductVariant, LoyaltyAccount, Expense, Branch-перемещения, Subscription.

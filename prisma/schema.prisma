@@ -52,6 +52,8 @@ model Tenant {
   customers              Customer[]
   loyaltySettings        LoyaltySettings?
   coinLedger             CoinLedger[]
+  coinBoosters           CoinBooster[]
+  coinBoosterProducts    CoinBoosterProduct[]
   @@map("tenants")
 }
 
@@ -207,6 +209,7 @@ model Product {
 
   refundItems    RefundItem[]
   image          ProductImage?
+  boosterProducts CoinBoosterProduct[]
   @@unique([id, tenantId])
   @@index([tenantId, name])
   @@map("products")
@@ -792,4 +795,38 @@ model CoinLedger {
   @@index([customerId, createdAt])
   @@index([saleId])
   @@map("coin_ledger")
+}
+
+// Ускоритель монет (K2b, D70): множитель начисления на выбранные товары в датах с ... по ... включительно (Ташкент).
+model CoinBooster {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  title      String
+  multiplier Decimal  @db.Decimal(3, 1)
+  startsOn   DateTime @map("starts_on") @db.Date
+  endsOn     DateTime @map("ends_on") @db.Date
+  isActive   Boolean  @default(true) @map("is_active")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant   Tenant                @relation(fields: [tenantId], references: [id])
+  products CoinBoosterProduct[]
+
+  @@unique([id, tenantId])
+  @@index([tenantId, startsOn, endsOn])
+  @@map("coin_boosters")
+}
+
+model CoinBoosterProduct {
+  boosterId String @map("booster_id") @db.Uuid
+  productId String @map("product_id") @db.Uuid
+  tenantId  String @map("tenant_id") @db.Uuid
+
+  tenant  Tenant      @relation(fields: [tenantId], references: [id])
+  booster CoinBooster @relation(fields: [boosterId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  product Product     @relation(fields: [productId, tenantId], references: [id, tenantId], onDelete: Restrict)
+
+  @@id([boosterId, productId])
+  @@index([tenantId, productId])
+  @@map("coin_booster_products")
 }

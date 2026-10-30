@@ -160,7 +160,7 @@ export async function createSale(actor: CurrentUser, raw: unknown) {
         data: input.payments.map((p) => ({ tenantId: actor.tenantId, saleId: sale.id, method: p.method, amount: p.amount })),
       });
       const loyalty = input.customerId
-        ? await applySaleLoyalty(tx, { actor, saleId: sale.id, customerId: input.customerId, total, coinsPaid: coinsPaid.toNumber() })
+        ? await applySaleLoyalty(tx, { actor, saleId: sale.id, customerId: input.customerId, total, coinsPaid: coinsPaid.toNumber(), lines: lines.map((l) => ({ productId: l.productId, lineTotal: l.lineTotal })) })
         : null;
       for (const l of lines) {
         await applyMovement(tx, {

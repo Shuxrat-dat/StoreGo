@@ -5,7 +5,8 @@ import { withTenant, type TenantTx } from "@/lib/tenant-context";
 import type { CurrentUser } from "@/modules/auth/service";
 import { customerIdSchema } from "@/modules/customers/schema";
 import { assertTenantFeature } from "@/modules/tenants/service";
-import { accrualFor, accrualReversalFor, maxRedeemCoins } from "./math";
+import { activeBoosters } from "./boosters";
+import { accrualForLines, accrualReversalFor, maxRedeemCoins } from "./math";
 import { adjustCoinsSchema, updateLoyaltySettingsSchema } from "./schema";
 
 // Монеты клиентов (K2a, D69), тариф BUSINESS и выше. Монета = 1 сум, целые числа. Баланс — customers.coins_balance,
@@ -75,7 +76,7 @@ export type SaleLoyalty = { redeemed: number; accrued: number; welcome: number; 
 // coinsPaid — часть чека, оплаченная монетами. Начисление считается с суммы, оплаченной деньгами.
 export async function applySaleLoyalty(
   tx: TenantTx,
-  a: { actor: CurrentUser; saleId: string; customerId: string; total: Prisma.Decimal; coinsPaid: number },
+  a: { actor: CurrentUser; saleId: string; customerId: string; total: Prisma.Decimal; coinsPaid: number; lines: { productId: string; lineTotal: Prisma.Decimal }[] },
 ): Promise<SaleLoyalty> {
   const { actor, saleId, customerId, coinsPaid } = a;
   const total = a.total.toNumber();
@@ -91,8 +92,17 @@ export async function applySaleLoyalty(
   }
 
   const moneyPaid = total - coinsPaid;
-  const accrued = accrualFor(moneyPaid, settings.accrualPercent.toFixed(2));
-  balance = await post(tx, { ...base, type: "ACCRUAL", amount: accrued }, balance);
+  // Ускорители (K2b): у строк с товарами-ускорителями процент умножается на множитель. Без ускорителей расчёт прежний.
+  const boosters = await activeBoosters(tx, [...new Set(a.lines.map((l) => l.productId))]);
+  const accrued = accrualForLines({
+    lines: a.lines.map((l) => ({ lineTotal: l.lineTotal.toNumber(), multiplierTenths: boosters.get(l.productId)?.multiplierTenths ?? 10 })),
+    moneyPaid,
+    accrualPercent: settings.accrualPercent.toFixed(2),
+  });
+  // В истории монет видно, какие ускорители сработали, например «×2 Молочная неделя».
+  const used = [...new Map(a.lines.flatMap((l) => (boosters.has(l.productId) ? [[boosters.get(l.productId)!.title, boosters.get(l.productId)!.multiplierTenths] as const] : []))).entries()];
+  const note = accrued > 0 && used.length > 0 ? used.map(([title, tenths]) => `×${tenths / 10} ${title}`).join(", ").slice(0, 200) : undefined;
+  balance = await post(tx, { ...base, type: "ACCRUAL", amount: accrued, note }, balance);
 
   // Приветственные: один раз, при первой покупке клиента с оплатой деньгами (не при заведении в базу).
   let welcome = 0;
