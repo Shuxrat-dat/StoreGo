@@ -46,7 +46,8 @@ export function StaffPanel({
   const [message, setMessage] = useState<Message | null>(null);
   const [pending, setPending] = useState(false);
 
-  function errorText(status: number, code: string | undefined, text: string): string {
+  function errorText(status: number, code: string | undefined, text: string, reason?: string): string {
+    if (code === "CONFLICT" && reason === "PLAN_LIMIT") return t("error.planLimit");
     if (code === "CONFLICT") return t("error.taken");
     if (code === "FORBIDDEN") return t("error.forbidden");
     if (code === "NOT_FOUND") return t("error.notFound");
@@ -71,7 +72,7 @@ export function StaffPanel({
         return true;
       }
       const data = await res.json().catch(() => null);
-      setMessage({ ok: false, text: errorText(res.status, data?.error?.code, String(data?.error?.message ?? "")) });
+      setMessage({ ok: false, text: errorText(res.status, data?.error?.code, String(data?.error?.message ?? ""), data?.error?.details?.reason) });
     } catch {
       setMessage({ ok: false, text: t("error.network") });
     }

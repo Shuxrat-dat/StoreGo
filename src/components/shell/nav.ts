@@ -2,7 +2,7 @@ import { can, type Actor } from "@/lib/permissions";
 
 // Разделы кабинета и кому они видны. Касса — отдельное приложение (/pos, D66), в меню кабинета её нет. Показываются только существующие страницы и только по праву роли:
 // мёртвых пунктов нет. Права проверяются и на сервере; здесь — только показ.
-export type NavKey = "home" | "receipts" | "products" | "catalog" | "stock" | "staff" | "refunds" | "notifications" | "printer";
+export type NavKey = "home" | "receipts" | "products" | "catalog" | "stock" | "staff" | "refunds" | "notifications" | "printer" | "plan";
 export type NavGroup = "work" | "accounting" | "admin";
 export type NavItem = { key: NavKey; href: string; group: NavGroup };
 
@@ -18,6 +18,7 @@ const ITEMS: (NavItem & { allowed: (a: Actor) => boolean })[] = [
   { key: "refunds", href: "/app/settings/refunds", group: "admin", allowed: (a) => a.role === "OWNER" },
   { key: "notifications", href: "/app/settings/notifications", group: "admin", allowed: (a) => can(a, "notifications.manage") || a.role === "STOREKEEPER" },
   { key: "printer", href: "/app/settings/printer", group: "admin", allowed: (a) => can(a, "printer.manage") },
+  { key: "plan", href: "/app/settings/plan", group: "admin", allowed: (a) => can(a, "users.manage", { targetRole: "CASHIER" }) },
 ];
 
 export function navFor(actor: Actor): NavItem[] {

@@ -1,7 +1,8 @@
 import type { Role } from "@/generated/prisma/client";
 import { AppError } from "@/lib/errors";
 import { assertCan, can } from "@/lib/permissions";
-import { withTenant } from "@/lib/tenant-context";
+import { assertWithinLimit, normalizePlan } from "@/lib/plans";
+import { withTenant, type TenantTx } from "@/lib/tenant-context";
 import { hashPassword, type CurrentUser } from "@/modules/auth/service";
 import { createStaffSchema, staffIdSchema, updateStaffSchema } from "./schema";
 
@@ -10,6 +11,14 @@ type Row = { id: string; login: string; fullName: string; role: Role; isActive: 
 
 const isUniqueViolation = (e: unknown) =>
   (typeof e === "object" && e !== null && (e as { code?: string }).code === "P2002") || String(e).includes("users_login_key");
+
+// Лимит активных сотрудников по тарифу (владелец считается). Строка магазина блокируется до конца транзакции,
+// чтобы два одновременных запроса не обошли лимит.
+async function assertStaffSlot(tx: TenantTx, tenantId: string) {
+  const rows = await tx.$queryRaw<{ plan: string }[]>`SELECT plan FROM tenants WHERE id = ${tenantId}::uuid FOR UPDATE`;
+  const active = await tx.user.count({ where: { isActive: true } });
+  assertWithinLimit(normalizePlan(rows[0]?.plan), "staff", active);
+}
 
 // Можно ли этому пользователю управлять сотрудником: не собой, не владельцем, и по матрице users.manage.
 function manageable(actor: CurrentUser, row: Pick<Row, "id" | "role">): boolean {
@@ -51,12 +60,13 @@ export async function createStaff(actor: CurrentUser, raw: unknown) {
   const storeId = actor.storeId;
   const passwordHash = await hashPassword(input.password);
   try {
-    const row = await withTenant(actor.tenantId, (tx) =>
-      tx.user.create({
+    const row = await withTenant(actor.tenantId, async (tx) => {
+      await assertStaffSlot(tx, actor.tenantId);
+      return tx.user.create({
         data: { tenantId: actor.tenantId, storeId, login: input.login, passwordHash, fullName: input.fullName, role: input.role },
         select,
-      }),
-    );
+      });
+    });
     return toDto(actor, row);
   } catch (e) {
     if (isUniqueViolation(e)) throw new AppError("CONFLICT", "Login is already taken");
@@ -77,6 +87,9 @@ export async function updateStaff(actor: CurrentUser, rawId: string, raw: unknow
     if (target.role === "OWNER") throw new AppError("FORBIDDEN", "Cannot modify the owner");
     assertCan(actor, "users.manage", { targetRole: target.role });
     if (input.role !== undefined && actor.role !== "OWNER") throw new AppError("FORBIDDEN", "Only the owner can change roles");
+
+    // Включить отключённого сотрудника можно, только если в тарифе есть место.
+    if (input.isActive === true && !target.isActive) await assertStaffSlot(tx, actor.tenantId);
 
     const row = await tx.user.update({
       where: { id },

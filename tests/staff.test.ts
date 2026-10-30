@@ -36,6 +36,8 @@ async function registerOwner(login: string) {
   );
   expect(res.status).toBe(201);
   const { user } = await res.json();
+  // Эти тесты проверяют права ролей, а не тарифы: PRO без лимита сотрудников (лимиты — tests/plans.test.ts).
+  await db.query("UPDATE tenants SET plan = 'PRO' WHERE id = $1", [user.tenantId]);
   return { cookie: res.headers.get("set-cookie")!.split(";")[0], tenantId: user.tenantId as string, id: user.id as string };
 }
 
