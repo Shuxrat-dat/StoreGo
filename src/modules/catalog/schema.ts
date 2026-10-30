@@ -24,7 +24,8 @@ export const createUnitSchema = z.object({
   allowsFraction: z.boolean().default(false),
 });
 
-// Фото товара — только локальный файл из public/products (совпадает с CHECK в БД).
+// Фото товара через JSON API — только демо-файл из public/products. Загруженное фото (/api/v1/product-images/<id>)
+// ставит только image-service.ts (D65); CHECK в БД разрешает оба вида.
 export const IMAGE_URL_PATTERN = /^\/products\/[A-Za-z0-9_-]+\.(jpg|jpeg|png|webp)$/;
 const imageUrl = z.string().regex(IMAGE_URL_PATTERN, "Image must be a file in /products/");
 

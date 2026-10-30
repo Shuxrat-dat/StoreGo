@@ -48,6 +48,7 @@ model Tenant {
   refunds                Refund[]
   refundItems            RefundItem[]
   refundPayments         RefundPayment[]
+  productImages          ProductImage[]
   @@map("tenants")
 }
 
@@ -187,7 +188,7 @@ model Product {
   // Минимальный остаток: когда остаток не больше него, товар попадает в список «мало на складе». 0 — не контролировать.
   minStock   Decimal  @default(0) @map("min_stock") @db.Decimal(14, 3)
   isActive   Boolean  @default(true) @map("is_active")
-  // Только локальный файл из public/products (CHECK в БД, миграция product_image).
+  // Демо-файл из public/products или загруженное фото /api/v1/product-images/<id> (CHECK в БД, миграции product_image, product_images).
   imageUrl   String?  @map("image_url")
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -202,6 +203,7 @@ model Product {
   saleItems      SaleItem[]
 
   refundItems    RefundItem[]
+  image          ProductImage?
   @@unique([id, tenantId])
   @@index([tenantId, name])
   @@map("products")
@@ -700,4 +702,26 @@ model RefundPayment {
 
   @@index([refundId])
   @@map("refund_payments")
+}
+
+// Загруженное фото товара (T28, D65): WebP после обработки на сервере, одно на товар.
+model ProductImage {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  productId   String   @map("product_id") @db.Uuid
+  contentType String   @map("content_type")
+  data        Bytes
+  byteSize    Int      @map("byte_size")
+  width       Int
+  height      Int
+  sha256      String
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id])
+  product Product @relation(fields: [productId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  // Одно фото на товар (id товара уникален и так; пара нужна для составного FK).
+  @@unique([productId, tenantId])
+  @@index([tenantId])
+  @@map("product_images")
 }

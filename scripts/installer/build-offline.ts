@@ -68,6 +68,8 @@ function main() {
   writeFileSync(stagePkgFile, JSON.stringify(stagePkg, null, 2));
   sh("npm.cmd", ["install", "--omit=dev", "--no-audit", "--no-fund"], app);
   if (!existsSync(path.join(app, "node_modules", "tsx", "dist", "cli.mjs"))) throw new Error("tsx не установился в node_modules.");
+  // Фото товаров (T28) обрабатывает sharp; его библиотека для Windows x64 ставится отдельным пакетом и без неё загрузка фото падает.
+  if (!existsSync(path.join(app, "node_modules", "@img", "sharp-win32-x64"))) throw new Error("sharp для Windows x64 не установился в node_modules.");
 
   console.log("3/6 Node.js и PostgreSQL");
   const unpack = path.join(stage, "unpack");

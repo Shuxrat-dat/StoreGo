@@ -28,6 +28,9 @@ export function ProductThumb({
           alt={name}
           fill
           sizes={sizes}
+          // Загруженное фото отдаётся только после входа, а оптимизатор Next.js запрашивает его без cookie (401).
+          // Сервер уже уменьшил его до 800 px WebP (D65), поэтому показываем как есть.
+          unoptimized={src.startsWith("/api/")}
           className="object-cover"
           onError={() => setFailed(true)}
         />

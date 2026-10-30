@@ -1,5 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 import { ProductForm } from "@/components/catalog/product-form";
+import { ProductPhoto } from "@/components/catalog/product-photo";
 import { Card, PageBody } from "@/components/ui/page";
 import { AppError } from "@/lib/errors";
 import { getStockAlertT } from "@/lib/i18n/stockalert-server";
@@ -31,6 +32,9 @@ export default async function EditProductPage({ params }: PageProps<"/app/produc
         product={product}
         minStockLabels={{ label: ta("minStock.label"), hint: ta("minStock.hint"), error: ta("minStock.error") }}
       />
+      </Card>
+      <Card>
+        <ProductPhoto productId={product.id} name={product.name} imageUrl={product.imageUrl} />
       </Card>
     </PageBody>
   );

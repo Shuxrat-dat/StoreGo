@@ -203,6 +203,8 @@ export async function updateProduct(actor: CurrentUser, rawId: unknown, raw: unk
     if (input.categoryId && !(await findCategory(tx, input.categoryId))) {
       throw new AppError("VALIDATION_ERROR", "Unknown category");
     }
+    // Адрес фото из API — только демо-файл (schema.ts); загруженное фото при этом удаляется (D65).
+    if (input.imageUrl !== undefined) await tx.productImage.deleteMany({ where: { productId: id } });
     return tx.product.update({ where: { id }, data: input, select: productSelect(includeCost) });
   });
   return toProductDto(row as ProductRow);

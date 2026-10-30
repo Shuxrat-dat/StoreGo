@@ -2,6 +2,7 @@ import { Package, Search } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { buttonVariants } from "@/components/ui/button";
+import { ProductThumb } from "@/components/kassa/product-thumb";
 import { Badge, Card, EmptyState, PageBody, PageHeader } from "@/components/ui/page";
 import { formatMoney } from "@/lib/format";
 import { getT } from "@/lib/i18n/server";
@@ -72,7 +73,8 @@ export default async function ProductsPage({ searchParams }: PageProps<"/app/pro
           {result.items.map((p) => (
             <li key={p.id} className="flex flex-col gap-3 rounded-2xl border border-pos-line bg-white p-4 shadow-pos-card">
               <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
+                <ProductThumb name={p.name} src={p.imageUrl} sizes="56px" className="size-14 rounded-lg" letterClass="text-xl" />
+                <div className="min-w-0 flex-1">
                   <p className="font-semibold">{p.name}</p>
                   <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                     <Badge>{unit(p.unitCode)}</Badge>
