@@ -1,6 +1,6 @@
 "use client";
 
-import { Globe, LogOut, Menu, Store, X } from "lucide-react";
+import { Globe, Lock, LogOut, Menu, Store, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState, useTransition, type ReactNode } from "react";
@@ -90,6 +90,12 @@ export function OfficeShell({
                       >
                         <Icon className="size-[18px] shrink-0" aria-hidden />
                         <span className="truncate">{t(`nav.${item.key}`)}</span>
+                        {item.locked && (
+                          <span className="ml-auto flex shrink-0 items-center gap-1 rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-semibold text-pos-nav-ink">
+                            <Lock className="size-3" aria-hidden />
+                            {t("plan.locked", { plan: item.locked })}
+                          </span>
+                        )}
                       </Link>
                     </li>
                   );

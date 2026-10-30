@@ -9,6 +9,7 @@ import { BottomStrip } from "./bottom-strip";
 import { addToCart, changeQty, qtyToApi, setQty, type CartLine } from "./cart";
 import { CartPanel, type PaymentPlan } from "./cart-panel";
 import { Catalog, matchesQuery } from "./catalog";
+import { CustomerPicker, type CustomerChoice } from "./customer-picker";
 import { ReceiptDialog } from "./receipt-dialog";
 import { newClientUuid, postSale, type ReceiptView } from "./sale-api";
 import { EMPTY_CAPTURE, feedKey, isEditableTarget } from "./scan-capture";
@@ -31,6 +32,7 @@ export function KassaScreen({
   categories,
   recentSales,
   directPrint,
+  customersEnabled,
 }: {
   storeName: string;
   userId: string;
@@ -43,6 +45,8 @@ export function KassaScreen({
   recentSales: ReceiptView[];
   // Прямая печать на принтер включена в настройках сервера (PRINTER_MODE).
   directPrint: boolean;
+  // Тариф с клиентской базой и право на клиентов: на кассе есть выбор клиента чека (K1).
+  customersEnabled: boolean;
 }) {
   const { t } = useT();
   const router = useRouter();
@@ -52,6 +56,7 @@ export function KassaScreen({
   const [closing, setClosing] = useState(false);
   const [query, setQuery] = useState("");
   const [lines, setLines] = useState<CartLine[]>([]);
+  const [customer, setCustomer] = useState<CustomerChoice | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string>();
   // Сессия истекла: поверх кассы окно входа, корзина и смена остаются как были.
@@ -115,6 +120,7 @@ export function KassaScreen({
     const result = await postSale({
       clientUuid,
       shiftId: shift.id,
+      customerId: customer?.id ?? null,
       items: lines.flatMap((l) => {
         const p = byId.get(l.productId);
         return p ? [{ productId: p.id, qty: qtyToApi(l.qtyMilli), unitPrice: p.salePrice }] : [];
@@ -126,6 +132,7 @@ export function KassaScreen({
       pendingUuid.current = null;
       setDone({ receipt: result.receipt, change: plan.change });
       setLines([]);
+      setCustomer(null);
       setSaleCount((c) => c + 1);
       router.refresh();
       return;
@@ -221,6 +228,19 @@ export function KassaScreen({
             onRemove={(id) => updateLines((cur) => cur.filter((l) => l.productId !== id))}
             onClear={() => updateLines(() => [])}
             onPay={pay}
+            customerSlot={
+              customersEnabled && (
+                <CustomerPicker
+                  customer={customer}
+                  disabled={paying}
+                  onChange={(c) => {
+                    // Состав чека изменился: повтор после сбоя получает новый clientUuid.
+                    pendingUuid.current = null;
+                    setCustomer(c);
+                  }}
+                />
+              )
+            }
           />
         </div>
         {/* Без открытой смены продавать нельзя: рабочая область закрыта окном открытия смены. */}

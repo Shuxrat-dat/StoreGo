@@ -1,4 +1,4 @@
-import { Bell, Crown, House, Package, Printer, Receipt, ShieldCheck, Tags, Users, Warehouse, type LucideIcon } from "lucide-react";
+import { Bell, Contact, Crown, House, Package, Printer, Receipt, ShieldCheck, Tags, Users, Warehouse, type LucideIcon } from "lucide-react";
 import type { NavKey } from "./nav";
 
 export const NAV_ICONS: Record<NavKey, LucideIcon> = {
@@ -7,6 +7,7 @@ export const NAV_ICONS: Record<NavKey, LucideIcon> = {
   products: Package,
   catalog: Tags,
   stock: Warehouse,
+  customers: Contact,
   staff: Users,
   refunds: ShieldCheck,
   notifications: Bell,

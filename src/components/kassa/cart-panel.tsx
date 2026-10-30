@@ -95,6 +95,7 @@ export function CartPanel({
   onRemove,
   onClear,
   onPay,
+  customerSlot,
 }: {
   lines: CartLine[];
   byId: Map<string, PosProduct>;
@@ -104,6 +105,8 @@ export function CartPanel({
   onRemove: (productId: string) => void;
   onClear: () => void;
   onPay: (plan: PaymentPlan) => void;
+  // Выбор клиента чека (K1); есть только на тарифе с клиентской базой.
+  customerSlot?: React.ReactNode;
 }) {
   const { t, unit } = useT();
   const [method, setMethod] = useState<PayMethod>("cash");
@@ -181,6 +184,7 @@ export function CartPanel({
           {t("pos.cart.clear")}
         </button>
       </div>
+      {customerSlot}
 
       <ul className="min-h-[96px] flex-1 divide-y divide-pos-line overflow-y-auto px-4">
         {rows.length === 0 && (

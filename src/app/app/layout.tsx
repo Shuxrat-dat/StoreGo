@@ -5,6 +5,7 @@ import { canUseOffice, POS_HOME } from "@/lib/app-home";
 import type { MessageKey } from "@/lib/i18n/messages";
 import { getT } from "@/lib/i18n/server";
 import { getSessionUser } from "@/lib/session";
+import { getPlanOf } from "@/modules/tenants/service";
 
 // Общая оболочка кабинета: панель слева. Касса — отдельное приложение /pos со своей оболочкой.
 export default async function AppLayout({ children }: LayoutProps<"/app">) {
@@ -13,10 +14,11 @@ export default async function AppLayout({ children }: LayoutProps<"/app">) {
   // Кассир работает только в приложении «Касса» (D66).
   if (!canUseOffice(user)) redirect(POS_HOME);
   const { t, locale } = await getT();
+  const plan = await getPlanOf(user);
   return (
     <OfficeShell
       locale={locale}
-      items={navFor(user)}
+      items={navFor(user, plan)}
       userName={user.fullName}
       roleLabel={t(`role.${user.role}` as MessageKey)}
       storeName={user.storeName ?? ""}

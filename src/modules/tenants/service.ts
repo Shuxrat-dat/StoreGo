@@ -1,6 +1,6 @@
 import { assertCan } from "@/lib/permissions";
-import { FEATURES, hasFeature, limitFor, normalizePlan, PLANS, type Feature } from "@/lib/plans";
-import { withTenant } from "@/lib/tenant-context";
+import { assertFeature, FEATURES, hasFeature, limitFor, normalizePlan, PLANS, type Feature, type Plan } from "@/lib/plans";
+import { withTenant, type TenantTx } from "@/lib/tenant-context";
 import type { CurrentUser } from "@/modules/auth/service";
 
 // Страница «Тариф» (T7b): текущий тариф, лимиты и сколько уже занято. Видят владелец и администратор.
@@ -25,4 +25,20 @@ export async function getPlanSummary(actor: CurrentUser) {
     })),
     usage: { staff, registers },
   };
+}
+
+// Тариф магазина внутри уже открытой транзакции (RLS по tenant).
+export async function getTenantPlan(tx: TenantTx, tenantId: string): Promise<Plan> {
+  const tenant = await tx.tenant.findUnique({ where: { id: tenantId }, select: { plan: true } });
+  return normalizePlan(tenant?.plan);
+}
+
+// Для сервисов функций старших тарифов: 403 PLAN_FEATURE, если на тарифе магазина функции нет.
+export async function assertTenantFeature(tx: TenantTx, tenantId: string, feature: Feature): Promise<void> {
+  assertFeature(await getTenantPlan(tx, tenantId), feature);
+}
+
+// Для страниц: какой тариф у магазина пользователя.
+export async function getPlanOf(actor: CurrentUser): Promise<Plan> {
+  return withTenant(actor.tenantId, (tx) => getTenantPlan(tx, actor.tenantId));
 }

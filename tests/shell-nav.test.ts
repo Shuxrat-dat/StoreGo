@@ -7,11 +7,11 @@ const keys = (role: Role) => navFor({ id: `${role}-1`, role }).map((i) => i.key)
 
 describe("разделы кабинета по ролям", () => {
   it("владелец видит всё", () => {
-    expect(keys("OWNER")).toEqual(["home", "receipts", "products", "catalog", "stock", "staff", "refunds", "notifications", "printer", "plan"]);
+    expect(keys("OWNER")).toEqual(["home", "receipts", "products", "catalog", "stock", "customers", "staff", "refunds", "notifications", "printer", "plan"]);
   });
 
   it("администратор: всё, кроме прав на возвраты", () => {
-    expect(keys("ADMIN")).toEqual(["home", "receipts", "products", "catalog", "stock", "staff", "notifications", "printer", "plan"]);
+    expect(keys("ADMIN")).toEqual(["home", "receipts", "products", "catalog", "stock", "customers", "staff", "notifications", "printer", "plan"]);
   });
 
   it("касса — отдельное приложение: в меню кабинета её нет ни у одной роли", () => {
@@ -22,6 +22,16 @@ describe("разделы кабинета по ролям", () => {
 
   it("кладовщик: товары, склад, Telegram; без чеков", () => {
     expect(keys("STOREKEEPER")).toEqual(["home", "products", "stock", "notifications"]);
+  });
+
+  it("клиентская база на START помечена тарифом BUSINESS, на BUSINESS и PRO — без пометки", () => {
+    const owner = { id: "o", role: "OWNER" as const };
+    const locked = (plan: "START" | "BUSINESS" | "PRO") => navFor(owner, plan).filter((i) => i.locked).map((i) => [i.key, i.locked]);
+    expect(locked("START")).toEqual([["customers", "BUSINESS"]]);
+    expect(locked("BUSINESS")).toEqual([]);
+    expect(locked("PRO")).toEqual([]);
+    // Без тарифа пометок нет, раздел остаётся в меню.
+    expect(navFor(owner).some((i) => i.key === "customers" && !i.locked)).toBe(true);
   });
 
   it("у каждого раздела есть иконка, подписи, описание и корректная ссылка", () => {

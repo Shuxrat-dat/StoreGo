@@ -21,6 +21,8 @@ export const ACTIONS = [
   "notifications.manage", // смотреть получателей и историю отправок, повторять отправку (выдаёт разрешения только владелец)
   "sales.refund", // возврат по чеку: владелец и администратор; кассир — только с отдельным разрешением владельца
   "printer.manage", // принтер чеков: состояние, тестовая печать, открытие денежного ящика (владелец и администратор)
+  "customers.use", // клиенты: поиск, создание и привязка к чеку на кассе (владелец, администратор, кассир)
+  "customers.edit", // клиенты: список, карточка, история покупок, правка имени и телефона (владелец и администратор)
 ] as const;
 
 export type Action = (typeof ACTIONS)[number];
@@ -66,7 +68,10 @@ export function can(actor: Actor, action: Action, resource: PermissionResource =
       return role === "STOREKEEPER" && resource.notificationsGranted === true;
     case "notifications.manage":
     case "printer.manage":
+    case "customers.edit":
       return role === "OWNER" || role === "ADMIN";
+    case "customers.use":
+      return role === "OWNER" || role === "ADMIN" || role === "CASHIER";
     case "sales.refund":
       if (role === "OWNER" || role === "ADMIN") return true;
       return role === "CASHIER" && resource.refundGranted === true;

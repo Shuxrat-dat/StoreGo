@@ -4,6 +4,8 @@ import { moneySchema, quantitySchema } from "@/modules/catalog/schema";
 export const createSaleSchema = z.object({
   clientUuid: z.uuid(),
   shiftId: z.uuid(),
+  // Клиент (K1): необязательный; доступен с тарифа BUSINESS.
+  customerId: z.uuid().nullish(),
   items: z
     .array(
       z.object({

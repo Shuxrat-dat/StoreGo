@@ -6,6 +6,7 @@ import type { CurrentUser } from "@/modules/auth/service";
 import { isQuantityAllowed } from "@/modules/catalog/schema";
 import { applyMovement, lockNumbering } from "@/modules/inventory/queries";
 import { requireOpenShift } from "@/modules/shifts/service";
+import { assertTenantFeature } from "@/modules/tenants/service";
 import { createSaleSchema, listSalesSchema, saleIdSchema } from "./schema";
 
 const ZERO = new Prisma.Decimal(0);
@@ -77,6 +78,15 @@ export async function createSale(actor: CurrentUser, raw: unknown) {
       await tx.$executeRaw`SELECT id FROM shifts WHERE id = ${input.shiftId}::uuid FOR SHARE`;
       await requireOpenShift(tx, actor, input.shiftId);
 
+      // Клиент привязывается только при создании чека: нужны право, тариф BUSINESS и клиент этого магазина.
+      if (input.customerId) {
+        assertCan(actor, "customers.use");
+        await assertTenantFeature(tx, actor.tenantId, "customers");
+        if (!(await tx.customer.findUnique({ where: { id: input.customerId }, select: { id: true } }))) {
+          throw new AppError("NOT_FOUND", "Customer not found");
+        }
+      }
+
       const lines: { productId: string; qty: Prisma.Decimal; unitPrice: Prisma.Decimal; costAtSale: Prisma.Decimal; lineTotal: Prisma.Decimal }[] = [];
       for (const item of input.items) {
         const product = await tx.product.findUnique({
@@ -120,6 +130,7 @@ export async function createSale(actor: CurrentUser, raw: unknown) {
           number: (last._max.number ?? 0) + 1,
           total,
           createdBy: actor.id,
+          customerId: input.customerId ?? null,
         },
       });
       await tx.saleItem.createMany({

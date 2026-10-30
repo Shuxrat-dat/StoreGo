@@ -49,6 +49,7 @@ model Tenant {
   refundItems            RefundItem[]
   refundPayments         RefundPayment[]
   productImages          ProductImage[]
+  customers              Customer[]
   @@map("tenants")
 }
 
@@ -398,12 +399,15 @@ model Sale {
   status       String   @default("COMPLETED")
   fiscalStatus String   @default("NOT_FISCAL") @map("fiscal_status")
   createdBy    String   @map("created_by") @db.Uuid
+  // Клиент (K1): необязательный, ставится при создании чека, потом не меняется.
+  customerId   String?  @map("customer_id") @db.Uuid
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   tenant   Tenant     @relation(fields: [tenantId], references: [id])
   store    Store      @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Restrict)
   shift    Shift      @relation(fields: [shiftId, tenantId], references: [id, tenantId], onDelete: Restrict)
   creator  User       @relation(fields: [createdBy, tenantId], references: [id, tenantId], onDelete: Restrict)
+  customer Customer?  @relation(fields: [customerId, tenantId], references: [id, tenantId], onDelete: Restrict)
   items    SaleItem[]
   payments Payment[]
 
@@ -413,6 +417,7 @@ model Sale {
   @@unique([tenantId, number])
   @@index([tenantId, createdAt])
   @@index([shiftId])
+  @@index([tenantId, customerId])
   @@map("sales")
 }
 
@@ -724,4 +729,22 @@ model ProductImage {
   @@unique([productId, tenantId])
   @@index([tenantId])
   @@map("product_images")
+}
+
+// Клиент магазина (K1, D68): имя и телефон +998XXXXXXXXX. Телефон уникален в магазине. Клиентов не удаляем: на них ссылаются чеки.
+model Customer {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  name      String
+  phone     String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  sales  Sale[]
+
+  @@unique([id, tenantId])
+  @@unique([tenantId, phone])
+  @@index([tenantId, name])
+  @@map("customers")
 }

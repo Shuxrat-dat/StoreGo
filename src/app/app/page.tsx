@@ -12,6 +12,7 @@ import { can } from "@/lib/permissions";
 import { getSessionUser } from "@/lib/session";
 import { listLowStock } from "@/modules/inventory/service";
 import { getCurrentShift } from "@/modules/shifts/service";
+import { getPlanOf } from "@/modules/tenants/service";
 
 // Главная кабинета: приветствие, состояние смены и склада, плитки разделов по правам роли.
 export default async function AppHomePage() {
@@ -19,7 +20,7 @@ export default async function AppHomePage() {
   if (!user) redirect("/login");
   const { t } = await getT();
   const { t: ts } = await getShellT();
-  const sections = navFor(user).filter((i) => i.key !== "home");
+  const sections = navFor(user, await getPlanOf(user)).filter((i) => i.key !== "home");
   const [shift, low] = await Promise.all([
     can(user, "shift.manage") ? getCurrentShift(user) : Promise.resolve(null),
     can(user, "stock.manage") ? listLowStock(user) : Promise.resolve(null),
@@ -89,7 +90,10 @@ export default async function AppHomePage() {
                     <Icon className="size-6" aria-hidden />
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block font-semibold">{ts(`nav.${item.key}` as "nav.home")}</span>
+                    <span className="block font-semibold">
+                      {ts(`nav.${item.key}` as "nav.home")}
+                      {item.locked && <span className="ml-2 rounded-full bg-pos-primary-soft px-2 py-0.5 text-xs font-semibold text-pos-primary">{ts("plan.locked", { plan: item.locked })}</span>}
+                    </span>
                     <span className="block text-sm text-pos-muted">{ts(`tile.${item.key}` as "tile.receipts")}</span>
                   </span>
                   <ArrowRight className="size-4 shrink-0 text-pos-muted transition group-hover:translate-x-0.5 group-hover:text-pos-primary" aria-hidden />
