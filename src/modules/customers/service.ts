@@ -9,13 +9,14 @@ import { createCustomerSchema, customerIdSchema, searchCustomersSchema, updateCu
 // Клиентская база (K1, D68), доступна с тарифа BUSINESS. Клиент: имя и телефон +998XXXXXXXXX, телефон уникален в магазине.
 // Касса (customers.use) ищет, создаёт и привязывает клиента; кабинет (customers.edit) видит список, карточку и историю.
 // Сумма покупок — чеки минус возвраты по ним.
-const select = { id: true, name: true, phone: true } as const;
-type Row = { id: string; name: string; phone: string };
+const select = { id: true, name: true, phone: true, coinsBalance: true } as const;
+type Row = { id: string; name: string; phone: string; coinsBalance: number };
 
 const isUniqueViolation = (e: unknown) =>
   (typeof e === "object" && e !== null && (e as { code?: string }).code === "P2002") || String(e).includes("customers_tenant_id_phone_key");
 
-export const toCustomerDto = (r: Row) => ({ id: r.id, name: r.name, phone: r.phone });
+// coins — баланс монет клиента (K2a).
+export const toCustomerDto = (r: Row) => ({ id: r.id, name: r.name, phone: r.phone, coins: r.coinsBalance });
 export type CustomerDto = ReturnType<typeof toCustomerDto>;
 
 // Условие поиска: цифры в запросе — по телефону, иначе по имени (без учёта регистра).
@@ -132,7 +133,7 @@ export async function getCustomer(actor: CurrentUser, rawId: unknown) {
     await assertTenantFeature(tx, actor.tenantId, "customers");
     const customer = await tx.customer.findUnique({ where: { id }, select: { ...select, createdAt: true } });
     if (!customer) throw new AppError("NOT_FOUND", "Customer not found");
-    const [stats, sales, favorites] = await Promise.all([
+    const [stats, sales, favorites, coinHistory] = await Promise.all([
       statsFor(tx, [id]),
       tx.sale.findMany({ where: { customerId: id }, orderBy: { createdAt: "desc" }, take: HISTORY_LIMIT, select: { id: true, number: true, total: true, createdAt: true } }),
       tx.$queryRaw<{ product_id: string; name: string; unit_code: string; cnt: number; qty: Prisma.Decimal }[]>`
@@ -145,6 +146,7 @@ export async function getCustomer(actor: CurrentUser, rawId: unknown) {
         GROUP BY si.product_id, p.name, u.code
         ORDER BY cnt DESC, sum(si.line_total) DESC, p.name ASC
         LIMIT ${FAVORITES_LIMIT}`,
+      tx.coinLedger.findMany({ where: { customerId: id }, orderBy: { createdAt: "desc" }, take: HISTORY_LIMIT, select: { type: true, amount: true, saleId: true, note: true, createdAt: true } }),
     ]);
     const refunds = sales.length
       ? await tx.refund.groupBy({ by: ["saleId"], where: { saleId: { in: sales.map((s) => s.id) } }, _sum: { total: true } })
@@ -161,6 +163,7 @@ export async function getCustomer(actor: CurrentUser, rawId: unknown) {
         total: s.total.toFixed(2),
         refunded: (refunded.get(s.id) ?? new Prisma.Decimal(0)).toFixed(2),
       })),
+      coinHistory: coinHistory.map((c) => ({ type: c.type, amount: c.amount, saleId: c.saleId, note: c.note, createdAt: c.createdAt.toISOString() })),
       favorites: favorites.map((f) => ({ productId: f.product_id, name: f.name, unitCode: f.unit_code, salesCount: f.cnt, qty: new Prisma.Decimal(f.qty).toFixed(3) })),
     };
   });

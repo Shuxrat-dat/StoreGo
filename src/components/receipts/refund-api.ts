@@ -1,6 +1,6 @@
 import { newClientUuid } from "@/components/kassa/sale-api";
 import type { RefundKey } from "@/lib/i18n/refund-messages";
-import type { PayMethod, RefundItemState } from "./refund-math";
+import type { PaidMethod, PayMethod, RefundItemState } from "./refund-math";
 
 export { newClientUuid };
 
@@ -14,7 +14,7 @@ export type RefundDoc = {
   reason: string;
   fiscalStatus: string;
   items: { saleItemId: string; productId: string; name: string; unitCode: string; qty: string; unitPrice: string; lineTotal: string }[];
-  payments: { method: PayMethod; amount: string; manual: boolean }[];
+  payments: { method: PaidMethod; amount: string; manual: boolean }[];
 };
 
 export type RefundList = { saleId: string; items: RefundItemState[]; refunds: RefundDoc[] };
@@ -26,7 +26,7 @@ export type SaleView = {
   createdAt: string;
   total: string;
   items: { name: string; unitCode: string; qty: string; unitPrice: string; lineTotal: string }[];
-  payments: { method: PayMethod; amount: string }[];
+  payments: { method: PaidMethod; amount: string }[];
 };
 
 export type RefundPayload = {

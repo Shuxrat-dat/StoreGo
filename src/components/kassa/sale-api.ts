@@ -8,7 +8,7 @@ export type ReceiptView = {
   total: string;
   fiscalStatus: string;
   items: { productId: string; name: string; unitCode: string; qty: string; unitPrice: string; lineTotal: string }[];
-  payments: { method: "CASH" | "CARD"; amount: string }[];
+  payments: { method: "CASH" | "CARD" | "COINS"; amount: string }[];
   negativeStock?: string[];
 };
 

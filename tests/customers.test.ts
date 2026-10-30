@@ -171,7 +171,7 @@ describe("роли и изоляция магазинов", () => {
     expect(made.status).toBe(201);
     const id = (await made.json()).id as string;
     const found = await (await list(cashier, "?view=pos&q=ali")).json();
-    expect(found.items).toEqual([{ id, name: "Ali", phone: "+998901234567" }]);
+    expect(found.items).toEqual([{ id, name: "Ali", phone: "+998901234567", coins: 0 }]);
     expect((await list(cashier)).status).toBe(403);
     expect((await card(cashier, id)).status).toBe(403);
     expect((await patch(cashier, id, { name: "Hack" })).status).toBe(403);

@@ -16,6 +16,8 @@ export type RefundItemState = {
 };
 
 export type PayMethod = "CASH" | "CARD";
+// Способы, которыми был оплачен чек: к деньгам добавлены монеты клиента (K2a).
+export type PaidMethod = PayMethod | "COINS";
 
 // "1,5" / "1.500" -> BigInt(1500); не больше трёх знаков после запятой.
 export function parseQtyMilli(input: string): bigint | null {
@@ -73,10 +75,10 @@ export function defaultPayout(totalCents: bigint, caps: Record<PayMethod, bigint
 
 // Сколько по каждому способу ещё можно вернуть: оплачено − уже возвращено.
 export function payoutCaps(
-  paid: { method: PayMethod; amount: string }[],
-  refunded: { method: PayMethod; amount: string }[],
+  paid: { method: PaidMethod; amount: string }[],
+  refunded: { method: PaidMethod; amount: string }[],
 ): Record<PayMethod, bigint> {
-  const sum = (rows: { method: PayMethod; amount: string }[], m: PayMethod) =>
+  const sum = (rows: { method: PaidMethod; amount: string }[], m: PayMethod) =>
     rows.filter((r) => r.method === m).reduce((acc, r) => acc + (parseCents(r.amount) ?? BigInt(0)), BigInt(0));
   return { CASH: sum(paid, "CASH") - sum(refunded, "CASH"), CARD: sum(paid, "CARD") - sum(refunded, "CARD") };
 }

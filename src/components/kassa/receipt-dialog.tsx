@@ -153,7 +153,7 @@ export function ReceiptDialog({
           </div>
           {receipt.payments.map((p) => (
             <div key={p.method} className="flex justify-between">
-              <dt className="text-pos-muted">{t(p.method === "CASH" ? "pos.pay.cash" : "pos.pay.card")}</dt>
+              <dt className="text-pos-muted">{t(p.method === "CASH" ? "pos.pay.cash" : p.method === "COINS" ? "pos.pay.coins" : "pos.pay.card")}</dt>
               <dd className="font-semibold tabular-nums">{formatMoney(p.amount, cur)}</dd>
             </div>
           ))}
@@ -262,7 +262,7 @@ export function ReceiptDialog({
         <div style={{ fontSize: "11px", display: "flex", flexDirection: "column", gap: "2px" }}>
           {receipt.payments.map((p) => (
             <div key={p.method} style={{ display: "flex", justifyContent: "space-between" }}>
-              <span>{t(p.method === "CASH" ? "pos.pay.cash" : "pos.pay.card")}:</span>
+              <span>{t(p.method === "CASH" ? "pos.pay.cash" : p.method === "COINS" ? "pos.pay.coins" : "pos.pay.card")}:</span>
               <span>{formatMoney(p.amount, cur)}</span>
             </div>
           ))}

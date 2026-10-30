@@ -13,11 +13,10 @@ export const createRefundSchema = z
       .array(z.object({ saleItemId: z.uuid(), qty: quantitySchema }))
       .min(1, "At least one item")
       .max(200),
-    // Выплата по способам оплаты исходной продажи. CARD — возврат на карту выполняется вне системы (на терминале).
-    payments: z
-      .array(z.object({ method: z.enum(["CASH", "CARD"]), amount: moneySchema }))
-      .min(1, "At least one payment")
-      .max(2),
+    // Выплата деньгами по способам оплаты исходной продажи. CARD — возврат на карту выполняется вне системы (на терминале).
+    // Монеты клиента, потраченные в чеке, сервер возвращает сам (доля, пропорциональная возврату); если возврат целиком закрыт ими,
+    // выплат деньгами нет.
+    payments: z.array(z.object({ method: z.enum(["CASH", "CARD"]), amount: moneySchema })).max(2),
   })
   .superRefine((v, ctx) => {
     if (new Set(v.items.map((i) => i.saleItemId)).size !== v.items.length) {

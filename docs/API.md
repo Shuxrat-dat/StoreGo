@@ -48,7 +48,7 @@ GET/POST /users · PATCH /users/:id · DELETE /users/:id (деактивация
 | GET | /shifts/current | Текущая смена кассира |
 
 ## Продажи
-POST /sales — необязательное поле `customerId` (K1): клиент чека; нужны право `customers.use` и тариф BUSINESS+, клиент чужого магазина — 404. Тело:
+POST /sales — необязательное поле `customerId` (K1): клиент чека; нужны право `customers.use` и тариф BUSINESS+, клиент чужого магазина — 404. Оплата `COINS` (K2a): монеты клиента, 1 монета = 1 сум, целое число, не больше одной строки, только с `customerId`; ошибки `422` с `details.reason`: `COINS_INVALID`, `COINS_LIMIT` (больше доли чека, `max`), `COINS_BALANCE` (больше баланса, `balance`). В ответе чека: `customer {id,name}` и `loyalty {redeemed, accrued, welcome, balance}` (null без клиента). Тело:
 ```json
 {
   "clientUuid": "uuid-v4, создан на кассе",
@@ -88,6 +88,14 @@ GET /printer — состояние (режим, адрес, кодировка,
 `POST /customers` — `{name, phone}` → 201 `{id, name, phone}` (OWNER, ADMIN, CASHIER). Телефон уже есть — `409`, `details: {reason: "PHONE_TAKEN", customer: {id, name, phone}}`.
 `GET /customers/:id` — карточка (OWNER, ADMIN): данные, итоги, `sales` (последние 50 чеков с суммой возврата), `favorites` (до 5 товаров: в скольких чеках куплены, количество).
 `PATCH /customers/:id` — `{name?, phone?}` (OWNER, ADMIN). Удаления нет: на клиентов ссылаются чеки.
+
+### Монеты клиентов (K2a, тариф BUSINESS и выше)
+Монета = 1 сум. Начисляется процент с суммы чека, оплаченной деньгами (не монетами), вниз до целого; тратится частью чека (способ оплаты `COINS`); не сгорает.
+`GET /loyalty/settings` — `{accrualPercent, maxRedeemPercent, welcomeCoins}` (OWNER, ADMIN, CASHIER). `PUT /loyalty/settings` — те же три поля целиком, только OWNER; проценты 0–100 с двумя знаками, `welcomeCoins` 0–10 000 000; 0 — выключено, пока владелец не настроил, монет нет.
+`POST /customers/:id/coins` — `{amount: целое со знаком, note: причина 3–200}`, только OWNER; баланс не уходит ниже 0; ответ `{customerId, balance}`.
+Клиент везде отдаётся с `coins` (баланс); карточка `GET /customers/:id` — ещё `coinHistory` (последние 50 записей журнала: `type`, `amount`, `saleId`, `note`, `createdAt`).
+Приветственные монеты — один раз, при первой покупке клиента, оплаченной деньгами (не при заведении в базу).
+Возврат (`POST /sales/:id/refunds`): потраченные в чеке монеты возвращаются клиенту пропорционально возврату, поэтому `payments` (только `CASH`/`CARD`) должны давать сумму возврата минус эта доля; иначе `422`, `details: {reason: "PAYMENTS_MISMATCH", coinsBack}`. Если возврат целиком покрыт монетами, `payments` пустой. Начисленные за чек монеты снимаются пропорционально (не больше баланса). Ответ содержит `loyalty {returned, reversed, balance}` (null без клиента; при повторе поля нет). Приветственные при возврате не снимаются.
 
 ### Тариф (T7b)
 Тариф магазина — `tenants.plan` (`START|BUSINESS|PRO`, по умолчанию START). Лимит активных сотрудников с владельцем (START 2, BUSINESS 5, PRO без лимита): `POST /users` и включение отключённого сотрудника при полном лимите — `409`, `details: {reason: "PLAN_LIMIT", limit: "staff", max, plan}`. Самого API смены тарифа нет: её делает поставщик программы.

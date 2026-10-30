@@ -20,12 +20,14 @@ export const createSaleSchema = z.object({
   payments: z
     .array(
       z.object({
-        method: z.enum(["CASH", "CARD"]),
+        method: z.enum(["CASH", "CARD", "COINS"]),
         amount: moneySchema,
       }),
     )
     .min(1, "At least one payment")
-    .max(2),
+    .max(3)
+    // Монетами — одной строкой: 1 монета = 1 сум (K2a).
+    .refine((p) => p.filter((x) => x.method === "COINS").length <= 1, "Coins can be used once"),
 });
 
 export const listSalesSchema = z.object({

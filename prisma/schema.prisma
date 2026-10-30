@@ -50,6 +50,8 @@ model Tenant {
   refundPayments         RefundPayment[]
   productImages          ProductImage[]
   customers              Customer[]
+  loyaltySettings        LoyaltySettings?
+  coinLedger             CoinLedger[]
   @@map("tenants")
 }
 
@@ -383,6 +385,8 @@ model StockBalance {
 enum PaymentMethod {
   CASH
   CARD
+  // Монеты клиента (K2a): 1 монета = 1 сум, нужен клиент в чеке.
+  COINS
 
   @@map("payment_method")
 }
@@ -408,6 +412,7 @@ model Sale {
   shift    Shift      @relation(fields: [shiftId, tenantId], references: [id, tenantId], onDelete: Restrict)
   creator  User       @relation(fields: [createdBy, tenantId], references: [id, tenantId], onDelete: Restrict)
   customer Customer?  @relation(fields: [customerId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  coinLedger CoinLedger[]
   items    SaleItem[]
   payments Payment[]
 
@@ -664,6 +669,7 @@ model Refund {
   creator  User            @relation(fields: [createdBy, tenantId], references: [id, tenantId], onDelete: Restrict)
   items    RefundItem[]
   payments RefundPayment[]
+  coinLedger CoinLedger[]
 
   @@unique([tenantId, clientUuid])
   @@unique([tenantId, number])
@@ -737,14 +743,53 @@ model Customer {
   tenantId  String   @map("tenant_id") @db.Uuid
   name      String
   phone     String
+  // Баланс монет (K2a): меняется только вместе со строкой coin_ledger; CHECK в БД не даёт уйти в минус.
+  coinsBalance Int    @default(0) @map("coins_balance")
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   tenant Tenant @relation(fields: [tenantId], references: [id])
   sales  Sale[]
+  coinLedger CoinLedger[]
 
   @@unique([id, tenantId])
   @@unique([tenantId, phone])
   @@index([tenantId, name])
   @@map("customers")
+}
+
+// Настройки монет магазина (K2a, D69): одна строка на магазин. Нет строки — всё выключено (0).
+model LoyaltySettings {
+  tenantId         String   @id @map("tenant_id") @db.Uuid
+  accrualPercent   Decimal  @default(0) @map("accrual_percent") @db.Decimal(5, 2)
+  maxRedeemPercent Decimal  @default(0) @map("max_redeem_percent") @db.Decimal(5, 2)
+  welcomeCoins     Int      @default(0) @map("welcome_coins")
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@map("loyalty_settings")
+}
+
+// Журнал монет (K2a): только добавление. Знак суммы: + начислено, - списано.
+model CoinLedger {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  customerId String   @map("customer_id") @db.Uuid
+  type       String
+  amount     Int
+  saleId     String?  @map("sale_id") @db.Uuid
+  refundId   String?  @map("refund_id") @db.Uuid
+  note       String?
+  createdBy  String?  @map("created_by") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  tenant   Tenant   @relation(fields: [tenantId], references: [id])
+  customer Customer @relation(fields: [customerId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  sale     Sale?    @relation(fields: [saleId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  refund   Refund?  @relation(fields: [refundId], references: [id], onDelete: Restrict)
+
+  @@index([customerId, createdAt])
+  @@index([saleId])
+  @@map("coin_ledger")
 }

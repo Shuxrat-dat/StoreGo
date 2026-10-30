@@ -88,5 +88,8 @@ erDiagram
 ## Клиенты (K1) — с `tenant_id` и RLS
 `customers` (id, tenant_id, name, phone `+998XXXXXXXXX` по CHECK, created_at, updated_at; уникальны (tenant_id, phone) и (id, tenant_id)). `sales.customer_id` — необязательная ссылка на клиента (составной FK, ON DELETE RESTRICT): задаётся при создании чека и не меняется. Клиентов не удаляем.
 
+## Монеты клиентов (K2a) — с `tenant_id` и RLS
+`payment_method` получил значение `COINS`. `customers.coins_balance` (целое, CHECK ≥ 0) меняется только вместе со строкой журнала в одной транзакции под блокировкой строки клиента. `loyalty_settings` (одна строка на магазин: `accrual_percent`, `max_redeem_percent` 0–100, `welcome_coins`; нет строки — всё 0). `coin_ledger` (customer_id, type = ACCRUAL/REDEEM/WELCOME/REFUND_RETURN/REFUND_REVERSAL/ADJUST, amount со знаком ≠ 0, sale_id, refund_id, note — для ADJUST обязательна, created_by): приложению запрещены UPDATE и DELETE. `refund_payments` с методом COINS — монеты, возвращённые клиенту.
+
 ## Заложено на будущее (в демо не реализуем)
 Batch (партии, сроки), SerialNumber (IMEI), ProductVariant, LoyaltyAccount, Expense, Branch-перемещения, Subscription.

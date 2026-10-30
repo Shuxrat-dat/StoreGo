@@ -119,7 +119,7 @@ export type PrintableReceipt = {
   createdAt: string;
   total: string;
   items: { name: string; unitCode: string; qty: string; unitPrice: string; lineTotal: string }[];
-  payments: { method: "CASH" | "CARD"; amount: string }[];
+  payments: { method: "CASH" | "CARD" | "COINS"; amount: string }[];
 };
 
 export type ReceiptLabels = {
@@ -130,6 +130,7 @@ export type ReceiptLabels = {
   total: string;
   cash: string;
   card: string;
+  coins: string;
   received: string;
   change: string;
   thanks: string;
@@ -192,7 +193,7 @@ export function buildReceiptBytes(receipt: PrintableReceipt, opts: BuildOptions)
   bytes.push(...bold(true));
   lines(twoColumns(`${L.total.toUpperCase()}:`, money(receipt.total), w));
   bytes.push(...bold(false));
-  for (const p of receipt.payments) lines(twoColumns(`${p.method === "CASH" ? L.cash : L.card}:`, money(p.amount), w));
+  for (const p of receipt.payments) lines(twoColumns(`${p.method === "CASH" ? L.cash : p.method === "COINS" ? L.coins : L.card}:`, money(p.amount), w));
 
   const cash = receipt.payments.find((p) => p.method === "CASH");
   if (cash && !opts.copy) {

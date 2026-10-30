@@ -20,7 +20,7 @@ export function ShiftReceiptsDialog({ sales, onOpen, onClose }: { sales: Receipt
         <ul className="-mx-1 flex max-h-[360px] flex-col gap-1.5 overflow-y-auto px-1">
           {sales.map((s) => {
             const methods = new Set(s.payments.map((p) => p.method));
-            const method = methods.size > 1 ? "pos.pay.mixed" : methods.has("CARD") ? "pos.pay.card" : "pos.pay.cash";
+            const method = methods.size > 1 ? "pos.pay.mixed" : methods.has("CARD") ? "pos.pay.card" : methods.has("COINS") ? "pos.pay.coins" : "pos.pay.cash";
             return (
               <li key={s.id}>
                 <button

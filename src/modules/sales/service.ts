@@ -5,6 +5,7 @@ import { withTenant, type TenantTx } from "@/lib/tenant-context";
 import type { CurrentUser } from "@/modules/auth/service";
 import { isQuantityAllowed } from "@/modules/catalog/schema";
 import { applyMovement, lockNumbering } from "@/modules/inventory/queries";
+import { applySaleLoyalty, loyaltyOfSale, type SaleLoyalty } from "@/modules/loyalty/service";
 import { requireOpenShift } from "@/modules/shifts/service";
 import { assertTenantFeature } from "@/modules/tenants/service";
 import { createSaleSchema, listSalesSchema, saleIdSchema } from "./schema";
@@ -19,12 +20,14 @@ export function lineTotal(qty: Prisma.Decimal, unitPrice: Prisma.Decimal): Prism
 const saleInclude = {
   items: { include: { product: { select: { name: true, unit: { select: { code: true } } } } } },
   payments: true,
+  customer: { select: { id: true, name: true } },
 } as const;
 
 type SaleRow = Prisma.SaleGetPayload<{ include: typeof saleInclude }>;
 
 // Чек для кассы и истории. Себестоимость (costAtSale) в чек не попадает.
-function toReceipt(row: SaleRow) {
+// loyalty — монеты чека (списано, начислено, баланс); есть только в ответе на создание чека и его повтор.
+function toReceipt(row: SaleRow, loyalty: SaleLoyalty | null = null) {
   return {
     id: row.id,
     number: row.number,
@@ -43,6 +46,8 @@ function toReceipt(row: SaleRow) {
       lineTotal: i.lineTotal.toFixed(2),
     })),
     payments: row.payments.map((p) => ({ method: p.method, amount: p.amount.toFixed(2) })),
+    customer: row.customer ? { id: row.customer.id, name: row.customer.name } : null,
+    loyalty,
   };
 }
 
@@ -56,9 +61,10 @@ async function findByClientUuid(tx: TenantTx, tenantId: string, clientUuid: stri
 }
 
 // Повтор чужого client_uuid не должен показывать чужой чек.
-function existingResult(actor: CurrentUser, row: SaleRow) {
+async function existingResult(tx: TenantTx, actor: CurrentUser, row: SaleRow) {
   if (row.createdBy !== actor.id) throw new AppError("CONFLICT", "clientUuid already used");
-  return { receipt: toReceipt(row), created: false, negativeStock: [] as string[] };
+  const loyalty = row.customerId ? await loyaltyOfSale(tx, row.id, row.customerId) : null;
+  return { receipt: toReceipt(row, loyalty), created: false, negativeStock: [] as string[] };
 }
 
 // Продажа — одна транзакция: чек + позиции + оплаты + движения + остатки (ARCHITECTURE.md).
@@ -72,7 +78,7 @@ export async function createSale(actor: CurrentUser, raw: unknown) {
   try {
     return await withTenant(actor.tenantId, async (tx) => {
       const existing = await findByClientUuid(tx, actor.tenantId, input.clientUuid);
-      if (existing) return existingResult(actor, existing);
+      if (existing) return existingResult(tx, actor, existing);
 
       // FOR SHARE: закрытие смены (FOR UPDATE) дождётся завершения продажи и учтёт её в ожидаемой сумме.
       await tx.$executeRaw`SELECT id FROM shifts WHERE id = ${input.shiftId}::uuid FOR SHARE`;
@@ -118,6 +124,12 @@ export async function createSale(actor: CurrentUser, raw: unknown) {
       if (input.payments.some((p) => new Prisma.Decimal(p.amount).lte(ZERO))) {
         throw new AppError("VALIDATION_ERROR", "Payment amount must be positive");
       }
+      // Монеты (K2a): целое число, только с клиентом в чеке; лимит и баланс проверяет applySaleLoyalty.
+      const coinsPayment = input.payments.find((p) => p.method === "COINS");
+      const coinsPaid = coinsPayment ? new Prisma.Decimal(coinsPayment.amount) : ZERO;
+      if (coinsPaid.gt(ZERO) && (!coinsPaid.isInteger() || !input.customerId)) {
+        throw new AppError("VALIDATION_ERROR", "Coins need a customer and a whole amount", { reason: "COINS_INVALID" });
+      }
 
       await lockNumbering(tx, actor.tenantId, "sale");
       const last = await tx.sale.aggregate({ _max: { number: true } });
@@ -147,6 +159,9 @@ export async function createSale(actor: CurrentUser, raw: unknown) {
       await tx.payment.createMany({
         data: input.payments.map((p) => ({ tenantId: actor.tenantId, saleId: sale.id, method: p.method, amount: p.amount })),
       });
+      const loyalty = input.customerId
+        ? await applySaleLoyalty(tx, { actor, saleId: sale.id, customerId: input.customerId, total, coinsPaid: coinsPaid.toNumber() })
+        : null;
       for (const l of lines) {
         await applyMovement(tx, {
           tenantId: actor.tenantId,
@@ -167,13 +182,16 @@ export async function createSale(actor: CurrentUser, raw: unknown) {
         select: { productId: true },
       });
       const row = await tx.sale.findUniqueOrThrow({ where: { id: sale.id }, include: saleInclude });
-      return { receipt: toReceipt(row), created: true, negativeStock: negative.map((n) => n.productId) };
+      return { receipt: toReceipt(row, loyalty), created: true, negativeStock: negative.map((n) => n.productId) };
     });
   } catch (e) {
     // Две одновременные отправки одного чека: вторая получает уже созданный.
     if (isUniqueViolation(e)) {
-      const existing = await withTenant(actor.tenantId, (tx) => findByClientUuid(tx, actor.tenantId, input.clientUuid));
-      if (existing) return existingResult(actor, existing);
+      const replay = await withTenant(actor.tenantId, async (tx) => {
+        const existing = await findByClientUuid(tx, actor.tenantId, input.clientUuid);
+        return existing ? existingResult(tx, actor, existing) : null;
+      });
+      if (replay) return replay;
     }
     throw e;
   }
@@ -198,7 +216,7 @@ export async function listSales(actor: CurrentUser, raw: unknown) {
       include: saleInclude,
     }),
   );
-  return { items: rows.map(toReceipt) };
+  return { items: rows.map((r) => toReceipt(r)) };
 }
 
 export async function getSale(actor: CurrentUser, rawId: string) {

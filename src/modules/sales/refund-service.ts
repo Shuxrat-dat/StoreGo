@@ -5,6 +5,8 @@ import { withTenant, type TenantTx } from "@/lib/tenant-context";
 import type { CurrentUser } from "@/modules/auth/service";
 import { isQuantityAllowed } from "@/modules/catalog/schema";
 import { applyMovement, lockNumbering } from "@/modules/inventory/queries";
+import { coinsBackFor } from "@/modules/loyalty/math";
+import { applyRefundLoyalty } from "@/modules/loyalty/service";
 import { requireOpenShift } from "@/modules/shifts/service";
 import { createRefundSchema, refundPermissionSchema, saleIdSchema } from "./refund-schema";
 import { lineTotal } from "./service";
@@ -54,7 +56,8 @@ const findByClientUuid = (tx: TenantTx, tenantId: string, clientUuid: string) =>
 // Повтор чужого client_uuid не показывает чужой документ; тот же client_uuid для другого чека — конфликт.
 function existingResult(actor: CurrentUser, saleId: string, row: RefundRow) {
   if (row.createdBy !== actor.id || row.saleId !== saleId) throw new AppError("CONFLICT", "clientUuid already used");
-  return { refund: toRefundDto(row), created: false };
+  // loyalty при повторе не отдаётся: монеты по этому возврату уже учтены при первом запросе.
+  return { refund: toRefundDto(row), created: false, loyalty: undefined };
 }
 
 // Возврат по чеку. Одна транзакция под блокировкой чека: проверка остатка к возврату, документ, оплаты,
@@ -125,7 +128,19 @@ export async function createRefund(actor: CurrentUser, rawSaleId: string, raw: u
         if (amount.gt(cap)) throw new AppError("VALIDATION_ERROR", "Refund exceeds the amount paid by this method");
         payTotal = payTotal.plus(amount);
       }
-      if (!payTotal.equals(total)) throw new AppError("VALIDATION_ERROR", "Payments do not match the refund total");
+      // Потраченные в чеке монеты возвращаются клиенту пропорционально возврату (K2a); остальное выплачивается деньгами.
+      const coinsBack = new Prisma.Decimal(
+        coinsBackFor({
+          saleTotal: sale.total.toNumber(),
+          alreadyRefundedTotal: [...doneAmount.values()].reduce((s, v) => s.plus(v), ZERO).toNumber(),
+          refundTotal: total.toNumber(),
+          coinsPaid: (paid.get("COINS") ?? ZERO).toNumber(),
+          alreadyCoinsBack: (refunded.get("COINS") ?? ZERO).toNumber(),
+        }),
+      );
+      if (!payTotal.equals(total.minus(coinsBack))) {
+        throw new AppError("VALIDATION_ERROR", "Payments do not match the refund total", { reason: "PAYMENTS_MISMATCH", coinsBack: coinsBack.toNumber() });
+      }
 
       await lockNumbering(tx, actor.tenantId, "refund");
       const last = await tx.refund.aggregate({ _max: { number: true } });
@@ -155,8 +170,24 @@ export async function createRefund(actor: CurrentUser, rawSaleId: string, raw: u
         })),
       });
       await tx.refundPayment.createMany({
-        data: input.payments.map((p) => ({ tenantId: actor.tenantId, refundId: refund.id, method: p.method, amount: p.amount })),
+        data: [
+          ...input.payments.map((p) => ({ tenantId: actor.tenantId, refundId: refund.id, method: p.method, amount: p.amount })),
+          ...(coinsBack.gt(ZERO) ? [{ tenantId: actor.tenantId, refundId: refund.id, method: "COINS" as const, amount: coinsBack }] : []),
+        ],
       });
+      // Монеты клиента: вернуть потраченные и снять начисленные за этот чек соразмерно возврату.
+      const loyalty = sale.customerId
+        ? await applyRefundLoyalty(tx, {
+            actor,
+            refundId: refund.id,
+            saleId,
+            customerId: sale.customerId,
+            saleTotal: sale.total,
+            alreadyRefundedTotal: [...doneAmount.values()].reduce((s, v) => s.plus(v), ZERO),
+            refundTotal: total,
+            coinsBack: coinsBack.toNumber(),
+          })
+        : null;
       // Товар возвращается на склад по себестоимости исходной продажи; средняя себестоимость не пересчитывается.
       for (const l of lines) {
         await applyMovement(tx, {
@@ -173,7 +204,7 @@ export async function createRefund(actor: CurrentUser, rawSaleId: string, raw: u
       }
 
       const row = await tx.refund.findUniqueOrThrow({ where: { id: refund.id }, include: refundInclude });
-      return { refund: toRefundDto(row), created: true };
+      return { refund: toRefundDto(row), created: true, loyalty };
     });
   } catch (e) {
     // Две одновременные отправки одного client_uuid: вторая получает уже созданный документ.
