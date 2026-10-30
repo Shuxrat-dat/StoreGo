@@ -38,6 +38,9 @@ export type DailyReportSnapshot = {
   revenue: string;
   cash: string;
   card: string;
+  // Оплата монетами клиентов (K2a), за вычетом возвращённых монет. Поля нет, если за период монетами не платили и не возвращали;
+  // в старых снимках его тоже нет. Выручка = наличные + карта + монеты.
+  coins?: string;
   // Возвраты за период (по дате возврата): выручка, наличные и карта уже уменьшены на них.
   refundsCount?: number;
   refundsTotal?: string;
@@ -169,6 +172,9 @@ export async function buildSnapshot(
     revenue: (totals[0]?.total ?? zero).minus(refundsTotal).toFixed(2),
     cash: paidBy(pays, "CASH").minus(paidBy(refundPays, "CASH")).toFixed(2),
     card: paidBy(pays, "CARD").minus(paidBy(refundPays, "CARD")).toFixed(2),
+    ...(pays.some((p) => p.method === "COINS") || refundPays.some((p) => p.method === "COINS")
+      ? { coins: paidBy(pays, "COINS").minus(paidBy(refundPays, "COINS")).toFixed(2) }
+      : {}),
     ...(refundsCount > 0 ? { refundsCount, refundsTotal: refundsTotal.toFixed(2) } : {}),
     topProducts,
     cashiers,
@@ -217,6 +223,7 @@ export function renderReportForRole(args: { snapshot: DailyReportSnapshot; role:
   }
   if (types.includes("payments")) {
     lines.push(t("report.cash", { amount: money(s.cash) }), t("report.card", { amount: money(s.card) }));
+    if (s.coins !== undefined) lines.push(t("report.coins", { amount: money(s.coins) }));
     if (s.shift?.expectedCash !== undefined && s.shift.countedCash !== undefined) {
       const diff = new Prisma.Decimal(s.shift.countedCash).minus(s.shift.expectedCash);
       // Знак разницы явно: «−» недостача, «+» излишек.

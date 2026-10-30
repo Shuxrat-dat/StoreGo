@@ -13,8 +13,10 @@ import { POST as salesPost } from "@/app/api/v1/sales/route";
 import { POST as openPost } from "@/app/api/v1/shifts/open/route";
 import { GET as unitsGet } from "@/app/api/v1/units/route";
 import { prisma } from "@/lib/db";
+import { withTenant } from "@/lib/tenant-context";
 import { hashToken } from "@/modules/auth/service";
 import { accrualFor, accrualReversalFor, coinsBackFor, floorPercent, maxRedeemCoins, proportional } from "@/modules/loyalty/math";
+import { buildSnapshot, renderReportForRole, tashkentDate } from "@/modules/notifications/report";
 import { getTestUrls } from "./test-env.cjs";
 
 const { ownerUrl, dbName } = getTestUrls();
@@ -327,5 +329,52 @@ describe("корректировка, журнал и изоляция", () => {
     const other = await registerOwner("other@example.com");
     expect((await adjust(other.cookie, c, 100, "Hack")).status).toBe(404);
     expect(await balance(c)).toBe(100);
+  });
+});
+
+describe("отчёты: оплата монетами", () => {
+  const snapshotOf = async () => {
+    const { rows } = await db.query("SELECT id, name FROM stores WHERE tenant_id = $1", [owner.tenantId]);
+    return withTenant(owner.tenantId, (tx) => buildSnapshot(tx, { storeId: rows[0].id, storeName: rows[0].name, reportDate: tashkentDate(new Date()) }));
+  };
+
+  it("выручка = наличные + карта + монеты; возврат уменьшает монеты; строка в тексте отчёта", async () => {
+    await putSettings(owner.cookie, 0, 30, 0);
+    const c = await makeCustomer(owner.cookie);
+    await adjust(owner.cookie, c, 3000, "Start");
+    const p = await product(owner.cookie, "Non", "5000");
+    const shiftId = await openShift(owner.cookie);
+
+    // До монет поля в снимке нет: отчёт выглядит как раньше.
+    expect((await snapshotOf()).coins).toBeUndefined();
+
+    const sold = await sell(owner.cookie, shiftId, p, "2", "5000", [{ method: "CASH", amount: "7000" }, { method: "COINS", amount: "3000" }], c);
+    const saleId = (await sold.json()).id as string;
+    const first = await snapshotOf();
+    expect(first).toMatchObject({ revenue: "10000.00", cash: "7000.00", card: "0.00", coins: "3000.00" });
+    const text = renderReportForRole({ snapshot: first, role: "OWNER", locale: "ru" })!;
+    expect(text).toMatch(/Монетами клиентов: 3\s000/);
+    expect(renderReportForRole({ snapshot: first, role: "ADMIN", locale: "uz-Latn" })).toMatch(/Mijozlar tangalari bilan: 3\s000/);
+    expect(renderReportForRole({ snapshot: first, role: "OWNER", locale: "ru", types: ["sales"] })).not.toContain("Монетами клиентов");
+
+    // Возврат одной штуки: 1 500 монет вернулось клиенту, 3 500 наличными; выручка 5 000 = 3 500 + 1 500.
+    const items = (await (await refundsGet(req("GET", `/api/v1/sales/${saleId}/refunds`, owner.cookie), { params: Promise.resolve({ id: saleId }) })).json()).items;
+    const refunded = await refundsPost(
+      req("POST", `/api/v1/sales/${saleId}/refunds`, owner.cookie, { clientUuid: randomUUID(), shiftId, reason: "Brak", items: [{ saleItemId: items[0].saleItemId, qty: "1" }], payments: [{ method: "CASH", amount: "3500" }] }),
+      { params: Promise.resolve({ id: saleId }) },
+    );
+    expect(refunded.status).toBe(201);
+    const after = await snapshotOf();
+    expect(after).toMatchObject({ revenue: "5000.00", cash: "3500.00", coins: "1500.00" });
+    expect(Number(after.cash) + Number(after.card) + Number(after.coins)).toBe(Number(after.revenue));
+  });
+
+  it("у магазина без монет в снимке нет поля coins, в тексте нет строки", async () => {
+    const p = await product(owner.cookie, "Non", "5000");
+    const shiftId = await openShift(owner.cookie);
+    await sell(owner.cookie, shiftId, p, "1", "5000", [{ method: "CASH", amount: "5000" }]);
+    const snapshot = await snapshotOf();
+    expect(snapshot.coins).toBeUndefined();
+    expect(renderReportForRole({ snapshot, role: "OWNER", locale: "ru" })).not.toContain("Монетами клиентов");
   });
 });
