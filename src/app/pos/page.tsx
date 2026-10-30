@@ -6,7 +6,7 @@ import { can } from "@/lib/permissions";
 import { hasFeature } from "@/lib/plans";
 import { getSessionUser } from "@/lib/session";
 import { getPosCatalog } from "@/modules/inventory/service";
-import { printerConfig } from "@/modules/printing/device";
+import { getEffectivePrinter } from "@/modules/printing/settings";
 import { listSales } from "@/modules/sales/service";
 import { listBoosters } from "@/modules/loyalty/boosters";
 import { getLoyaltySettings } from "@/modules/loyalty/service";
@@ -55,7 +55,7 @@ export default async function KassaPage() {
       products={catalog.products}
       categories={catalog.categories}
       recentSales={sales.items}
-      directPrint={printerConfig().mode !== "off"}
+      directPrint={(await getEffectivePrinter(user)).config.mode !== "off"}
       customersEnabled={customersEnabled}
       loyaltySettings={loyaltySettings}
       boosters={boosters}

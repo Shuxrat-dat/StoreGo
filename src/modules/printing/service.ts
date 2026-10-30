@@ -7,8 +7,9 @@ import { withTenant } from "@/lib/tenant-context";
 import type { CurrentUser } from "@/modules/auth/service";
 import { loyaltyOfSale } from "@/modules/loyalty/service";
 import { getSale } from "@/modules/sales/service";
-import { printerConfig, PrinterError, sendRaw, type PrinterConfig } from "./device";
+import { PrinterError, sendRaw, type PrinterConfig } from "./device";
 import { buildReceiptBytes, buildTestBytes, drawerBytes, type ReceiptLabels } from "./escpos";
+import { getEffectivePrinter } from "./settings";
 
 // Прямая печать чека на термопринтер (ESC/POS) и открытие денежного ящика. По умолчанию выключена (PRINTER_MODE=off):
 // касса печатает через браузер. Чек берётся из базы тем же способом, что и в API чеков (магазин и права проверяются там).
@@ -51,8 +52,9 @@ function labels(locale: Locale, number?: number): ReceiptLabels {
   };
 }
 
-function activeConfig(): PrinterConfig {
-  const config = printerConfig();
+// Принтер магазина: настройки из раздела «Оборудование», а если их нет — из .env (E1).
+async function activeConfig(actor: CurrentUser): Promise<PrinterConfig> {
+  const { config } = await getEffectivePrinter(actor);
   if (config.mode === "off") throw new AppError("CONFLICT", "Direct printing is off", { reason: "PRINTER_OFF", ...(config.problem ? { problem: config.problem } : {}) });
   return config;
 }
@@ -68,10 +70,13 @@ async function deliver(config: PrinterConfig, bytes: Uint8Array) {
 }
 
 // Состояние для страницы «Принтер»: режим и цель без паролей (их в настройках принтера нет).
-export function getPrinterStatus(actor: CurrentUser) {
+// source — откуда настройки (db — из раздела «Оборудование», env — из .env), saved — сохранённые настройки для формы.
+export async function getPrinterStatus(actor: CurrentUser) {
   assertCan(actor, "printer.manage");
-  const c = printerConfig();
+  const { config: c, source, saved } = await getEffectivePrinter(actor);
   return {
+    source,
+    saved,
     mode: c.mode,
     target: c.mode === "windows" ? (c.name ?? null) : c.mode === "network" ? `${c.host}:${c.port}` : null,
     codepage: c.codepage,
@@ -83,7 +88,7 @@ export function getPrinterStatus(actor: CurrentUser) {
 export async function printSale(actor: CurrentUser, saleId: string, raw: unknown) {
   assertCan(actor, "sales.create");
   const input = printSaleSchema.parse(raw ?? {});
-  const config = activeConfig();
+  const config = await activeConfig(actor);
   const sale = await getSale(actor, saleId);
   const hasCash = sale.payments.some((p) => p.method === "CASH");
   // Монеты клиента печатаются на чеке (и на копии: баланс — текущий).
@@ -105,7 +110,7 @@ export async function printSale(actor: CurrentUser, saleId: string, raw: unknown
 export async function printTestPage(actor: CurrentUser, raw: unknown) {
   assertCan(actor, "printer.manage");
   const input = printTestSchema.parse(raw ?? {});
-  const config = activeConfig();
+  const config = await activeConfig(actor);
   await deliver(
     config,
     buildTestBytes({
@@ -120,6 +125,6 @@ export async function printTestPage(actor: CurrentUser, raw: unknown) {
 
 export async function openCashDrawer(actor: CurrentUser) {
   assertCan(actor, "printer.manage");
-  await deliver(activeConfig(), drawerBytes());
+  await deliver(await activeConfig(actor), drawerBytes());
   return { ok: true };
 }

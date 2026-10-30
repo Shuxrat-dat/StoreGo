@@ -100,6 +100,11 @@ GET /printer — состояние (режим, адрес, кодировка,
 `POST /loyalty/boosters` — `{title, multiplier 1.1–10 (один знак), startsOn, endsOn (YYYY-MM-DD), productIds (1–200, без повторов, товары своего магазина), isActive = true}` → 201; только OWNER. `PATCH /loyalty/boosters/:id` — любые из тех же полей; только OWNER. Удаления нет: ускоритель выключают (`isActive: false`) или он истекает по дате.
 Возврат (`POST /sales/:id/refunds`): потраченные в чеке монеты возвращаются клиенту пропорционально возврату, поэтому `payments` (только `CASH`/`CARD`) должны давать сумму возврата минус эта доля; иначе `422`, `details: {reason: "PAYMENTS_MISMATCH", coinsBack}`. Если возврат целиком покрыт монетами, `payments` пустой. Начисленные за чек монеты снимаются пропорционально (не больше баланса). Ответ содержит `loyalty {returned, reversed, balance}` (null без клиента; при повторе поля нет). Приветственные при возврате не снимаются.
 
+### Оборудование: чековый принтер (E1, все тарифы; OWNER, ADMIN)
+`GET /printer` — `{source: "db"|"env", saved, mode, target, codepage, drawer, problem}`: `source` — откуда настройки (db — раздел «Оборудование», env — файл `.env`), `saved` — сохранённые настройки для формы или null.
+`PUT /printer` — `{mode: off|windows|network, name?, host?, port?, codepage?: 866|1251, drawer?}`: сохраняет настройки магазина (важнее `.env`) и возвращает состояние; неверные значения — `422`, `details: {reason: "PRINTER_SETTINGS", problem}`. `DELETE /printer` — сбросить: снова работает `.env`.
+`GET /printer/devices` — `{supported, items, error?}`: принтеры, установленные в Windows на компьютере, где работает программа (не Windows: `supported: false`, имя вводится вручную). Проверка печати: `POST /printer/test`, `POST /printer/drawer` (без изменений), они используют сохранённые настройки.
+
 ### Тариф (T7b)
 Тариф магазина — `tenants.plan` (`START|BUSINESS|PRO`, по умолчанию START). Лимит активных сотрудников с владельцем (START 2, BUSINESS 5, PRO без лимита): `POST /users` и включение отключённого сотрудника при полном лимите — `409`, `details: {reason: "PLAN_LIMIT", limit: "staff", max, plan}`. Самого API смены тарифа нет: её делает поставщик программы.
 

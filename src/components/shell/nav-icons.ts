@@ -12,6 +12,6 @@ export const NAV_ICONS: Record<NavKey, LucideIcon> = {
   staff: Users,
   refunds: ShieldCheck,
   notifications: Bell,
-  printer: Printer,
+  equipment: Printer,
   plan: Crown,
 };

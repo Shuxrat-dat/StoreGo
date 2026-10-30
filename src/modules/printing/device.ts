@@ -150,3 +150,31 @@ export async function sendRaw(config: PrinterConfig, bytes: Uint8Array): Promise
   if (config.mode === "network") return inOrder(() => sendViaNetwork(config.host!, config.port, bytes));
   throw new PrinterError("CONNECT", "Direct printing is off");
 }
+
+// Список принтеров, установленных в Windows на компьютере, где работает программа (мастер «Оборудование», E1).
+// Имена приходят в UTF-8, лишнее отбрасывается: не больше 50 имён по 200 символов без управляющих знаков.
+export const WINDOWS_LIST_SCRIPT = "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; Get-Printer | ForEach-Object { $_.Name }";
+
+export function parsePrinterNames(stdout: string): string[] {
+  const names = stdout
+    .replace(/^\uFEFF/, "")
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0 && l.length <= 200 && !/[\u0000-\u001f]/.test(l));
+  return [...new Set(names)].slice(0, 50);
+}
+
+export function listWindowsPrinters(exec: Exec = execFile as unknown as Exec, timeoutMs = 10000): Promise<string[]> {
+  return new Promise((resolve, reject) => {
+    const encoded = Buffer.from(WINDOWS_LIST_SCRIPT, "utf16le").toString("base64");
+    exec(
+      "powershell.exe",
+      ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded],
+      { env: process.env, timeout: timeoutMs },
+      (error, stdout) => {
+        if (error) return reject(new PrinterError("SPOOLER", "Cannot read the list of Windows printers"));
+        resolve(parsePrinterNames(stdout));
+      },
+    );
+  });
+}

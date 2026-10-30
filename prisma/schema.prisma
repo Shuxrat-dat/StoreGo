@@ -54,6 +54,7 @@ model Tenant {
   coinLedger             CoinLedger[]
   coinBoosters           CoinBooster[]
   coinBoosterProducts    CoinBoosterProduct[]
+  deviceSettings         DeviceSetting[]
   @@map("tenants")
 }
 
@@ -68,6 +69,7 @@ model Store {
   tenant         Tenant          @relation(fields: [tenantId], references: [id])
   users          User[]
   registers      Register[]
+  deviceSettings DeviceSetting[]
   purchases      Purchase[]
   stockMovements StockMovement[]
   stockBalances  StockBalance[]
@@ -829,4 +831,23 @@ model CoinBoosterProduct {
   @@id([boosterId, productId])
   @@index([tenantId, productId])
   @@map("coin_booster_products")
+}
+
+// Настройки оборудования магазина (E1, D71): одна строка на магазин и вид устройства. Нет строки — работает .env.
+model DeviceSetting {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  storeId   String   @map("store_id") @db.Uuid
+  kind      String
+  config    Json
+  updatedBy String?  @map("updated_by") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  store  Store  @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Restrict)
+
+  @@unique([storeId, kind])
+  @@index([tenantId])
+  @@map("device_settings")
 }

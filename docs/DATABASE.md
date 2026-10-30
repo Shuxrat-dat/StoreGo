@@ -94,5 +94,8 @@ erDiagram
 ## Ускорители монет (K2b) — с `tenant_id` и RLS
 `coin_boosters` (title 1–100, multiplier 1.1–10.0 с одним знаком, starts_on и ends_on — даты включительно по Ташкенту, ends_on ≥ starts_on, is_active), `coin_booster_products` (booster_id, product_id; составные FK на (id, tenant_id), товар не удаляется, пока на него ссылается ускоритель). Ускорители не удаляются.
 
+## Настройки оборудования (E1) — с `tenant_id` и RLS
+`device_settings` (store_id, kind = RECEIPT_PRINTER, config JSON: mode, name или host и port, codepage 866/1251, drawer; updated_by). Одна строка на магазин и вид устройства (уникально store_id + kind). Нет строки — работает `.env`. Другие виды устройств (сканер, весы, принтер этикеток) добавятся в CHECK по мере появления.
+
 ## Заложено на будущее (в демо не реализуем)
 Batch (партии, сроки), SerialNumber (IMEI), ProductVariant, LoyaltyAccount, Expense, Branch-перемещения, Subscription.

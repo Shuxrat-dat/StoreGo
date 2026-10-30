@@ -230,7 +230,8 @@ describe("страница «Принтер»: состояние, тестов�
   it("состояние видят владелец и администратор; кассир и кладовщик — нет", async () => {
     useNetworkPrinter({ PRINTER_DRAWER: "on" });
     const status = await (await printerGet(req("GET", "/api/v1/printer", owner.cookie))).json();
-    expect(status).toEqual({ mode: "network", target: `127.0.0.1:${printerPort}`, codepage: 866, drawer: true, problem: null });
+    // Настройки из .env продолжают работать (источник env); сохранённых в разделе «Оборудование» нет.
+    expect(status).toEqual({ source: "env", saved: null, mode: "network", target: `127.0.0.1:${printerPort}`, codepage: 866, drawer: true, problem: null });
     expect((await printerGet(req("GET", "/api/v1/printer", await staff(owner.tenantId, "ADMIN")))).status).toBe(200);
     expect((await printerGet(req("GET", "/api/v1/printer", await staff(owner.tenantId, "CASHIER")))).status).toBe(403);
     expect((await printerGet(req("GET", "/api/v1/printer", await staff(owner.tenantId, "STOREKEEPER")))).status).toBe(403);
