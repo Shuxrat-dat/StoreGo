@@ -7,6 +7,7 @@ import { MoneyInput } from "@/components/ui/money-input";
 import { formatMoney } from "@/lib/format";
 import type { Locale } from "@/lib/i18n/config";
 import { unitLabel } from "@/lib/i18n/messages";
+import { coinsBackFor } from "@/modules/loyalty/math";
 import { refundTranslate, type RefundKey } from "@/lib/i18n/refund-messages";
 import { newClientUuid, postRefund, type RefundDoc, type RefundList, type SaleView } from "./refund-api";
 import {
@@ -59,7 +60,20 @@ export function RefundDialog({
   const invalid = checks.some((c) => c.check !== "empty" && !c.check.ok);
   const chosen = checks.flatMap((c) => (c.check !== "empty" && c.check.ok ? [{ item: c.item, milli: c.check.milli }] : []));
   const total = chosen.reduce((sum, c) => sum + lineRefundCents(c.milli, c.item), BigInt(0));
-  const auto = defaultPayout(total, caps);
+  // Монеты клиента (K2a): потраченные в чеке монеты сервер возвращает сам, пропорционально возврату; деньгами выплачивается остальное.
+  const sumNum = (values: string[]) => values.reduce((acc, v) => acc + Number(v), 0);
+  const coinsBack =
+    total > BigInt(0)
+      ? coinsBackFor({
+          saleTotal: Number(sale.total),
+          alreadyRefundedTotal: sumNum(list.refunds.map((r) => r.total)),
+          refundTotal: Number(total / BigInt(100)),
+          coinsPaid: sumNum(sale.payments.filter((p) => p.method === "COINS").map((p) => p.amount)),
+          alreadyCoinsBack: sumNum(list.refunds.flatMap((r) => r.payments).filter((p) => p.method === "COINS").map((p) => p.amount)),
+        })
+      : 0;
+  const moneyTotal = total - BigInt(coinsBack) * BigInt(100);
+  const auto = defaultPayout(moneyTotal, caps);
   const payout: Record<PayMethod, bigint> = payoutInput
     ? { CASH: parseCents(payoutInput.CASH || "0") ?? -BigInt(1), CARD: parseCents(payoutInput.CARD || "0") ?? -BigInt(1) }
     : auto;
@@ -70,7 +84,7 @@ export function RefundDialog({
     if (chosen.length === 0) return setErrorKey("error.noItems");
     const cleanReason = reason.trim();
     if (cleanReason.length < 3 || cleanReason.length > 200) return setErrorKey("error.reason");
-    const check = checkPayout(total, payout, caps);
+    const check = checkPayout(moneyTotal, payout, caps);
     if (check === "sum") return setErrorKey("error.payments");
     if (check === "cap") return setErrorKey("error.cap");
     setPending(true);
@@ -141,7 +155,13 @@ export function RefundDialog({
           <span>{money(total)}</span>
         </div>
 
-        {total > BigInt(0) && (
+        {coinsBack > 0 && (
+          <p className="rounded-lg bg-emerald-50 p-3 text-sm font-medium text-emerald-800">
+            {t("dialog.coinsBack", { n: coinsBack })} · {t("dialog.moneyDue", { sum: money(moneyTotal) })}
+          </p>
+        )}
+
+        {moneyTotal > BigInt(0) && (
           <fieldset className="flex flex-col gap-2">
             <legend className="mb-1 text-sm font-medium">{t("dialog.payout")}</legend>
             {METHODS.filter((m) => caps[m] > BigInt(0)).map((m) => (

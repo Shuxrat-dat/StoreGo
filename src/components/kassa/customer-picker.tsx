@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { useT } from "@/lib/i18n/client";
 import type { MessageKey } from "@/lib/i18n/messages";
 
-export type CustomerChoice = { id: string; name: string; phone: string };
+export type CustomerChoice = { id: string; name: string; phone: string; coins: number };
 
 // Клиент чека (K1): кассир по желанию находит клиента по имени или телефону либо заводит нового. Без клиента продажа идёт как обычно.
 // Список показывается только после двух символов запроса: на кассе не выводим всю базу покупателей.
@@ -85,6 +85,7 @@ export function CustomerPicker({ customer, onChange, disabled }: { customer: Cus
         <UserRound className="size-4 shrink-0 text-pos-primary" aria-hidden />
         <span className="min-w-0 flex-1 truncate">
           <span className="font-semibold">{customer.name}</span> <span className="text-pos-muted">{customer.phone}</span>
+          {customer.coins > 0 && <span className="ml-1.5 text-pos-success">· {customer.coins}</span>}
         </span>
         <button
           type="button"

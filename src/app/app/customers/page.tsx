@@ -80,6 +80,7 @@ export default async function CustomersPage({ searchParams }: PageProps<"/app/cu
                   <span className="block text-sm text-pos-muted">{c.phone}</span>
                 </span>
                 <span className="text-sm text-pos-muted sm:text-right">
+                  {c.coins > 0 && <span className="block font-semibold text-pos-success">{t("list.coins", { n: c.coins.toLocaleString("ru-RU") })}</span>}
                   {c.salesCount > 0 ? (
                     <>
                       <span className="block">

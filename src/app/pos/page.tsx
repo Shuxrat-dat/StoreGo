@@ -8,6 +8,7 @@ import { getSessionUser } from "@/lib/session";
 import { getPosCatalog } from "@/modules/inventory/service";
 import { printerConfig } from "@/modules/printing/device";
 import { listSales } from "@/modules/sales/service";
+import { getLoyaltySettings } from "@/modules/loyalty/service";
 import { getCurrentShift, getRegisters } from "@/modules/shifts/service";
 import { getPlanOf } from "@/modules/tenants/service";
 
@@ -31,6 +32,9 @@ export default async function KassaPage() {
       : Promise.resolve({ items: [] }),
   ]);
 
+  const customersEnabled = can(user, "customers.use") && hasFeature(await getPlanOf(user), "customers");
+  const loyaltySettings = customersEnabled ? await getLoyaltySettings(user) : null;
+
   return (
     <KassaScreen
       userId={user.id}
@@ -43,7 +47,8 @@ export default async function KassaPage() {
       categories={catalog.categories}
       recentSales={sales.items}
       directPrint={printerConfig().mode !== "off"}
-      customersEnabled={can(user, "customers.use") && hasFeature(await getPlanOf(user), "customers")}
+      customersEnabled={customersEnabled}
+      loyaltySettings={loyaltySettings}
     />
   );
 }

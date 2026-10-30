@@ -3,7 +3,9 @@ import { AppError } from "@/lib/errors";
 import { LOCALES, type Locale } from "@/lib/i18n/config";
 import { translate, unitLabel } from "@/lib/i18n/messages";
 import { assertCan } from "@/lib/permissions";
+import { withTenant } from "@/lib/tenant-context";
 import type { CurrentUser } from "@/modules/auth/service";
+import { loyaltyOfSale } from "@/modules/loyalty/service";
 import { getSale } from "@/modules/sales/service";
 import { printerConfig, PrinterError, sendRaw, type PrinterConfig } from "./device";
 import { buildReceiptBytes, buildTestBytes, drawerBytes, type ReceiptLabels } from "./escpos";
@@ -38,6 +40,10 @@ function labels(locale: Locale, number?: number): ReceiptLabels {
     cash: t("pos.pay.cash"),
     card: t("pos.pay.card"),
     coins: t("pos.pay.coins"),
+    customer: t("pos.receipt.customer"),
+    earned: t("pos.receipt.earned"),
+    welcome: t("pos.receipt.welcome"),
+    coinsBalance: t("pos.receipt.coinsBalance"),
     received: t("pos.received"),
     change: t("pos.change"),
     thanks: t("pos.receipt.thanks"),
@@ -80,7 +86,9 @@ export async function printSale(actor: CurrentUser, saleId: string, raw: unknown
   const config = activeConfig();
   const sale = await getSale(actor, saleId);
   const hasCash = sale.payments.some((p) => p.method === "CASH");
-  const bytes = buildReceiptBytes(sale, {
+  // Монеты клиента печатаются на чеке (и на копии: баланс — текущий).
+  const loyalty = sale.customer ? await withTenant(actor.tenantId, (tx) => loyaltyOfSale(tx, sale.id, sale.customer!.id)) : null;
+  const bytes = buildReceiptBytes({ ...sale, loyalty }, {
     width: input.width,
     codepage: config.codepage,
     labels: labels(input.locale, sale.number),

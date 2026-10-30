@@ -1,7 +1,7 @@
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { CustomerForm } from "@/components/customers/customer-forms";
+import { CoinsAdjustForm, CustomerForm } from "@/components/customers/customer-forms";
 import { PlanLocked } from "@/components/customers/plan-locked";
 import { formatTashkent } from "@/components/receipts/refund-math";
 import { Card, PageBody, PageHeader } from "@/components/ui/page";
@@ -71,6 +71,37 @@ export default async function CustomerPage({ params }: PageProps<"/app/customers
 
       <Card title={t("card.edit")}>
         <CustomerForm locale={locale} customer={{ id: customer.id, name: customer.name, phone: customer.phone }} />
+      </Card>
+
+      <Card title={t("coins.title")}>
+        <p className="text-sm text-pos-muted">{t("coins.balance")}</p>
+        <p className="mb-4 text-2xl font-bold tabular-nums">{formatMoney(String(customer.coins), t("currency"))}</p>
+        {user.role === "OWNER" && (
+          <div className="mb-4">
+            <h3 className="mb-2 text-sm font-semibold text-pos-muted">{t("coins.adjust.title")}</h3>
+            <CoinsAdjustForm locale={locale} customerId={customer.id} />
+          </div>
+        )}
+        <h3 className="mb-1 text-sm font-semibold text-pos-muted">{t("coins.history")}</h3>
+        {customer.coinHistory.length === 0 ? (
+          <p className="text-sm text-pos-muted">{t("coins.historyEmpty")}</p>
+        ) : (
+          <ul className="flex flex-col divide-y divide-pos-line">
+            {customer.coinHistory.map((c, i) => (
+              <li key={`${c.createdAt}-${i}`} className="flex flex-wrap items-baseline justify-between gap-2 py-2">
+                <span>
+                  <span className="text-sm font-medium">{t(`coins.type.${c.type}` as "coins.type.ACCRUAL")}</span>
+                  <span className="ml-2 text-xs text-pos-muted">{formatTashkent(c.createdAt)}</span>
+                  {c.note && <span className="ml-2 text-xs text-pos-muted">· {c.note}</span>}
+                </span>
+                <span className={`font-semibold tabular-nums ${c.amount > 0 ? "text-pos-success" : "text-pos-danger"}`}>
+                  {c.amount > 0 ? "+" : "−"}
+                  {Math.abs(c.amount).toLocaleString("ru-RU")}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
       </Card>
 
       <Card title={t("card.favorites")} description={t("card.favoritesHint")}>

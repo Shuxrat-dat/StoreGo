@@ -3,7 +3,7 @@ import { FEATURE_MIN_PLAN, hasFeature, type Feature, type Plan } from "@/lib/pla
 
 // Разделы кабинета и кому они видны. Касса — отдельное приложение (/pos, D66), в меню кабинета её нет. Показываются только существующие страницы и только по праву роли:
 // мёртвых пунктов нет. Права проверяются и на сервере; здесь — только показ.
-export type NavKey = "home" | "receipts" | "products" | "catalog" | "stock" | "customers" | "staff" | "refunds" | "notifications" | "printer" | "plan";
+export type NavKey = "home" | "receipts" | "products" | "catalog" | "stock" | "customers" | "staff" | "refunds" | "loyalty" | "notifications" | "printer" | "plan";
 export type NavGroup = "work" | "accounting" | "admin";
 // locked — тариф магазина не включает раздел: пункт виден с пометкой, внутри страницы — «доступно на тарифе …». Сервер проверяет тариф сам.
 export type NavItem = { key: NavKey; href: string; group: NavGroup; locked?: Plan };
@@ -19,6 +19,7 @@ const ITEMS: (Omit<NavItem, "locked"> & { allowed: (a: Actor) => boolean; featur
   { key: "customers", href: "/app/customers", group: "accounting", allowed: (a) => can(a, "customers.edit"), feature: "customers" },
   { key: "staff", href: "/app/staff", group: "admin", allowed: (a) => can(a, "users.manage", { targetRole: "CASHIER" }) },
   { key: "refunds", href: "/app/settings/refunds", group: "admin", allowed: (a) => a.role === "OWNER" },
+  { key: "loyalty", href: "/app/settings/loyalty", group: "admin", allowed: (a) => a.role === "OWNER", feature: "customers" },
   { key: "notifications", href: "/app/settings/notifications", group: "admin", allowed: (a) => can(a, "notifications.manage") || a.role === "STOREKEEPER" },
   { key: "printer", href: "/app/settings/printer", group: "admin", allowed: (a) => can(a, "printer.manage") },
   { key: "plan", href: "/app/settings/plan", group: "admin", allowed: (a) => can(a, "users.manage", { targetRole: "CASHIER" }) },

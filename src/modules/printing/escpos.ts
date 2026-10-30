@@ -120,6 +120,9 @@ export type PrintableReceipt = {
   total: string;
   items: { name: string; unitCode: string; qty: string; unitPrice: string; lineTotal: string }[];
   payments: { method: "CASH" | "CARD" | "COINS"; amount: string }[];
+  // Клиент и его монеты (K2a); строки печатаются, только если переданы подписи в ReceiptLabels.
+  customer?: { name: string } | null;
+  loyalty?: { accrued: number; welcome: number; balance: number } | null;
 };
 
 export type ReceiptLabels = {
@@ -131,6 +134,10 @@ export type ReceiptLabels = {
   cash: string;
   card: string;
   coins: string;
+  customer?: string;
+  earned?: string;
+  welcome?: string;
+  coinsBalance?: string;
   received: string;
   change: string;
   thanks: string;
@@ -205,6 +212,12 @@ export function buildReceiptBytes(receipt: PrintableReceipt, opts: BuildOptions)
       lines(twoColumns(`${L.change}:`, money(change.toString()), w));
       bytes.push(...bold(false));
     }
+  }
+  if (receipt.customer && L.customer) lines(twoColumns(`${L.customer}:`, receipt.customer.name, w));
+  if (receipt.loyalty && L.earned && L.welcome && L.coinsBalance) {
+    if (receipt.loyalty.accrued > 0) lines(twoColumns(`${L.earned}:`, `+${money(String(receipt.loyalty.accrued))}`, w));
+    if (receipt.loyalty.welcome > 0) lines(twoColumns(`${L.welcome}:`, `+${money(String(receipt.loyalty.welcome))}`, w));
+    lines(twoColumns(`${L.coinsBalance}:`, money(String(receipt.loyalty.balance)), w));
   }
   line(rule);
   bytes.push(...align(1));

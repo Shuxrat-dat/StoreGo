@@ -7,7 +7,7 @@ const keys = (role: Role) => navFor({ id: `${role}-1`, role }).map((i) => i.key)
 
 describe("разделы кабинета по ролям", () => {
   it("владелец видит всё", () => {
-    expect(keys("OWNER")).toEqual(["home", "receipts", "products", "catalog", "stock", "customers", "staff", "refunds", "notifications", "printer", "plan"]);
+    expect(keys("OWNER")).toEqual(["home", "receipts", "products", "catalog", "stock", "customers", "staff", "refunds", "loyalty", "notifications", "printer", "plan"]);
   });
 
   it("администратор: всё, кроме прав на возвраты", () => {
@@ -24,10 +24,10 @@ describe("разделы кабинета по ролям", () => {
     expect(keys("STOREKEEPER")).toEqual(["home", "products", "stock", "notifications"]);
   });
 
-  it("клиентская база на START помечена тарифом BUSINESS, на BUSINESS и PRO — без пометки", () => {
+  it("клиентская база и монеты на START помечены тарифом BUSINESS, на BUSINESS и PRO — без пометки", () => {
     const owner = { id: "o", role: "OWNER" as const };
     const locked = (plan: "START" | "BUSINESS" | "PRO") => navFor(owner, plan).filter((i) => i.locked).map((i) => [i.key, i.locked]);
-    expect(locked("START")).toEqual([["customers", "BUSINESS"]]);
+    expect(locked("START")).toEqual([["customers", "BUSINESS"], ["loyalty", "BUSINESS"]]);
     expect(locked("BUSINESS")).toEqual([]);
     expect(locked("PRO")).toEqual([]);
     // Без тарифа пометок нет, раздел остаётся в меню.

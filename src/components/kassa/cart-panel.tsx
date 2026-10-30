@@ -1,6 +1,7 @@
 "use client";
 
 import { MoneyInput } from "@/components/ui/money-input";
+import { accrualFor } from "@/modules/loyalty/math";
 import {
   Banknote,
   Check,
@@ -17,6 +18,7 @@ import { formatMoney } from "@/lib/format";
 import { useT } from "@/lib/i18n/client";
 import type { MessageKey } from "@/lib/i18n/messages";
 import type { PosProduct } from "@/modules/inventory/service";
+import { coinsLimit } from "./coins";
 import { ProductThumb } from "./product-thumb";
 import {
   formatQty,
@@ -31,9 +33,12 @@ import {
 export type PayMethod = "cash" | "card" | "mixed";
 // Готовый к отправке набор оплат и сдача (сдача только для наличных, на сервер не отправляется).
 export type PaymentPlan = {
-  payments: { method: "CASH" | "CARD"; amount: string }[];
+  payments: { method: "CASH" | "CARD" | "COINS"; amount: string }[];
   change: bigint;
 };
+
+// Клиент чека и правила монет магазина (K2a); null — клиента нет или монеты недоступны.
+export type LoyaltyView = { customerId: string; balance: number; maxRedeemPercent: string; accrualPercent: string };
 
 const METHODS: { id: PayMethod; icon: LucideIcon }[] = [
   { id: "cash", icon: Banknote },
@@ -96,6 +101,7 @@ export function CartPanel({
   onClear,
   onPay,
   customerSlot,
+  loyalty = null,
 }: {
   lines: CartLine[];
   byId: Map<string, PosProduct>;
@@ -107,11 +113,16 @@ export function CartPanel({
   onPay: (plan: PaymentPlan) => void;
   // Выбор клиента чека (K1); есть только на тарифе с клиентской базой.
   customerSlot?: React.ReactNode;
+  loyalty?: LoyaltyView | null;
 }) {
   const { t, unit } = useT();
   const [method, setMethod] = useState<PayMethod>("cash");
   const [received, setReceived] = useState("");
   const [cardPart, setCardPart] = useState("");
+  // Монеты, которыми клиент платит часть чека. Ввод привязан к клиенту: другой клиент — поле пустое.
+  const [coinsState, setCoinsState] = useState({ customerId: "", text: "" });
+  const coinsInput = coinsState.customerId === (loyalty?.customerId ?? "") ? coinsState.text : "";
+  const setCoinsInput = (text: string) => setCoinsState({ customerId: loyalty?.customerId ?? "", text });
   const cur = t("pos.currency");
 
   const rows = lines.flatMap((l) => {
@@ -122,21 +133,32 @@ export function CartPanel({
   });
   const total = rows.reduce((s, r) => s + r.sum, BigInt(0));
 
-  // План оплаты: наличные — «Принято» не меньше итога (пусто = без сдачи); смешанная — часть картой, остаток наличными.
+  // Монеты (K2a): часть чека оплачивается монетами в пределах баланса и доли чека; остальное — деньгами.
+  const limit = loyalty ? coinsLimit(total, loyalty.balance, loyalty.maxRedeemPercent) : 0;
+  const coinsParsed = coinsInput.trim() === "" ? BigInt(0) : parseSom(coinsInput);
+  const coinsInvalid = coinsParsed === null || coinsParsed > BigInt(limit);
+  const coinsUsed = coinsInvalid ? BigInt(0) : coinsParsed;
+  const due = total - coinsUsed;
+
+  // План оплаты: наличные — «Принято» не меньше суммы к оплате деньгами (пусто = без сдачи); смешанная — часть картой, остаток
+  // наличными. Если монеты покрывают весь чек, оплата только монетами.
   let plan: PaymentPlan | null = null;
   let shortage = false;
-  if (total > BigInt(0)) {
-    if (method === "card") {
+  const coinsPayment = coinsUsed > BigInt(0) ? [{ method: "COINS" as const, amount: som(coinsUsed) }] : [];
+  if (total > BigInt(0) && !coinsInvalid) {
+    if (due === BigInt(0)) {
+      plan = { payments: coinsPayment, change: BigInt(0) };
+    } else if (method === "card") {
       plan = {
-        payments: [{ method: "CARD", amount: som(total) }],
+        payments: [{ method: "CARD", amount: som(due) }, ...coinsPayment],
         change: BigInt(0),
       };
     } else {
       const card = method === "mixed" ? parseSom(cardPart) : BigInt(0);
       const cardOk =
         method === "cash" ||
-        (card !== null && card > BigInt(0) && card < total);
-      const cashDue = total - (card ?? BigInt(0));
+        (card !== null && card > BigInt(0) && card < due);
+      const cashDue = due - (card ?? BigInt(0));
       const got = received.trim() === "" ? cashDue : parseSom(received);
       if (cardOk && got !== null) {
         if (got < cashDue) shortage = true;
@@ -147,6 +169,7 @@ export function CartPanel({
               ...(method === "mixed" && card
                 ? [{ method: "CARD" as const, amount: som(card) }]
                 : []),
+              ...coinsPayment,
             ],
             change: got - cashDue,
           };
@@ -154,7 +177,8 @@ export function CartPanel({
     }
   }
   const cashDue =
-    method === "mixed" ? total - (parseSom(cardPart) ?? BigInt(0)) : total;
+    method === "mixed" ? due - (parseSom(cardPart) ?? BigInt(0)) : due;
+  const earn = loyalty && total > BigInt(0) ? accrualFor(Number(due), loyalty.accrualPercent) : 0;
 
   // F9 — провести оплату, как кнопка.
   useEffect(() => {
@@ -277,6 +301,57 @@ export function CartPanel({
             <span className="text-base font-bold text-pos-muted">{cur}</span>
           </span>
         </div>
+
+        {loyalty && total > BigInt(0) && (
+          <div className="flex flex-col gap-1.5 rounded-xl border border-pos-line p-3 text-sm">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-medium text-pos-muted">{t("pos.coins.balance", { n: money(BigInt(loyalty.balance)) })}</span>
+              {limit > 0 && <span className="text-xs text-pos-muted">{t("pos.coins.max", { n: money(BigInt(limit)) })}</span>}
+            </div>
+            {limit > 0 && (
+              <div className="flex items-center justify-between gap-3">
+                <label htmlFor="pos-coins" className="font-medium">
+                  {t("pos.coins.spend")}
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={paying}
+                    onClick={() => setCoinsInput(String(limit))}
+                    className="h-11 rounded-lg border border-pos-line px-3 text-xs font-semibold hover:border-pos-primary/40"
+                  >
+                    {t("pos.coins.all")}
+                  </button>
+                  <div className={`flex h-11 w-[130px] items-center rounded-lg border px-3 focus-within:border-pos-primary ${coinsInvalid ? "border-pos-danger" : "border-pos-line"}`}>
+                    <MoneyInput
+                      bare
+                      decimals={0}
+                      id="pos-coins"
+                      value={coinsInput}
+                      disabled={paying}
+                      onValueChange={setCoinsInput}
+                      className="min-w-0 flex-1 bg-transparent text-right text-sm font-semibold tabular-nums outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+            {coinsInvalid && (
+              <p role="alert" className="text-xs font-semibold text-pos-danger">
+                {t("pos.coins.tooMuch", { n: money(BigInt(limit)) })}
+              </p>
+            )}
+            {coinsUsed > BigInt(0) && (
+              <div className="flex justify-between font-semibold">
+                <span>{t("pos.coins.dueMoney")}</span>
+                <span className="tabular-nums">
+                  {money(due)} {cur}
+                </span>
+              </div>
+            )}
+            {earn > 0 && <p className="text-xs text-pos-success">{t("pos.coins.earn", { n: money(BigInt(earn)) })}</p>}
+          </div>
+        )}
 
         <div className="grid grid-cols-3 gap-1.5">
           {METHODS.map(({ id, icon: Icon }) => (

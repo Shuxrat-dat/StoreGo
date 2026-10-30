@@ -173,6 +173,30 @@ export function ReceiptDialog({
               </dd>
             </div>
           )}
+          {receipt.customer && (
+            <div className="flex justify-between border-t border-pos-line pt-1">
+              <dt className="text-pos-muted">{t("pos.receipt.customer")}</dt>
+              <dd className="font-semibold">{receipt.customer.name}</dd>
+            </div>
+          )}
+          {receipt.loyalty && receipt.loyalty.accrued > 0 && (
+            <div className="flex justify-between">
+              <dt className="text-pos-muted">{t("pos.receipt.earned")}</dt>
+              <dd className="font-semibold tabular-nums text-pos-success">+{money(BigInt(receipt.loyalty.accrued))}</dd>
+            </div>
+          )}
+          {receipt.loyalty && receipt.loyalty.welcome > 0 && (
+            <div className="flex justify-between">
+              <dt className="text-pos-muted">{t("pos.receipt.welcome")}</dt>
+              <dd className="font-semibold tabular-nums text-pos-success">+{money(BigInt(receipt.loyalty.welcome))}</dd>
+            </div>
+          )}
+          {receipt.loyalty && (
+            <div className="flex justify-between">
+              <dt className="text-pos-muted">{t("pos.receipt.coinsBalance")}</dt>
+              <dd className="font-semibold tabular-nums">{money(BigInt(receipt.loyalty.balance))}</dd>
+            </div>
+          )}
         </dl>
 
         {negativeNames && (
@@ -280,6 +304,30 @@ export function ReceiptDialog({
               <span>
                 {money(change)} {cur}
               </span>
+            </div>
+          )}
+          {receipt.customer && (
+            <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <span>{t("pos.receipt.customer")}:</span>
+              <span>{receipt.customer.name}</span>
+            </div>
+          )}
+          {receipt.loyalty && receipt.loyalty.accrued > 0 && (
+            <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <span>{t("pos.receipt.earned")}:</span>
+              <span>+{money(BigInt(receipt.loyalty.accrued))}</span>
+            </div>
+          )}
+          {receipt.loyalty && receipt.loyalty.welcome > 0 && (
+            <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <span>{t("pos.receipt.welcome")}:</span>
+              <span>+{money(BigInt(receipt.loyalty.welcome))}</span>
+            </div>
+          )}
+          {receipt.loyalty && (
+            <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <span>{t("pos.receipt.coinsBalance")}:</span>
+              <span>{money(BigInt(receipt.loyalty.balance))}</span>
             </div>
           )}
         </div>

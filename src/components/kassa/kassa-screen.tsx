@@ -7,7 +7,7 @@ import { useT } from "@/lib/i18n/client";
 import type { PosCategory, PosProduct } from "@/modules/inventory/service";
 import { BottomStrip } from "./bottom-strip";
 import { addToCart, changeQty, qtyToApi, setQty, type CartLine } from "./cart";
-import { CartPanel, type PaymentPlan } from "./cart-panel";
+import { CartPanel, type LoyaltyView, type PaymentPlan } from "./cart-panel";
 import { Catalog, matchesQuery } from "./catalog";
 import { CustomerPicker, type CustomerChoice } from "./customer-picker";
 import { ReceiptDialog } from "./receipt-dialog";
@@ -33,6 +33,7 @@ export function KassaScreen({
   recentSales,
   directPrint,
   customersEnabled,
+  loyaltySettings,
 }: {
   storeName: string;
   userId: string;
@@ -47,6 +48,8 @@ export function KassaScreen({
   directPrint: boolean;
   // Тариф с клиентской базой и право на клиентов: на кассе есть выбор клиента чека (K1).
   customersEnabled: boolean;
+  // Правила монет магазина (K2a); null — монеты недоступны на тарифе.
+  loyaltySettings: { maxRedeemPercent: string; accrualPercent: string } | null;
 }) {
   const { t } = useT();
   const router = useRouter();
@@ -68,6 +71,11 @@ export function KassaScreen({
   // Повторная печать чека из списка «Последние чеки».
   const [copy, setCopy] = useState<ReceiptView | null>(null);
   const [receiptsOpen, setReceiptsOpen] = useState(false);
+
+  const loyalty: LoyaltyView | null =
+    customer && loyaltySettings
+      ? { customerId: customer.id, balance: customer.coins, maxRedeemPercent: loyaltySettings.maxRedeemPercent, accrualPercent: loyaltySettings.accrualPercent }
+      : null;
 
   const byId = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
   const selected = selectedId ? (byId.get(selectedId) ?? null) : null;
@@ -228,6 +236,7 @@ export function KassaScreen({
             onRemove={(id) => updateLines((cur) => cur.filter((l) => l.productId !== id))}
             onClear={() => updateLines(() => [])}
             onPay={pay}
+            loyalty={loyalty}
             customerSlot={
               customersEnabled && (
                 <CustomerPicker

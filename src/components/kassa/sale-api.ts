@@ -10,6 +10,9 @@ export type ReceiptView = {
   items: { productId: string; name: string; unitCode: string; qty: string; unitPrice: string; lineTotal: string }[];
   payments: { method: "CASH" | "CARD" | "COINS"; amount: string }[];
   negativeStock?: string[];
+  // Клиент чека и его монеты (K2a); loyalty есть только в ответе на оплату.
+  customer?: { id: string; name: string } | null;
+  loyalty?: { redeemed: number; accrued: number; welcome: number; balance: number } | null;
 };
 
 export type SalePayload = {
@@ -17,7 +20,7 @@ export type SalePayload = {
   shiftId: string;
   customerId?: string | null;
   items: { productId: string; qty: string; unitPrice: string }[];
-  payments: { method: "CASH" | "CARD"; amount: string }[];
+  payments: { method: "CASH" | "CARD" | "COINS"; amount: string }[];
 };
 
 // retryable — можно повторить с тем же clientUuid (сеть, истёкшая сессия: чек не создавался); refresh — данные кассы устарели,
@@ -56,6 +59,11 @@ export async function postSale(payload: SalePayload): Promise<SaleResult> {
     }
     if (code === "VALIDATION_ERROR" && message === "Shift is not open") {
       return { ok: false, messageKey: "pos.sale.error.shift", retryable: false, refresh: true };
+    }
+    // Монеты (K2a): баланс или лимит изменились с момента выбора клиента — нужно обновить данные клиента.
+    const reason: string | undefined = data?.error?.details?.reason;
+    if (code === "VALIDATION_ERROR" && (reason === "COINS_LIMIT" || reason === "COINS_BALANCE" || reason === "COINS_INVALID")) {
+      return { ok: false, messageKey: "pos.sale.error.coins", retryable: false, refresh: false };
     }
     const byCode: Record<string, MessageKey> = {
       VALIDATION_ERROR: "error.validation",
