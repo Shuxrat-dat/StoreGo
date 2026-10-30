@@ -34,6 +34,7 @@ export function KassaScreen({
   directPrint,
   customersEnabled,
   loyaltySettings,
+  boosters,
 }: {
   storeName: string;
   userId: string;
@@ -50,6 +51,8 @@ export function KassaScreen({
   customersEnabled: boolean;
   // Правила монет магазина (K2a); null — монеты недоступны на тарифе.
   loyaltySettings: { maxRedeemPercent: string; accrualPercent: string } | null;
+  // Ускорители монет на сегодня (K2b): товар -> множитель в десятых.
+  boosters: Record<string, number>;
 }) {
   const { t } = useT();
   const router = useRouter();
@@ -223,6 +226,7 @@ export function KassaScreen({
               selectedId={selectedId}
               onSelect={setSelectedId}
               onAdd={add}
+              boosters={boosters}
             />
             <BottomStrip product={selected} categoryName={categoryName} sales={recentSales} onOpenReceipt={setCopy} />
           </div>
@@ -237,6 +241,7 @@ export function KassaScreen({
             onClear={() => updateLines(() => [])}
             onPay={pay}
             loyalty={loyalty}
+            boosters={boosters}
             customerSlot={
               customersEnabled && (
                 <CustomerPicker

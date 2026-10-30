@@ -43,6 +43,7 @@ export function Catalog({
   selectedId,
   onSelect,
   onAdd,
+  boosters = {},
 }: {
   products: PosProduct[];
   categories: PosCategory[];
@@ -50,8 +51,16 @@ export function Catalog({
   selectedId: string | null;
   onSelect: (id: string) => void;
   onAdd: (product: PosProduct) => void;
+  // Ускорители монет (K2b), действующие сегодня: товар -> множитель в десятых (20 = ×2).
+  boosters?: Record<string, number>;
 }) {
   const { t, unit } = useT();
+  const boostBadge = (id: string) =>
+    boosters[id] ? (
+      <span className="ml-1.5 inline-block rounded-md bg-pos-warning-soft px-1.5 py-0.5 align-middle text-[11px] font-bold text-pos-warning">
+        {t("pos.coins.boost", { n: String(boosters[id] / 10).replace(".", ",") })}
+      </span>
+    ) : null;
   const [category, setCategory] = useState<string>("all");
   const [filter, setFilter] = useState<Filter>("all");
   // Вид читается из localStorage без эффекта: на сервере и до выбора — список.
@@ -186,7 +195,10 @@ export function Catalog({
                     >
                       {p.imageUrl && <ProductThumb name={p.name} src={p.imageUrl} sizes="40px" className="size-10 rounded-lg" />}
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-semibold">{p.name}</span>
+                        <span className="block truncate text-sm font-semibold">
+                          {p.name}
+                          {boostBadge(p.id)}
+                        </span>
                         <span className={`flex items-center gap-1 text-xs font-medium ${out ? "text-pos-warning" : "text-pos-muted"}`}>
                           <Package className="size-3.5" aria-hidden />
                           {stockText(p.qty)} {unitLabel}
@@ -238,6 +250,7 @@ export function Catalog({
                         className={`block font-semibold leading-tight ${view === "grid" ? "line-clamp-2 min-h-[2.5em] text-sm" : "truncate text-sm"}`}
                       >
                         {p.name}
+                        {boostBadge(p.id)}
                       </span>
                       <span className="mt-1 block truncate text-[13px] text-pos-muted">
                         <span className="font-semibold text-pos-ink">

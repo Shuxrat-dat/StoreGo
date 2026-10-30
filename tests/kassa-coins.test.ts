@@ -1,5 +1,6 @@
 import { coinsLimit } from "@/components/kassa/coins";
 import { buildReceiptBytes, encodeText, type BuildOptions, type PrintableReceipt } from "@/modules/printing/escpos";
+import { customersMessages } from "@/lib/i18n/customers-messages";
 import { translate, messages } from "@/lib/i18n/messages";
 import type { Locale } from "@/lib/i18n/config";
 
@@ -94,5 +95,16 @@ describe("чек на принтере: монеты клиента", () => {
   it("без подписей или без монет строки клиента не печатаются", () => {
     expect(has(buildReceiptBytes(receipt, opts(false)), "Баланс монет")).toBe(false);
     expect(has(buildReceiptBytes({ ...receipt, customer: null, loyalty: null }, opts(true)), "Баланс монет")).toBe(false);
+  });
+});
+
+describe("словарь раздела «Клиенты», монет и ускорителей", () => {
+  it("ru и uz-Latn: одинаковые ключи и подстановки", () => {
+    const ru = customersMessages.ru as Record<string, string>;
+    const uz = customersMessages["uz-Latn"] as Record<string, string>;
+    const vars = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort();
+    expect(Object.keys(uz).sort()).toEqual(Object.keys(ru).sort());
+    for (const key of Object.keys(ru)) expect(vars(uz[key])).toEqual(vars(ru[key]));
+    expect(Object.keys(ru).filter((k) => k.startsWith("boosters.")).length).toBeGreaterThanOrEqual(25);
   });
 });

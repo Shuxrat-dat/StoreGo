@@ -8,6 +8,7 @@ import { getSessionUser } from "@/lib/session";
 import { getPosCatalog } from "@/modules/inventory/service";
 import { printerConfig } from "@/modules/printing/device";
 import { listSales } from "@/modules/sales/service";
+import { listBoosters } from "@/modules/loyalty/boosters";
 import { getLoyaltySettings } from "@/modules/loyalty/service";
 import { getCurrentShift, getRegisters } from "@/modules/shifts/service";
 import { getPlanOf } from "@/modules/tenants/service";
@@ -34,6 +35,14 @@ export default async function KassaPage() {
 
   const customersEnabled = can(user, "customers.use") && hasFeature(await getPlanOf(user), "customers");
   const loyaltySettings = customersEnabled ? await getLoyaltySettings(user) : null;
+  // Ускорители монет на сегодня: для каждого товара берётся самый выгодный множитель (в десятых).
+  const boosters: Record<string, number> = {};
+  if (customersEnabled) {
+    for (const b of (await listBoosters(user)).items) {
+      const tenths = Math.round(Number(b.multiplier) * 10);
+      for (const p of b.products) boosters[p.id] = Math.max(boosters[p.id] ?? 0, tenths);
+    }
+  }
 
   return (
     <KassaScreen
@@ -49,6 +58,7 @@ export default async function KassaPage() {
       directPrint={printerConfig().mode !== "off"}
       customersEnabled={customersEnabled}
       loyaltySettings={loyaltySettings}
+      boosters={boosters}
     />
   );
 }

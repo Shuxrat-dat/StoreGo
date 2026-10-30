@@ -1,7 +1,7 @@
 "use client";
 
 import { MoneyInput } from "@/components/ui/money-input";
-import { accrualFor } from "@/modules/loyalty/math";
+import { accrualForLines } from "@/modules/loyalty/math";
 import {
   Banknote,
   Check,
@@ -102,6 +102,7 @@ export function CartPanel({
   onPay,
   customerSlot,
   loyalty = null,
+  boosters = {},
 }: {
   lines: CartLine[];
   byId: Map<string, PosProduct>;
@@ -114,6 +115,8 @@ export function CartPanel({
   // Выбор клиента чека (K1); есть только на тарифе с клиентской базой.
   customerSlot?: React.ReactNode;
   loyalty?: LoyaltyView | null;
+  // Ускорители на сегодня (K2b): товар -> множитель в десятых; нужны для подсказки «Будет начислено».
+  boosters?: Record<string, number>;
 }) {
   const { t, unit } = useT();
   const [method, setMethod] = useState<PayMethod>("cash");
@@ -178,7 +181,15 @@ export function CartPanel({
   }
   const cashDue =
     method === "mixed" ? due - (parseSom(cardPart) ?? BigInt(0)) : due;
-  const earn = loyalty && total > BigInt(0) ? accrualFor(Number(due), loyalty.accrualPercent) : 0;
+  const boosted = rows.some((r) => boosters[r.product.id]);
+  const earn =
+    loyalty && total > BigInt(0)
+      ? accrualForLines({
+          lines: rows.map((r) => ({ lineTotal: Number(r.sum), multiplierTenths: boosters[r.product.id] ?? 10 })),
+          moneyPaid: Number(due),
+          accrualPercent: loyalty.accrualPercent,
+        })
+      : 0;
 
   // F9 — провести оплату, как кнопка.
   useEffect(() => {
@@ -349,7 +360,7 @@ export function CartPanel({
                 </span>
               </div>
             )}
-            {earn > 0 && <p className="text-xs text-pos-success">{t("pos.coins.earn", { n: money(BigInt(earn)) })}</p>}
+            {earn > 0 && <p className="text-xs text-pos-success">{t(boosted ? "pos.coins.earnBoost" : "pos.coins.earn", { n: money(BigInt(earn)) })}</p>}
           </div>
         )}
 
