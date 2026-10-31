@@ -105,15 +105,27 @@ export function KassaScreen({
       add(matches[0]);
       setQuery("");
     } else if (matches.length === 0) {
-      setNotice(t("pos.scan.notFound", { code }));
+      void reportNotFound(code);
     }
+  }
+
+  // Кассовый каталог не содержит товары без цены (B4): если штрихкод есть в каталоге магазина, подсказываем, что нужна цена.
+  async function reportNotFound(code: string) {
+    let noPrice = false;
+    try {
+      const res = await fetch(`/api/v1/products?barcode=${encodeURIComponent(code)}`);
+      if (res.ok) noPrice = ((await res.json()) as { items?: unknown[] }).items?.length ? true : false;
+    } catch {
+      // нет связи: показываем обычное сообщение
+    }
+    setNotice(t(noPrice ? "pos.scan.noPrice" : "pos.scan.notFound", { code }));
   }
 
   // Скан вне поля поиска (курсор на кнопке или на странице): ищем только точное совпадение штрихкода.
   function onScanned(code: string) {
     const product = products.find((p) => p.barcodes.includes(code));
     if (product) add(product);
-    else setNotice(t("pos.scan.notFound", { code }));
+    else void reportNotFound(code);
   }
   // Актуальные значения для слушателя клавиатуры, который подписан один раз.
   const scanRef = useRef({ enabled: false, onScanned });

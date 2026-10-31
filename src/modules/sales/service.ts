@@ -101,6 +101,10 @@ export async function createSale(actor: CurrentUser, raw: unknown) {
         });
         if (!product) throw new AppError("NOT_FOUND", "Product not found");
         if (!product.isActive) throw new AppError("VALIDATION_ERROR", "Product is inactive");
+        // Цена 0 значит «цена не указана» (товар из готовой базы, B4): не продаётся, пока владелец не задаст цену.
+        if (product.salePrice.lte(ZERO)) {
+          throw new AppError("VALIDATION_ERROR", "Product has no price", { reason: "PRICE_NOT_SET", productId: product.id });
+        }
         const qty = new Prisma.Decimal(item.qty);
         if (qty.lte(ZERO) || !isQuantityAllowed(product.unit.allowsFraction, item.qty)) {
           throw new AppError("VALIDATION_ERROR", "Quantity is not allowed for the product unit");

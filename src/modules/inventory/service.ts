@@ -61,7 +61,8 @@ export async function getPosCatalog(actor: CurrentUser) {
   const storeId = requireStore(actor);
   const { products, categories } = await withTenant(actor.tenantId, async (tx) => ({
     products: await tx.product.findMany({
-      where: { isActive: true },
+      // Товары без цены (цена 0, готовая база B4) на кассу не попадают: иначе они вытесняют продаваемые из лимита в 2000 товаров.
+      where: { isActive: true, salePrice: { gt: 0 } },
       select: {
         id: true,
         name: true,

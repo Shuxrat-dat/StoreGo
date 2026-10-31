@@ -114,6 +114,8 @@ export async function listProducts(actor: CurrentUser, raw: unknown) {
         }
       : {}),
     ...(q.barcode ? { barcodes: { some: { code: q.barcode } } } : {}),
+    // Товары без цены (цена 0, готовая база B4).
+    ...(q.noPrice ? { salePrice: { lte: 0 } } : {}),
   };
   const includeCost = can(actor, "cost.view");
   const [total, rows] = await withTenant(actor.tenantId, (tx) =>
