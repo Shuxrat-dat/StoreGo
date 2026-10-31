@@ -59,6 +59,10 @@ Send "scripts/server/backup-offsite.sh" "storego/backup-offsite.sh"
 Remote "chmod 755 ~/storego/backup-offsite.sh"
 Send "scripts/server/gdrive-setup.sh" "storego/gdrive-setup.sh"
 Remote "chmod 755 ~/storego/gdrive-setup.sh"
+foreach ($name in @("alert.sh", "alert-setup.sh", "run-with-alert.sh", "monitor.sh")) {
+  Send "scripts/server/$name" "storego/$name"
+  Remote "chmod 755 ~/storego/$name"
+}
 
 Write-Host "4/7 Sending images (compressed by ssh -C; cmd keeps the binary pipe intact)..."
 $images = @()

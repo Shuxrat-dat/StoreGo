@@ -43,4 +43,6 @@ if [ "$REMOTE_SIZE" != "$LOCAL_SIZE" ] || [ "$REMOTE_MD5" != "$LOCAL_MD5" ]; the
 fi
 
 rclone delete "$REMOTE" --min-age "${KEEP_DAYS}d" --drive-use-trash=false --quiet
+# Отметка успешной отправки: по её возрасту monitor.sh проверяет свежесть облачной копии.
+touch "$DIR/backups/.offsite-ok"
 echo "Облачная копия: $REMOTE/$NAME ($LOCAL_SIZE байт, md5 совпал); в облаке: $(rclone lsf "$REMOTE" | wc -l) файл(ов)"
