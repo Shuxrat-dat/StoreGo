@@ -55,6 +55,10 @@ Send "scripts/server/backup.sh" "storego/backup.sh"
 Remote "chmod 755 ~/storego/backup.sh"
 Send "scripts/server/set-secret.sh" "storego/set-secret.sh"
 Remote "chmod 755 ~/storego/set-secret.sh"
+Send "scripts/server/backup-offsite.sh" "storego/backup-offsite.sh"
+Remote "chmod 755 ~/storego/backup-offsite.sh"
+Send "scripts/server/gdrive-setup.sh" "storego/gdrive-setup.sh"
+Remote "chmod 755 ~/storego/gdrive-setup.sh"
 
 Write-Host "4/7 Sending images (compressed by ssh -C; cmd keeps the binary pipe intact)..."
 $images = @()
