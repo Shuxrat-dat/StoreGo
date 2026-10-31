@@ -84,6 +84,15 @@ export default async function AdminLeadsPage({ searchParams }: PageProps<"/admin
         <AdminLogoutButton label={t("admin.logout")} />
       </div>
 
+      <nav className="flex flex-wrap gap-2" aria-label={t("catalog.title")}>
+        <Link href="/admin/leads" className={buttonVariants({ size: "lg", variant: "default" })} aria-current="page">
+          {t("catalog.nav.leads")}
+        </Link>
+        <Link href="/admin/catalog" className={buttonVariants({ size: "lg", variant: "outline" })}>
+          {t("catalog.nav.catalog")}
+        </Link>
+      </nav>
+
       <nav className="flex flex-wrap gap-2" aria-label={t("admin.title")}>
         <Link href={href(1, "")} className={buttonVariants({ size: "lg", variant: status === "" ? "default" : "outline" })}>
           {t("leads.filter.all")} ({totalAll})

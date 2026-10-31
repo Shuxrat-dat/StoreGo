@@ -45,7 +45,8 @@ async function readXlsx(bytes: Uint8Array): Promise<string[][]> {
 }
 
 // Файл -> строки с канонически названными колонками. Номер строки — как в файле (заголовок = 1).
-export async function readRows(fileName: string, bytes: Uint8Array): Promise<ImportRow[]> {
+// required — обязательные колонки; для товаров name и price, справочник без цен просит name и barcode.
+export async function readRows(fileName: string, bytes: Uint8Array, required: readonly ImportColumn[] = ["name", "price"]): Promise<ImportRow[]> {
   const lower = fileName.toLowerCase();
   let table: string[][];
   if (lower.endsWith(".csv")) table = parseCsv(new TextDecoder("utf-8").decode(bytes));
@@ -62,9 +63,9 @@ export async function readRows(fileName: string, bytes: Uint8Array): Promise<Imp
     const column = (Object.keys(ALIASES) as ImportColumn[]).find((c) => ALIASES[c].includes(key));
     if (column && ![...columns.values()].includes(column)) columns.set(i, column);
   });
-  for (const required of ["name", "price"] as const) {
-    if (![...columns.values()].includes(required)) {
-      throw new AppError("VALIDATION_ERROR", `Missing required column: ${required}`);
+  for (const column of required) {
+    if (![...columns.values()].includes(column)) {
+      throw new AppError("VALIDATION_ERROR", `Missing required column: ${column}`);
     }
   }
 

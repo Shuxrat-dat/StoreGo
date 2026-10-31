@@ -97,5 +97,7 @@ erDiagram
 ## Настройки оборудования (E1) — с `tenant_id` и RLS
 `device_settings` (store_id, kind = RECEIPT_PRINTER, config JSON: mode, name или host и port, codepage 866/1251, drawer; updated_by). Одна строка на магазин и вид устройства (уникально store_id + kind). Нет строки — работает `.env`. Другие виды устройств (сканер, весы, принтер этикеток) добавятся в CHECK по мере появления.
 
+## Общий справочник товаров (B1) — **без** `tenant_id`
+`catalog_directory` (id, barcode уникальный, name, category, unit_code, status APPROVED / PENDING / REJECTED, source ADMIN / IMPORT / STORE, фото `image` (WebP) + `image_content_type`, `image_width`, `image_height`, `image_sha256`, created_by, created_at, updated_at). RLS включён без политик, у роли приложения прав на таблицу нет. Доступ только функциями SECURITY DEFINER: `catalog_lookup(barcode)` и `catalog_image(id)` для магазина (только APPROVED), `admin_catalog_list/counts/save/delete/set_image/clear_image/image/import` проверяют сессию администратора по хэшу токена. Цен в таблице нет.
 ## Заложено на будущее (в демо не реализуем)
 Batch (партии, сроки), SerialNumber (IMEI), ProductVariant, LoyaltyAccount, Expense, Branch-перемещения, Subscription.

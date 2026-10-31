@@ -851,3 +851,26 @@ model DeviceSetting {
   @@index([tenantId])
   @@map("device_settings")
 }
+
+// Общий справочник товаров (B1, D72): без tenant_id, у pos_app прав на таблицу нет. Читается и пишется только функциями базы
+// (catalog_lookup, admin_catalog_*); модель нужна, чтобы Prisma не считал таблицу лишней.
+model CatalogDirectory {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  barcode          String   @unique
+  name             String
+  category         String   @default("")
+  unitCode         String   @default("pcs") @map("unit_code")
+  status           String   @default("APPROVED")
+  source           String   @default("ADMIN")
+  image            Bytes?
+  imageContentType String?  @map("image_content_type")
+  imageWidth       Int?     @map("image_width")
+  imageHeight      Int?     @map("image_height")
+  imageSha256      String?  @map("image_sha256")
+  createdBy        String?  @map("created_by") @db.Uuid
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([status])
+  @@map("catalog_directory")
+}

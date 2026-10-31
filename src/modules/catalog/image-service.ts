@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 import sharp from "sharp";
+import { z } from "zod";
+import { prisma } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { assertCan } from "@/lib/permissions";
 import { withTenant } from "@/lib/tenant-context";
@@ -50,15 +52,13 @@ async function processImage(bytes: Uint8Array) {
   }
 }
 
-// Загрузить или заменить фото товара. Старое фото удаляется, у нового — новый id и новый адрес.
-export async function setProductImage(actor: CurrentUser, rawProductId: unknown, file: { bytes: Uint8Array }) {
-  assertCan(actor, "catalog.edit");
-  const productId = idParamSchema.parse(rawProductId);
-  // Проверка товара до обработки: чужой или несуществующий id не тратит время на sharp.
-  await withTenant(actor.tenantId, async (tx) => {
-    if (!(await findProduct(tx, productId))) throw new AppError("NOT_FOUND", "Product not found");
-  });
-  const image = await processImage(file.bytes);
+// Та же обработка нужна фото общего справочника (админка продукта).
+export const processProductImage = processImage;
+
+type ProcessedImage = Awaited<ReturnType<typeof processImage>>;
+
+// Сохранить уже обработанное фото товара: старое удаляется, у нового — новый id и адрес.
+async function saveProductImage(actor: CurrentUser, productId: string, image: ProcessedImage) {
   const sha256 = createHash("sha256").update(image.data).digest("hex");
   return withTenant(actor.tenantId, async (tx) => {
     if (!(await findProduct(tx, productId))) throw new AppError("NOT_FOUND", "Product not found");
@@ -80,6 +80,31 @@ export async function setProductImage(actor: CurrentUser, rawProductId: unknown,
     await tx.product.update({ where: { id: productId }, data: { imageUrl } });
     return { productId, imageUrl, width: image.width, height: image.height, byteSize: image.data.byteLength };
   });
+}
+
+// Загрузить или заменить фото товара.
+export async function setProductImage(actor: CurrentUser, rawProductId: unknown, file: { bytes: Uint8Array }) {
+  assertCan(actor, "catalog.edit");
+  const productId = idParamSchema.parse(rawProductId);
+  // Проверка товара до обработки: чужой или несуществующий id не тратит время на sharp.
+  await withTenant(actor.tenantId, async (tx) => {
+    if (!(await findProduct(tx, productId))) throw new AppError("NOT_FOUND", "Product not found");
+  });
+  return saveProductImage(actor, productId, await processImage(file.bytes));
+}
+
+// Взять фото из общего справочника (B1): копия попадает в карточку товара магазина, дальше фото живёт отдельно.
+// Фото справочника уже обработано при загрузке (WebP до 800 px), повторная обработка не нужна.
+export async function copyDirectoryImage(actor: CurrentUser, rawProductId: unknown, rawCatalogId: unknown) {
+  assertCan(actor, "catalog.edit");
+  const productId = idParamSchema.parse(rawProductId);
+  const catalogId = z.uuid().parse(rawCatalogId);
+  await withTenant(actor.tenantId, async (tx) => {
+    if (!(await findProduct(tx, productId))) throw new AppError("NOT_FOUND", "Product not found");
+  });
+  const rows = await prisma.$queryRaw<{ data: Buffer; width: number; height: number }[]>`SELECT data, width, height FROM catalog_image(${catalogId}::uuid)`;
+  if (!rows[0]) throw new AppError("NOT_FOUND", "Directory image not found");
+  return saveProductImage(actor, productId, { data: Uint8Array.from(rows[0].data), width: rows[0].width, height: rows[0].height });
 }
 
 // Удалить фото товара (и загруженное, и демо-файл): у товара остаётся буква-заглушка.
