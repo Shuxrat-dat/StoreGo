@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import sharp from "sharp";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { AppError } from "@/lib/errors";
@@ -40,6 +39,14 @@ async function processImage(bytes: Uint8Array) {
     throw new AppError("VALIDATION_ERROR", "HEIC images are not supported, save the photo as JPG", { reason: "heic" });
   }
   if (!format) throw new AppError("VALIDATION_ERROR", "Only JPG, PNG or WebP images are allowed", { reason: "type" });
+  // sharp подключается только здесь, а не при загрузке страницы: на сервере с процессором без SSE4/SIMD (виртуальный QEMU у части
+  // хостингов) его бинарный модуль не загружается, и из-за верхнего import падали бы все страницы, где он упомянут (справочник, товары).
+  let sharp: typeof import("sharp").default;
+  try {
+    sharp = (await import("sharp")).default;
+  } catch {
+    throw new AppError("INTERNAL", "Image processing is not available on this server", { reason: "image_engine_unavailable" });
+  }
   try {
     const { data, info } = await sharp(bytes, { limitInputPixels: MAX_INPUT_PIXELS, failOn: "error" })
       .rotate()

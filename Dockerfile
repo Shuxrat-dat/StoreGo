@@ -23,6 +23,10 @@ COPY package.json package-lock.json prisma.config.ts ./
 COPY prisma ./prisma
 RUN npm ci --omit=dev && npm install --no-save tsx@4 && npm cache clean --force
 COPY --from=build /app/.next ./.next
+# Служебным скриптам (scripts/lib/owner.ts) нужны файлы из src (например, src/modules/auth/schema.ts) и tsconfig для псевдонима @/.
+# Сгенерированный клиент Prisma берём из сборки (в контекст он не входит, см. .dockerignore).
+COPY tsconfig.json ./
+COPY src ./src
 COPY --from=build /app/src/generated ./src/generated
 COPY public ./public
 COPY next.config.ts ./

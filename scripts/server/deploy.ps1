@@ -12,7 +12,8 @@ param(
   [string]$LandingSite = "storego.yurtora.uz",
   [string]$YurtoraUrl = "https://yurtora.uz",
   [string]$LandingPath = "A:\AAAA EasyGo\storego-pos-landing",
-  [switch]$LandingOnly
+  [switch]$LandingOnly,
+  [switch]$AppOnly
 )
 $ErrorActionPreference = "Stop"
 Set-Location (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent)
@@ -36,9 +37,11 @@ if (-not $LandingOnly) {
   docker build -t "storego-app:$tag" .
   if ($LASTEXITCODE -ne 0) { throw "App image build failed" }
 }
-Write-Host "2/7 Building landing image storego-landing:$tag..."
-docker build -t "storego-landing:$tag" --build-arg "NEXT_PUBLIC_YURTORA_URL=$YurtoraUrl" --build-arg "NEXT_PUBLIC_APP_URL=https://$AppSite" $LandingPath
-if ($LASTEXITCODE -ne 0) { throw "Landing image build failed" }
+if (-not $AppOnly) {
+  Write-Host "2/7 Building landing image storego-landing:$tag..."
+  docker build -t "storego-landing:$tag" --build-arg "NEXT_PUBLIC_YURTORA_URL=$YurtoraUrl" --build-arg "NEXT_PUBLIC_APP_URL=https://$AppSite" $LandingPath
+  if ($LASTEXITCODE -ne 0) { throw "Landing image build failed" }
+}
 
 Write-Host "3/7 Copying files and configuring .env on the server..."
 Send "scripts/server/init-server.sh" "init-server.sh"
@@ -50,13 +53,16 @@ Send "docker/initdb/01-roles.sh" "storego/docker/initdb/01-roles.sh"
 Remote "chmod 755 ~/storego/docker/initdb/01-roles.sh"
 Send "scripts/server/backup.sh" "storego/backup.sh"
 Remote "chmod 755 ~/storego/backup.sh"
+Send "scripts/server/set-secret.sh" "storego/set-secret.sh"
+Remote "chmod 755 ~/storego/set-secret.sh"
 
 Write-Host "4/7 Sending images (compressed by ssh -C; cmd keeps the binary pipe intact)..."
-$images = "storego-landing:$tag"
-if (-not $LandingOnly) { $images = "storego-app:$tag $images" }
-cmd /c "docker save $images | ssh -C -i `"$Key`" -o IdentitiesOnly=yes $Server docker load"
+$images = @()
+if (-not $AppOnly) { $images += "storego-landing:$tag" }
+if (-not $LandingOnly) { $images += "storego-app:$tag" }
+cmd /c "docker save $($images -join ' ') | ssh -C -i `"$Key`" -o IdentitiesOnly=yes $Server docker load"
 if ($LASTEXITCODE -ne 0) { throw "Image transfer failed" }
-Remote "sed -i 's/^LANDING_TAG=.*/LANDING_TAG=$tag/' ~/storego/.env"
+if (-not $AppOnly) { Remote "sed -i 's/^LANDING_TAG=.*/LANDING_TAG=$tag/' ~/storego/.env" }
 if (-not $LandingOnly) { Remote "sed -i 's/^APP_TAG=.*/APP_TAG=$tag/' ~/storego/.env" }
 
 if (-not $LandingOnly) {

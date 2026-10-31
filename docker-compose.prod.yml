@@ -49,6 +49,23 @@ services:
       retries: 5
       start_period: 40s
 
+  # Рабочий процесс Telegram-уведомлений (отчёты по расписанию, привязка чатов, повторы). Тот же образ, что у приложения.
+  # Запускается ровно ОДИН на бота. Пока TELEGRAM_BOT_TOKEN в .env пуст, контейнер простаивает (иначе Docker бесконечно
+  # перезапускал бы процесс, который завершается без токена).
+  notify-worker:
+    image: storego-app:${APP_TAG:-latest}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://pos_app:${APP_DB_PASSWORD}@postgres:5432/${POSTGRES_DB:-pos}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}
+    command: ["sh", "-c", "if [ -n \"$$TELEGRAM_BOT_TOKEN\" ]; then exec npx tsx scripts/notify-worker.ts; else echo 'Telegram is not configured: worker is idle'; exec sleep infinity; fi"]
+    mem_limit: 220m
+
   # Лендинг (отдельный проект storego-pos-landing). Заявки отправляет в программу по внутренней сети Docker (http://app:3000)
   # с общим ключом LEADS_API_KEY: наружу этот ключ не попадает, у программы и лендинга он один и тот же из .env.
   landing:
