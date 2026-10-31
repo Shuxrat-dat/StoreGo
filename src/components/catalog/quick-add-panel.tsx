@@ -12,14 +12,17 @@ import { Badge, Card, EmptyState } from "@/components/ui/page";
 import { formatMoney } from "@/lib/format";
 import { useT } from "@/lib/i18n/client";
 import { quickaddTranslate, type QuickAddKey } from "@/lib/i18n/quickadd-messages";
+import { copyDirectoryPhoto, fetchDirectory } from "./directory-client";
 import {
   buildProductPayload,
   buildPurchasePayload,
   buildReceivePayload,
   describeScan,
   emptyForm,
+  mergeDirectory,
   validateQuick,
   validateReceive,
+  type DirectoryHit,
   type QuickErrors,
   type QuickForm,
   type ReceiveForm,
@@ -51,6 +54,9 @@ export function QuickAddPanel({ units, categories }: { units: UnitOption[]; cate
   const [added, setAdded] = useState<Added[]>([]);
   const [message, setMessage] = useState<Message | null>(null);
   const [pending, setPending] = useState(false);
+  // Подсказка из общего справочника для штрихкода, которого нет в магазине (D72), и согласие взять её фото.
+  const [dirHit, setDirHit] = useState<DirectoryHit | null>(null);
+  const [takePhoto, setTakePhoto] = useState(true);
   // Фокус ставится после перерисовки (когда поле уже появилось и не заблокировано), а не сразу после setState.
   // Защита от повторного запуска: сканер может прислать два Enter подряд (CR+LF), а state обновляется не мгновенно.
   const busy = useRef(false);
@@ -79,6 +85,7 @@ export function QuickAddPanel({ units, categories }: { units: UnitOption[]; cate
     setForm(emptyForm(defaultUnitId));
     setErrors({});
     setFound(null);
+    setDirHit(null);
     setRecv({ qty: "", cost: "" });
     setRecvErrors({});
     focusLater("qa-barcode");
@@ -105,10 +112,13 @@ export function QuickAddPanel({ units, categories }: { units: UnitOption[]; cate
         setFound({ id: item.id, name: item.name, salePrice: item.salePrice, unitCode: item.unitCode, allowsFraction: item.allowsFraction });
         setMode("found");
       } else {
-        setForm({ ...emptyForm(defaultUnitId), barcode: code });
+        const hit = await fetchDirectory(code);
+        setForm(hit ? mergeDirectory({ ...emptyForm(defaultUnitId), barcode: code }, hit, defaultUnitId) : { ...emptyForm(defaultUnitId), barcode: code });
+        setDirHit(hit);
+        setTakePhoto(true);
         setErrors({});
         setMode("new");
-        focusLater("qa-name");
+        focusLater(hit ? "qa-price" : "qa-name");
       }
     } catch {
       setMessage({ ok: false, text: tq("panel.error.network") });
@@ -121,6 +131,7 @@ export function QuickAddPanel({ units, categories }: { units: UnitOption[]; cate
     setDiag(null);
     setMessage(null);
     setForm(emptyForm(defaultUnitId));
+    setDirHit(null);
     setErrors({});
     setMode("new");
     focusLater("qa-name");
@@ -150,10 +161,18 @@ export function QuickAddPanel({ units, categories }: { units: UnitOption[]; cate
         if (pr.ok) received = purchase.items[0].qty;
         else setMessage({ ok: false, text: tq("panel.error.partial", { name: created.name }) });
       }
+      const wantsPhoto = takePhoto && !!dirHit?.item?.hasImage;
+      const photoFailed = wantsPhoto && !(await copyDirectoryPhoto(created.id, dirHit!.item!.id));
       setAdded((prev) => [{ id: created.id, name: created.name, salePrice: created.salePrice, unitCode: created.unitCode, received, isNew: true }, ...prev]);
       const failedPurchase = !!purchase && !received;
       reset();
-      setMessage(failedPurchase ? { ok: false, text: tq("panel.error.partial", { name: created.name }) } : { ok: true, text: tq("panel.saved", { name: created.name }) });
+      setMessage(
+        failedPurchase
+          ? { ok: false, text: tq("panel.error.partial", { name: created.name }) }
+          : photoFailed
+            ? { ok: false, text: tq("dir.error.photo", { name: created.name }) }
+            : { ok: true, text: tq("panel.saved", { name: created.name }) },
+      );
     } catch {
       setMessage({ ok: false, text: tq("panel.error.network") });
     }
@@ -318,6 +337,17 @@ export function QuickAddPanel({ units, categories }: { units: UnitOption[]; cate
               }}
               className="flex flex-col gap-4"
             >
+              {dirHit?.item && (
+                <div className="flex flex-col gap-2 rounded-xl border border-pos-line bg-pos-tint p-3">
+                  <p className="text-sm font-medium">{tq("dir.filled")}</p>
+                  {dirHit.item.hasImage && (
+                    <label className="flex items-center gap-2 text-sm">
+                      <input type="checkbox" checked={takePhoto} disabled={pending} onChange={(e) => setTakePhoto(e.target.checked)} className="size-4" />
+                      {tq("dir.takePhoto")}
+                    </label>
+                  )}
+                </div>
+              )}
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="qa-name">{tq("panel.field.name")}</Label>
                 <Input id="qa-name" value={form.name} disabled={pending} onChange={(e) => set("name", e.target.value)} aria-invalid={!!errors.name} className="h-11" />

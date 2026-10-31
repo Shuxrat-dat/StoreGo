@@ -89,6 +89,26 @@ export function buildReceivePayload(productId: string, f: ReceiveForm) {
   return { items: [{ productId, qty: num(f.qty), unitCost: num(f.cost) }] };
 }
 
+// Ответ общего справочника (GET /catalog/lookup, D72): unitId и categoryId уже подобраны среди единиц и категорий магазина.
+export type DirectoryHit = {
+  found: boolean;
+  item?: { id: string; name: string; categoryName: string; unitCode: string; hasImage: boolean };
+  unitId: string | null;
+  categoryId: string | null;
+};
+
+// Подстановка из справочника не затирает то, что уже ввёл человек: название и категорию — только в пустые поля,
+// единицу — пока стоит единица по умолчанию. Цены и остатки в справочнике не хранятся.
+export function mergeDirectory<T extends { name: string; categoryId: string; unitId: string }>(f: T, hit: DirectoryHit, defaultUnitId: string): T {
+  if (!hit.found || !hit.item) return f;
+  return {
+    ...f,
+    name: f.name.trim() ? f.name : hit.item.name,
+    categoryId: f.categoryId || hit.categoryId || "",
+    unitId: f.unitId === defaultUnitId && hit.unitId ? hit.unitId : f.unitId,
+  };
+}
+
 // Что прислал сканер: длина кода и предупреждение, если в нём не только цифры (частая причина — русская раскладка).
 export function describeScan(raw: string): { code: string; length: number; digitsOnly: boolean } {
   const code = raw.trim();

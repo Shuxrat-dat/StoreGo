@@ -6,7 +6,10 @@ import { requestJson } from "@/components/auth/api";
 import { FormField } from "@/components/auth/form-field";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/lib/i18n/client";
+import { quickaddTranslate, type QuickAddKey } from "@/lib/i18n/quickadd-messages";
 import { moneySchema, quantitySchema } from "@/modules/catalog/schema";
+import { copyDirectoryPhoto, fetchDirectory } from "./directory-client";
+import { mergeDirectory, type DirectoryHit } from "./quick-add-flow";
 import { SelectField } from "./select-field";
 
 export type UnitOption = { id: string; code: string; allowsFraction: boolean };
@@ -31,7 +34,8 @@ const BARCODE_RE = /^[0-9A-Za-z-]{4,32}$/;
 
 export function ProductForm({ units, categories, product, minStockLabels }: Props) {
   const router = useRouter();
-  const { t, unit } = useT();
+  const { t, unit, locale } = useT();
+  const td = (key: QuickAddKey) => quickaddTranslate(locale, key);
   const [name, setName] = useState(product?.name ?? "");
   const [categoryId, setCategoryId] = useState(product?.categoryId ?? "");
   const [unitId, setUnitId] = useState(product?.unitId ?? units.find((u) => u.code === "pcs")?.id ?? units[0]?.id ?? "");
@@ -44,6 +48,11 @@ export function ProductForm({ units, categories, product, minStockLabels }: Prop
   const [newBarcode, setNewBarcode] = useState("");
   const [errors, setErrors] = useState<Errors>({});
   const [pending, setPending] = useState(false);
+  // Подсказка из общего справочника (D72): код, по которому искали, сама запись и согласие взять фото.
+  const [dir, setDir] = useState<{ code: string; hit: DirectoryHit } | null>(null);
+  const [dirNote, setDirNote] = useState<QuickAddKey | null>(null);
+  const [takePhoto, setTakePhoto] = useState(true);
+  const defaultUnitId = units.find((u) => u.code === "pcs")?.id ?? units[0]?.id ?? "";
 
   const selectedUnit = units.find((u) => u.id === unitId);
 
@@ -75,13 +84,42 @@ export function ProductForm({ units, categories, product, minStockLabels }: Prop
           barcodes: barcodesText.split("\n").map((l) => l.trim()).filter(Boolean),
         });
     if (result.ok) {
-      router.push("/app/products");
+      // Фото из справочника — только если найденный код всё ещё среди штрихкодов товара. Не вышло — открываем карточку товара.
+      const createdId = (result.data as { id?: string } | null | undefined)?.id;
+      const codes = barcodesText.split("\n").map((l) => l.trim());
+      const wantsPhoto = !product && takePhoto && !!dir?.hit.item?.hasImage && codes.includes(dir.code);
+      const photoFailed = wantsPhoto && (!createdId || !(await copyDirectoryPhoto(createdId, dir!.hit.item!.id)));
+      router.push(photoFailed && createdId ? `/app/products/${createdId}` : "/app/products");
       router.refresh();
       return;
     }
     const message = t(result.code === "CONFLICT" ? "error.barcodeTaken" : result.messageKey);
     setErrors(result.code === "CONFLICT" ? { barcodes: message } : { form: message });
     setPending(false);
+  }
+
+  // Поиск по первому штрихкоду формы; подставляет только в пустые поля.
+  async function onFindDirectory() {
+    const code = barcodesText.split("\n").map((l) => l.trim()).find(Boolean);
+    if (!code) {
+      setDirNote("dir.needBarcode");
+      return;
+    }
+    setPending(true);
+    const hit = await fetchDirectory(code);
+    setPending(false);
+    if (!hit) {
+      setDir(null);
+      setDirNote("dir.notFound");
+      return;
+    }
+    const merged = mergeDirectory({ name, categoryId, unitId }, hit, defaultUnitId);
+    setName(merged.name);
+    setCategoryId(merged.categoryId);
+    setUnitId(merged.unitId);
+    setDir({ code, hit });
+    setTakePhoto(true);
+    setDirNote("dir.filled");
   }
 
   async function onAddBarcode() {
@@ -202,6 +240,16 @@ export function ProductForm({ units, categories, product, minStockLabels }: Prop
             className="w-full rounded-lg border border-input bg-background p-3 font-mono text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
           />
           {errors.barcodes && <p className="text-sm text-red-600">{errors.barcodes}</p>}
+          <Button type="button" variant="outline" disabled={pending} onClick={onFindDirectory} className="h-12 self-start text-base">
+            {td("dir.find")}
+          </Button>
+          {dirNote && <p role="status" className="text-sm text-neutral-600">{td(dirNote)}</p>}
+          {dir?.hit.item?.hasImage && (
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={takePhoto} disabled={pending} onChange={(e) => setTakePhoto(e.target.checked)} className="size-4" />
+              {td("dir.takePhoto")}
+            </label>
+          )}
         </div>
       )}
       {product && (

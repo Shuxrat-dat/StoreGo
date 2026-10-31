@@ -69,6 +69,12 @@ const ru = {
   "panel.error.qty": "Количество: число больше нуля (для штучных — целое)",
   "panel.error.partial": "Товар «{name}» создан, но приход не проведён. Проведите его на странице «Склад»",
   "panel.error.network": "Нет связи с сервером. Повторите",
+  "dir.filled": "Подставлено из общего справочника. Проверьте название, категорию и единицу, укажите цену",
+  "dir.takePhoto": "Взять фото из справочника",
+  "dir.find": "Найти в справочнике",
+  "dir.notFound": "В справочнике этого штрихкода нет",
+  "dir.needBarcode": "Сначала введите штрихкод",
+  "dir.error.photo": "Товар «{name}» создан, но фото из справочника не скопировалось. Добавьте его в карточке товара",
 } as const;
 
 export type QuickAddKey = keyof typeof ru;
@@ -141,6 +147,12 @@ const uzLatn: Record<QuickAddKey, string> = {
   "panel.error.qty": "Miqdor: noldan katta son (donali tovar uchun butun)",
   "panel.error.partial": "«{name}» tovari yaratildi, lekin kirim rasmiylashtirilmadi. Uni «Ombor» sahifasida rasmiylashtiring",
   "panel.error.network": "Server bilan aloqa yo‘q. Qayta urining",
+  "dir.filled": "Umumiy ma’lumotnomadan qo‘yildi. Nomi, toifa va birlikni tekshiring, narxni kiriting",
+  "dir.takePhoto": "Rasmni ma’lumotnomadan olish",
+  "dir.find": "Ma’lumotnomadan qidirish",
+  "dir.notFound": "Ma’lumotnomada bu shtrixkod yo‘q",
+  "dir.needBarcode": "Avval shtrixkodni kiriting",
+  "dir.error.photo": "«{name}» tovari yaratildi, lekin ma’lumotnomadagi rasm nusxalanmadi. Uni tovar kartochkasida qo‘shing",
 };
 
 export const quickaddMessages: Record<Locale, Record<QuickAddKey, string>> = { ru, "uz-Latn": uzLatn };

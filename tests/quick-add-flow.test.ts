@@ -4,7 +4,9 @@ import {
   buildReceivePayload,
   describeScan,
   emptyForm,
+  mergeDirectory,
   num,
+  type DirectoryHit,
   validateQuick,
   validateReceive,
   type QuickForm,
@@ -82,5 +84,31 @@ describe("что прислал сканер", () => {
     expect(describeScan(" 4780001000011 ")).toEqual({ code: "4780001000011", length: 13, digitsOnly: true });
     expect(describeScan("ДЩЩЛ-123")).toMatchObject({ digitsOnly: false });
     expect(describeScan("AB-1234").digitsOnly).toBe(false);
+  });
+});
+
+describe("подстановка из общего справочника", () => {
+  const hit: DirectoryHit = {
+    found: true,
+    item: { id: "c1", name: "Молоко 1 л", categoryName: "Молочка", unitCode: "l", hasImage: true },
+    unitId: "unit-l",
+    categoryId: "cat-1",
+  };
+
+  it("в пустую форму подставляет название, категорию и единицу; цены и остаток не трогает", () => {
+    const f = mergeDirectory({ ...emptyForm("unit-pcs"), barcode: "4006381333931" }, hit, "unit-pcs");
+    expect(f).toMatchObject({ name: "Молоко 1 л", categoryId: "cat-1", unitId: "unit-l", barcode: "4006381333931", salePrice: "", costPrice: "", qty: "", minStock: "0" });
+  });
+
+  it("не затирает введённое: название, выбранную категорию и единицу не по умолчанию", () => {
+    const f = mergeDirectory({ ...emptyForm("unit-kg"), name: "Мой кефир", categoryId: "cat-9" }, hit, "unit-pcs");
+    expect(f).toMatchObject({ name: "Мой кефир", categoryId: "cat-9", unitId: "unit-kg" });
+  });
+
+  it("единица или категория не найдены в магазине — остаются по умолчанию; нет записи — форма без изменений", () => {
+    const partial: DirectoryHit = { ...hit, unitId: null, categoryId: null };
+    expect(mergeDirectory(emptyForm("unit-pcs"), partial, "unit-pcs")).toMatchObject({ name: "Молоко 1 л", categoryId: "", unitId: "unit-pcs" });
+    const base = emptyForm("unit-pcs");
+    expect(mergeDirectory(base, { found: false, unitId: null, categoryId: null }, "unit-pcs")).toBe(base);
   });
 });

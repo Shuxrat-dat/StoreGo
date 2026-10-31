@@ -1,6 +1,6 @@
 import type { MessageKey } from "@/lib/i18n/messages";
 
-export type ApiResult = { ok: true } | { ok: false; code: string; messageKey: MessageKey };
+export type ApiResult = { ok: true; data?: unknown } | { ok: false; code: string; messageKey: MessageKey };
 
 // Запрос JSON к /api/v1/*. Ошибки возвращаются как значение (код и ключ сообщения), не бросаются.
 export async function requestJson(
@@ -14,7 +14,7 @@ export async function requestJson(
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
     });
-    if (res.ok) return { ok: true };
+    if (res.ok) return { ok: true, data: await res.json().catch(() => null) };
     const data = await res.json().catch(() => null);
     const code: string = data?.error?.code ?? "INTERNAL";
     return { ok: false, code, messageKey: BY_CODE[code] ?? "error.unknown" };
