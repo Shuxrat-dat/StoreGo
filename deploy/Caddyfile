@@ -1,0 +1,24 @@
+# Обратный прокси с автоматическим HTTPS (Let's Encrypt). Адреса берутся из ~/storego/.env:
+#   SITE_ADDRESS    — программа (кабинет, касса, админка продукта), сейчас app.storego.yurtora.uz
+#   LANDING_ADDRESS — лендинг (витрина и форма заявки), сейчас storego.yurtora.uz
+# Для другого домена меняются только они. Порты 80 и 443 открыты в файерволе сервера.
+(security_headers) {
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+}
+
+{$SITE_ADDRESS} {
+	encode zstd gzip
+	reverse_proxy app:3000
+	import security_headers
+}
+
+{$LANDING_ADDRESS} {
+	encode zstd gzip
+	reverse_proxy landing:3101
+	import security_headers
+}

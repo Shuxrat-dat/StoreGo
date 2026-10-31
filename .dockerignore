@@ -1,0 +1,22 @@
+# Что не попадает в образ Docker (сборка идёт командой docker build из корня проекта).
+# Секреты и локальные данные:
+.env
+.env.*
+!.env.example
+logs
+release
+*.exe
+# Зависимости и результаты сборки ставятся и создаются в образе заново:
+node_modules
+.next
+src/generated
+*.tsbuildinfo
+# Служебное:
+.git
+.claude
+.gitattributes
+# Тесты и документы в образ не нужны:
+tests
+e2e
+docs
+coverage

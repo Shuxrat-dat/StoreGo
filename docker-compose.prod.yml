@@ -1,0 +1,92 @@
+# StoreGo на сервере (DEPLOYMENT.md): PostgreSQL + приложение + Caddy (HTTPS). Лежит в ~/storego (пользователь deploy) рядом с .env.
+# Секреты только в ~/storego/.env (создаётся на сервере, в Git не попадает). Образ приложения не собирается на сервере:
+# он приходит готовым с компьютера разработчика (docker load), тег — переменная APP_TAG.
+# Память сервера 1 ГБ: у каждого сервиса свой предел, у PostgreSQL урезаны буферы.
+name: storego
+
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-pos}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?задайте POSTGRES_PASSWORD в .env}
+      POSTGRES_DB: ${POSTGRES_DB:-pos}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?задайте APP_DB_PASSWORD в .env}
+    # Порт базы наружу НЕ публикуется: доступ только из сети Docker.
+    command: ["postgres", "-c", "shared_buffers=64MB", "-c", "effective_cache_size=256MB", "-c", "max_connections=40", "-c", "work_mem=4MB", "-c", "maintenance_work_mem=32MB"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/initdb:/docker-entrypoint-initdb.d:ro
+      - ./backups:/backups
+    mem_limit: 320m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  app:
+    image: storego-app:${APP_TAG:-latest}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      # Приложение подключается ролью pos_app (без BYPASSRLS), миграции и служебные скрипты — владельцем схемы.
+      DATABASE_URL: postgresql://pos_app:${APP_DB_PASSWORD}@postgres:5432/${POSTGRES_DB:-pos}
+      MIGRATION_DATABASE_URL: postgresql://${POSTGRES_USER:-pos}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-pos}
+      LEADS_API_KEY: ${LEADS_API_KEY:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}
+      NOTIFY_CRON_KEY: ${NOTIFY_CRON_KEY:-}
+    mem_limit: 480m
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+
+  # Лендинг (отдельный проект storego-pos-landing). Заявки отправляет в программу по внутренней сети Docker (http://app:3000)
+  # с общим ключом LEADS_API_KEY: наружу этот ключ не попадает, у программы и лендинга он один и тот же из .env.
+  landing:
+    image: storego-landing:${LANDING_TAG:-latest}
+    restart: unless-stopped
+    depends_on:
+      - app
+    environment:
+      NODE_ENV: production
+      STOREGO_API_URL: http://app:3000
+      LEADS_API_KEY: ${LEADS_API_KEY:-}
+    mem_limit: 160m
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3101/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - app
+      - landing
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?задайте SITE_ADDRESS в .env (адрес программы, например app.storego.yurtora.uz)}
+      LANDING_ADDRESS: ${LANDING_ADDRESS:?задайте LANDING_ADDRESS в .env (адрес лендинга, например storego.yurtora.uz)}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    mem_limit: 80m
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

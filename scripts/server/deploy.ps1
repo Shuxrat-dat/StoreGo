@@ -1,0 +1,87 @@
+# Развёртывание StoreGo на сервер с этого компьютера (docs/DEPLOYMENT.md). Запуск из любой папки в PowerShell:
+#   powershell -ExecutionPolicy Bypass -File scripts\server\deploy.ps1                (программа + лендинг)
+#   powershell -ExecutionPolicy Bypass -File scripts\server\deploy.ps1 -LandingOnly   (только лендинг: образ программы не пересылается)
+# Что делает: собирает образы здесь (на сервере с 1 ГБ памяти собирать нельзя), отправляет их по SSH, копирует файлы compose и Caddy,
+# настраивает ~/storego/.env (пароли и ключ заявок создаются на сервере и не показываются), применяет миграции базы,
+# перезапускает сервисы и проверяет оба адреса по HTTPS. Пароли в скрипте не используются: вход по ключу.
+# Сообщения только на английском: Windows PowerShell 5.1 читает файл без BOM как ANSI.
+param(
+  [string]$Server = "deploy@185.191.141.45",
+  [string]$Key = "$env:USERPROFILE\.ssh\storego_deploy2",
+  [string]$AppSite = "app.storego.yurtora.uz",
+  [string]$LandingSite = "storego.yurtora.uz",
+  [string]$YurtoraUrl = "https://yurtora.uz",
+  [string]$LandingPath = "A:\AAAA EasyGo\storego-pos-landing",
+  [switch]$LandingOnly
+)
+$ErrorActionPreference = "Stop"
+Set-Location (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent)
+
+$sshArgs = @("-i", $Key, "-o", "IdentitiesOnly=yes")
+function Remote([string]$cmd) {
+  & ssh @sshArgs $Server $cmd
+  if ($LASTEXITCODE -ne 0) { throw "Remote command failed: $cmd" }
+}
+function Send([string]$local, [string]$remote) {
+  & scp @sshArgs $local "${Server}:$remote"
+  if ($LASTEXITCODE -ne 0) { throw "Copy failed: $local" }
+}
+
+$tag = Get-Date -Format "yyyyMMdd-HHmmss"
+$compose = "docker compose -f docker-compose.prod.yml"
+if (-not (Test-Path (Join-Path $LandingPath "Dockerfile"))) { throw "Landing project not found at $LandingPath" }
+
+if (-not $LandingOnly) {
+  Write-Host "1/7 Building app image storego-app:$tag (several minutes)..."
+  docker build -t "storego-app:$tag" .
+  if ($LASTEXITCODE -ne 0) { throw "App image build failed" }
+}
+Write-Host "2/7 Building landing image storego-landing:$tag..."
+docker build -t "storego-landing:$tag" --build-arg "NEXT_PUBLIC_YURTORA_URL=$YurtoraUrl" --build-arg "NEXT_PUBLIC_APP_URL=https://$AppSite" $LandingPath
+if ($LASTEXITCODE -ne 0) { throw "Landing image build failed" }
+
+Write-Host "3/7 Copying files and configuring .env on the server..."
+Send "scripts/server/init-server.sh" "init-server.sh"
+Remote "bash ~/init-server.sh $AppSite $LandingSite"
+Send "docker-compose.prod.yml" "storego/docker-compose.prod.yml"
+Send "deploy/Caddyfile" "storego/deploy/Caddyfile"
+Send "docker/initdb/01-roles.sh" "storego/docker/initdb/01-roles.sh"
+# scp с Windows теряет право на исполнение; без него Postgres не запускает скрипт, а подключает его как часть своего (и роль не создаётся).
+Remote "chmod 755 ~/storego/docker/initdb/01-roles.sh"
+Send "scripts/server/backup.sh" "storego/backup.sh"
+Remote "chmod 755 ~/storego/backup.sh"
+
+Write-Host "4/7 Sending images (compressed by ssh -C; cmd keeps the binary pipe intact)..."
+$images = "storego-landing:$tag"
+if (-not $LandingOnly) { $images = "storego-app:$tag $images" }
+cmd /c "docker save $images | ssh -C -i `"$Key`" -o IdentitiesOnly=yes $Server docker load"
+if ($LASTEXITCODE -ne 0) { throw "Image transfer failed" }
+Remote "sed -i 's/^LANDING_TAG=.*/LANDING_TAG=$tag/' ~/storego/.env"
+if (-not $LandingOnly) { Remote "sed -i 's/^APP_TAG=.*/APP_TAG=$tag/' ~/storego/.env" }
+
+if (-not $LandingOnly) {
+  Write-Host "5/7 Starting the database and applying migrations..."
+  Remote "cd ~/storego && $compose up -d --wait postgres"
+  Remote "cd ~/storego && $compose run --rm --no-deps app npx prisma migrate deploy"
+}
+
+Write-Host "6/7 Starting services..."
+Remote "cd ~/storego && $compose up -d --wait"
+
+Write-Host "7/7 Checking https://$AppSite/api/health and https://$LandingSite/ (certificates may take up to a minute)..."
+$appOk = $false
+$landingOk = $false
+for ($i = 0; $i -lt 12 -and -not ($appOk -and $landingOk); $i++) {
+  Start-Sleep -Seconds 10
+  if (-not $appOk) {
+    $out = & curl.exe -fsS --max-time 15 "https://$AppSite/api/health" 2>$null
+    if ($LASTEXITCODE -eq 0 -and $out -match '"ok"') { $appOk = $true }
+  }
+  if (-not $landingOk) {
+    & curl.exe -fsS --max-time 15 -o NUL "https://$LandingSite/" 2>$null
+    if ($LASTEXITCODE -eq 0) { $landingOk = $true }
+  }
+}
+Remote "docker image prune -f > /dev/null"
+if ($appOk -and $landingOk) { Write-Host "OK: https://$AppSite and https://$LandingSite are up (image $tag)." }
+else { throw "Health check failed (app=$appOk, landing=$landingOk): see 'docker compose logs' on the server." }
