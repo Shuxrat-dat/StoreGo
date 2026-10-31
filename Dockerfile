@@ -21,7 +21,11 @@ FROM base AS runtime
 ENV NODE_ENV=production
 COPY package.json package-lock.json prisma.config.ts ./
 COPY prisma ./prisma
-RUN npm ci --omit=dev && npm install --no-save tsx@4 && npm cache clean --force
+RUN npm ci --omit=dev && npm cache clean --force
+# tsx нужен служебным скриптам (владелец, администратор, рассыльщик Telegram). В package.json он devDependency, поэтому в одном дереве
+# с --omit=dev npm его удаляет, и npx скачивал его из интернета при каждом запуске. Ставим отдельно и даём ссылку в node_modules/.bin.
+RUN mkdir -p /opt/tsx && cd /opt/tsx && npm init -y > /dev/null && npm install tsx@4 && npm cache clean --force \
+  && ln -s /opt/tsx/node_modules/.bin/tsx /app/node_modules/.bin/tsx
 COPY --from=build /app/.next ./.next
 # Служебным скриптам (scripts/lib/owner.ts) нужны файлы из src (например, src/modules/auth/schema.ts) и tsconfig для псевдонима @/.
 # Сгенерированный клиент Prisma берём из сборки (в контекст он не входит, см. .dockerignore).
