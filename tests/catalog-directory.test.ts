@@ -12,6 +12,7 @@ import { POST as fromCatalogPost } from "@/app/api/v1/products/[id]/image/from-c
 import { POST as productsPost } from "@/app/api/v1/products/route";
 import { GET as unitsGet } from "@/app/api/v1/units/route";
 import { POST as categoriesPost } from "@/app/api/v1/categories/route";
+import { TEMPLATE_CSV } from "@/components/admin/catalog-api";
 import { prisma } from "@/lib/db";
 import { hashToken } from "@/modules/auth/service";
 import { getTestUrls } from "./test-env.cjs";
@@ -198,6 +199,12 @@ describe("админка: загрузка из файла", () => {
     const updated = (await (await list("?q=1111111111111")).json()).items[0];
     expect(updated).toMatchObject({ name: "Хлеб пшеничный", hasImage: true });
     expect((await db.query("SELECT count(*)::int AS n FROM catalog_directory")).rows[0].n).toBe(4);
+  });
+
+  it("скачиваемый шаблон CSV принимается без ошибок", async () => {
+    const res = await importFile(TEMPLATE_CSV, "catalog-template.csv");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ total: 1, created: 1, errors: [] });
   });
 
   it("не файл — 422; без входа — 401", async () => {

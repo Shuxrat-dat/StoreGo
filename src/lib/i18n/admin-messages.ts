@@ -140,6 +140,9 @@ const ru = {
   "quick.photo.failed": "Запись сохранена, но фото не загрузилось (на сервере пока недоступна обработка фото)",
   "quick.today": "Добавлено сегодня: {count}",
   "quick.recent": "Последние записи",
+  "quick.delete.confirm": "Удалить запись «{name}» из справочника?",
+  "quick.deleted": "Удалено: {name}",
+  "catalog.import.template": "Скачать шаблон CSV",
   "quick.save": "Сохранить и дальше",
   "quick.next": "Следующий",
 } as const;
@@ -285,6 +288,9 @@ const uzLatn: Record<AdminKey, string> = {
   "quick.photo.failed": "Yozuv saqlandi, lekin rasm yuklanmadi (serverda rasmni qayta ishlash hozircha mavjud emas)",
   "quick.today": "Bugun qo‘shildi: {count}",
   "quick.recent": "So‘nggi yozuvlar",
+  "quick.delete.confirm": "«{name}» yozuvi ma’lumotnomadan o‘chirilsinmi?",
+  "quick.deleted": "O‘chirildi: {name}",
+  "catalog.import.template": "CSV shablonini yuklab olish",
   "quick.save": "Saqlash va keyingisi",
   "quick.next": "Keyingisi",
 };

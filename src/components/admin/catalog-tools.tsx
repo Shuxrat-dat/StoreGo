@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { catalogRequest, type CatalogErrorKey } from "./catalog-api";
+import { catalogRequest, TEMPLATE_CSV, type CatalogErrorKey } from "./catalog-api";
 
 export type CatalogLabels = {
   errors: Record<CatalogErrorKey, string>;
@@ -16,6 +16,7 @@ export type CatalogLabels = {
   importTitle: string;
   importHint: string;
   importSubmit: string;
+  importTemplate: string;
   importResult: string;
   importRow: string;
   importErrors: Record<string, string>;
@@ -39,6 +40,15 @@ export const CATALOG_UNITS = ["pcs", "kg", "l"] as const;
 export const fill = (template: string, vars: Record<string, string | number>) => template.replace(/\{(\w+)\}/g, (_, k: string) => (k in vars ? String(vars[k]) : `{${k}}`));
 
 const inputClass = "h-12 w-full min-w-0 rounded-lg border border-input bg-background px-3 text-base";
+
+function downloadTemplate() {
+  const url = URL.createObjectURL(new Blob([TEMPLATE_CSV], { type: "text/csv;charset=utf-8" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "catalog-template.csv";
+  a.click();
+  URL.revokeObjectURL(url);
+}
 
 type ImportOutcome = { total: number; created: number; updated: number; errors: { row: number; message: string }[] };
 
@@ -121,9 +131,12 @@ export function CatalogTools({ labels }: { labels: CatalogLabels }) {
         <h2 className="text-lg font-semibold">{labels.importTitle}</h2>
         <p className="text-sm text-neutral-500">{labels.importHint}</p>
         <input ref={fileRef} type="file" accept=".csv,.xlsx" required aria-label={labels.importTitle} className="text-sm" />
-        <div>
+        <div className="flex flex-wrap gap-2">
           <Button type="submit" size="lg" variant="outline" disabled={pending}>
             {labels.importSubmit}
+          </Button>
+          <Button type="button" size="lg" variant="ghost" onClick={downloadTemplate}>
+            {labels.importTemplate}
           </Button>
         </div>
         {importMessage && (

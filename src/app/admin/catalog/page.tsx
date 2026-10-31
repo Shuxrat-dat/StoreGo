@@ -68,6 +68,7 @@ export default async function AdminCatalogPage({ searchParams }: PageProps<"/adm
     added: t("catalog.added"),
     importTitle: t("catalog.import.title"),
     importHint: t("catalog.import.hint"),
+    importTemplate: t("catalog.import.template"),
     importSubmit: t("catalog.import.submit"),
     importResult: t("catalog.import.result"),
     importRow: t("catalog.import.row"),

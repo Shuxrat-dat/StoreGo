@@ -68,6 +68,9 @@ export default async function AdminCatalogQuickPage() {
     photoFailed: t("quick.photo.failed"),
     today: t("quick.today"),
     recent: t("quick.recent"),
+    del: t("catalog.delete"),
+    delConfirm: t("quick.delete.confirm"),
+    deleted: t("quick.deleted"),
   };
 
   return (

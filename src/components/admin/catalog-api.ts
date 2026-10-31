@@ -2,6 +2,9 @@ import type { AdminErrorKey } from "./admin-api";
 
 export type CatalogErrorKey = AdminErrorKey | "barcodeTaken" | "badInput" | "tooBig";
 
+// Шаблон файла для загрузки: те же колонки, что понимает сервер (barcode, name обязательны). BOM, чтобы Excel открыл кириллицу.
+export const TEMPLATE_CSV = "﻿barcode,name,category,unit\r\n4780000000017,Молоко 1 л,Молочные,pcs\r\n";
+
 export type CatalogResult<T> = { ok: true; data: T } | { ok: false; errorKey: CatalogErrorKey };
 
 // Запрос к /api/v1/admin/catalog/*: JSON или FormData (фото, файл). Ошибки возвращаются как значение (ключ для подписи).

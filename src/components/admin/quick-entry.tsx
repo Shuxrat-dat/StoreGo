@@ -37,6 +37,9 @@ export type QuickLabels = {
   photoFailed: string;
   today: string;
   recent: string;
+  del: string;
+  delConfirm: string;
+  deleted: string;
 };
 
 type Item = { id: string; barcode: string; name: string; category: string; unitCode: string; status: string; hasImage: boolean; updatedAt: string };
@@ -201,6 +204,17 @@ export function QuickEntry({ labels, initialCategories }: { labels: QuickLabels;
         ? { kind: "warn", text: labels.photoFailed }
         : { kind: "ok", text: fill(found ? labels.updated : labels.saved, { name: item.name }) },
     );
+  }
+
+  // Удаление только что введённой записи (опечатка): та же функция сервера, что и в /admin/catalog.
+  async function remove(item: Item) {
+    if (pending || !window.confirm(fill(labels.delConfirm, { name: item.name }))) return;
+    setPending(true);
+    const result = await catalogRequest("DELETE", `/${item.id}`);
+    setPending(false);
+    if (!result.ok) return fail(result.errorKey);
+    setRecent((r) => r.filter((x) => x.id !== item.id));
+    setMessage({ kind: "ok", text: fill(labels.deleted, { name: item.name }) });
   }
 
   async function startCamera() {
@@ -409,6 +423,9 @@ export function QuickEntry({ labels, initialCategories }: { labels: QuickLabels;
                   {r.barcode}
                   {r.category ? ` · ${r.category}` : ""}
                 </span>
+                <Button type="button" size="sm" variant="ghost" disabled={pending} onClick={() => void remove(r)}>
+                  {labels.del}
+                </Button>
               </li>
             ))}
           </ul>
