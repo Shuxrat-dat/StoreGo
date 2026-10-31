@@ -1,9 +1,11 @@
 "use client";
 
 import { MoneyInput } from "@/components/ui/money-input";
+import { formatMoneyInput } from "@/lib/money-input";
 import { accrualForLines } from "@/modules/loyalty/math";
 import {
   Banknote,
+  Calculator,
   Check,
   CreditCard,
   Layers,
@@ -19,6 +21,7 @@ import { useT } from "@/lib/i18n/client";
 import type { MessageKey } from "@/lib/i18n/messages";
 import type { PosProduct } from "@/modules/inventory/service";
 import { coinsLimit } from "./coins";
+import { NumPadDialog } from "./numpad-dialog";
 import { ProductThumb } from "./product-thumb";
 import {
   formatQty,
@@ -66,28 +69,51 @@ function QtyInput({
 }) {
   const { t, unit } = useT();
   const [text, setText] = useState(formatQty(line.qtyMilli));
+  // Цифровая панель (сенсорный экран): касание пальцем открывает её вместо экранной клавиатуры Windows.
+  const [padOpen, setPadOpen] = useState(false);
   function commit() {
     const qty = parseQty(text, product.allowsFraction);
     if (qty === null) setText(formatQty(line.qtyMilli));
     else if (qty !== line.qtyMilli) onSetQty(qty);
   }
   return (
-    <label className="flex items-center gap-1">
-      <input
-        inputMode="decimal"
-        value={text}
-        aria-label={`${t("pos.cart.qty")}: ${product.name}`}
-        onChange={(e) => setText(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) =>
-          e.key === "Enter" && (e.currentTarget as HTMLInputElement).blur()
-        }
-        className="h-11 w-12 bg-transparent text-right text-[13px] font-semibold tabular-nums outline-none"
-      />
-      <span className="text-[13px] font-medium text-pos-muted">
-        {unit(product.unitCode)}
-      </span>
-    </label>
+    <>
+      <label className="flex items-center gap-1">
+        <input
+          inputMode="decimal"
+          value={text}
+          aria-label={`${t("pos.cart.qty")}: ${product.name}`}
+          onChange={(e) => setText(e.target.value)}
+          onBlur={commit}
+          onPointerDown={(e) => {
+            if (e.pointerType !== "touch") return;
+            e.preventDefault();
+            setPadOpen(true);
+          }}
+          onKeyDown={(e) =>
+            e.key === "Enter" && (e.currentTarget as HTMLInputElement).blur()
+          }
+          className="h-11 w-12 bg-transparent text-right text-[13px] font-semibold tabular-nums outline-none"
+        />
+        <span className="text-[13px] font-medium text-pos-muted">
+          {unit(product.unitCode)}
+        </span>
+      </label>
+      {padOpen && (
+        <NumPadDialog
+          title={product.name}
+          initial={formatQty(line.qtyMilli).replace(",", ".")}
+          options={{ decimals: product.allowsFraction ? 3 : 0, maxInt: 7 }}
+          display={(raw) => `${raw.replace(".", ",")} ${unit(product.unitCode)}`}
+          onCancel={() => setPadOpen(false)}
+          onDone={(raw) => {
+            setPadOpen(false);
+            const qty = parseQty(raw, product.allowsFraction);
+            if (qty !== null && qty !== line.qtyMilli) onSetQty(qty);
+          }}
+        />
+      )}
+    </>
   );
 }
 
@@ -121,6 +147,7 @@ export function CartPanel({
   const { t, unit } = useT();
   const [method, setMethod] = useState<PayMethod>("cash");
   const [received, setReceived] = useState("");
+  const [receivedPad, setReceivedPad] = useState(false);
   const [cardPart, setCardPart] = useState("");
   // Монеты, которыми клиент платит часть чека. Ввод привязан к клиенту: другой клиент — поле пустое.
   const [coinsState, setCoinsState] = useState({ customerId: "", text: "" });
@@ -418,7 +445,25 @@ export function CartPanel({
               >
                 {method === "mixed" ? t("pos.pay.cashPart") : t("pos.received")}
               </label>
-              <div className="flex h-11 w-[200px] items-center rounded-lg border border-pos-line px-3 focus-within:border-pos-primary">
+              <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={paying}
+                aria-label={t("pos.pad.open")}
+                title={t("pos.pad.open")}
+                onClick={() => setReceivedPad(true)}
+                className="flex size-11 shrink-0 items-center justify-center rounded-lg border border-pos-line bg-white text-pos-muted hover:border-pos-primary/40 hover:text-pos-primary disabled:opacity-50"
+              >
+                <Calculator className="size-5" aria-hidden />
+              </button>
+              <div
+                className="flex h-11 w-[200px] items-center rounded-lg border border-pos-line px-3 focus-within:border-pos-primary"
+                onPointerDown={(e) => {
+                  if (e.pointerType !== "touch" || paying) return;
+                  e.preventDefault();
+                  setReceivedPad(true);
+                }}
+              >
                 <MoneyInput
                   bare
                   decimals={0}
@@ -430,6 +475,7 @@ export function CartPanel({
                   className="min-w-0 flex-1 bg-transparent text-right text-sm font-semibold tabular-nums outline-none placeholder:text-pos-muted"
                 />
                 <span className="ml-1.5 w-7 text-xs text-pos-muted">{cur}</span>
+              </div>
               </div>
             </div>
             <div className="hidden grid-cols-5 gap-1.5 [@media(min-height:860px)]:grid">
@@ -486,6 +532,20 @@ export function CartPanel({
           {paying ? t("pos.pay.processing") : t("pos.submit")}
         </button>
       </div>
+      {receivedPad && (
+        <NumPadDialog
+          title={method === "mixed" ? t("pos.pay.cashPart") : t("pos.received")}
+          hint={cashDue > BigInt(0) ? t("pos.pad.due", { sum: money(cashDue) }) : undefined}
+          initial={received}
+          options={{ decimals: 0, maxInt: 12 }}
+          display={formatMoneyInput}
+          onCancel={() => setReceivedPad(false)}
+          onDone={(raw) => {
+            setReceivedPad(false);
+            setReceived(raw);
+          }}
+        />
+      )}
     </aside>
   );
 }
