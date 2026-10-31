@@ -13,6 +13,22 @@ export async function fetchDirectory(code: string): Promise<DirectoryHit | null>
   }
 }
 
+// Предложить товар магазина в общий справочник (B2, D73); ERROR — нет права, нет связи или товар не найден.
+export async function suggestToDirectory(productId: string, barcode: string): Promise<"CREATED" | "EXISTS" | "LIMIT" | "ERROR"> {
+  try {
+    const res = await fetch("/api/v1/catalog/suggest", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ productId, barcode }),
+    });
+    if (!res.ok) return "ERROR";
+    const data = (await res.json()) as { result?: "CREATED" | "EXISTS" | "LIMIT" };
+    return data.result ?? "ERROR";
+  } catch {
+    return "ERROR";
+  }
+}
+
 // Копия фото справочника в карточку нового товара; false — не получилось (товар при этом уже создан).
 export async function copyDirectoryPhoto(productId: string, catalogId: string): Promise<boolean> {
   try {

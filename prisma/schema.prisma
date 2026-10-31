@@ -868,6 +868,8 @@ model CatalogDirectory {
   imageHeight      Int?     @map("image_height")
   imageSha256      String?  @map("image_sha256")
   createdBy        String?  @map("created_by") @db.Uuid
+  // Магазин, предложивший запись (B2, D73); видит только администратор продукта.
+  suggestedByTenant String? @map("suggested_by_tenant") @db.Uuid
   createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 

@@ -98,6 +98,9 @@ const ru = {
   "catalog.err.barcodeTaken": "Такой штрихкод уже есть в справочнике",
   "catalog.err.badInput": "Проверьте поля или файл",
   "catalog.err.tooBig": "Файл слишком большой",
+  "catalog.approve": "Одобрить",
+  "catalog.reject": "Отклонить",
+  "catalog.source.STORE": "Предложено магазином",
 } as const;
 
 export type AdminKey = keyof typeof ru;
@@ -199,6 +202,9 @@ const uzLatn: Record<AdminKey, string> = {
   "catalog.err.barcodeTaken": "Bunday shtrixkod ma’lumotnomada bor",
   "catalog.err.badInput": "Maydonlar yoki faylni tekshiring",
   "catalog.err.tooBig": "Fayl juda katta",
+  "catalog.approve": "Tasdiqlash",
+  "catalog.reject": "Rad etish",
+  "catalog.source.STORE": "Do‘kon taklif qilgan",
 };
 
 export const adminMessages: Record<Locale, Record<AdminKey, string>> = { ru, "uz-Latn": uzLatn };

@@ -18,6 +18,31 @@ export type DirectoryLookup = {
   categoryId: string | null;
 };
 
+// Сколько предложений одного магазина может ждать проверки одновременно (D73).
+export const MAX_PENDING_SUGGESTIONS = 50;
+
+export type SuggestResult = "CREATED" | "EXISTS" | "LIMIT";
+
+const suggestSchema = z.object({ productId: z.uuid(), barcode: barcodeSchema });
+
+// Предложение в общий справочник (B2, D73): по кнопке, из товара магазина. Название, категорию и единицу сервер берёт из самого товара,
+// штрихкод должен принадлежать этому товару. Цены, остатки и фото не уходят. Запись попадает на проверку администратору продукта.
+export async function suggestDirectory(actor: CurrentUser, raw: unknown): Promise<{ result: SuggestResult }> {
+  if (!can(actor, "catalog.edit")) throw new AppError("FORBIDDEN", "Forbidden");
+  const input = suggestSchema.parse(raw);
+  const product = await withTenant(actor.tenantId, (tx) =>
+    tx.product.findFirst({
+      where: { id: input.productId, barcodes: { some: { code: input.barcode } } },
+      select: { name: true, category: { select: { name: true } }, unit: { select: { code: true } } },
+    }),
+  );
+  if (!product) throw new AppError("NOT_FOUND", "Product not found");
+  const unitCode = /^[a-z]{1,10}$/.test(product.unit.code) ? product.unit.code : "pcs";
+  const rows = await prisma.$queryRaw<{ result: SuggestResult }[]>`
+    SELECT catalog_suggest(${actor.tenantId}::uuid, ${input.barcode}, ${product.name.trim().slice(0, 200)}, ${(product.category?.name ?? "").trim().slice(0, 100)}, ${unitCode}, ${MAX_PENDING_SUGGESTIONS}::int) AS result`;
+  return { result: rows[0].result };
+}
+
 // Подсказку просят те, кто заводит товары: владелец и администратор (каталог) и кладовщик (приход).
 export async function lookupDirectory(actor: CurrentUser, rawBarcode: unknown): Promise<DirectoryLookup> {
   if (!can(actor, "catalog.edit") && !can(actor, "stock.manage")) throw new AppError("FORBIDDEN", "Forbidden");

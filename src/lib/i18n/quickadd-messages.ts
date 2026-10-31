@@ -75,6 +75,12 @@ const ru = {
   "dir.notFound": "В справочнике этого штрихкода нет",
   "dir.needBarcode": "Сначала введите штрихкод",
   "dir.error.photo": "Товар «{name}» создан, но фото из справочника не скопировалось. Добавьте его в карточке товара",
+  "dir.suggest": "Предложить в общий справочник",
+  "dir.suggest.hint": "Уйдут только штрихкод, название, категория и единица. Цены и остатки не передаются. Запись появится у всех магазинов после проверки",
+  "dir.suggest.CREATED": "Отправлено на проверку. Спасибо!",
+  "dir.suggest.EXISTS": "Такой штрихкод уже есть в справочнике",
+  "dir.suggest.LIMIT": "Слишком много ваших предложений ждут проверки. Попробуйте позже",
+  "dir.suggest.ERROR": "Не удалось отправить предложение",
 } as const;
 
 export type QuickAddKey = keyof typeof ru;
@@ -153,6 +159,12 @@ const uzLatn: Record<QuickAddKey, string> = {
   "dir.notFound": "Ma’lumotnomada bu shtrixkod yo‘q",
   "dir.needBarcode": "Avval shtrixkodni kiriting",
   "dir.error.photo": "«{name}» tovari yaratildi, lekin ma’lumotnomadagi rasm nusxalanmadi. Uni tovar kartochkasida qo‘shing",
+  "dir.suggest": "Umumiy ma’lumotnomaga taklif qilish",
+  "dir.suggest.hint": "Faqat shtrixkod, nom, toifa va birlik yuboriladi. Narx va qoldiq uzatilmaydi. Tekshiruvdan keyin yozuv barcha do‘konlarda paydo bo‘ladi",
+  "dir.suggest.CREATED": "Tekshiruvga yuborildi. Rahmat!",
+  "dir.suggest.EXISTS": "Bunday shtrixkod ma’lumotnomada bor",
+  "dir.suggest.LIMIT": "Tekshiruv kutayotgan takliflaringiz juda ko‘p. Keyinroq urinib ko‘ring",
+  "dir.suggest.ERROR": "Taklifni yuborib bo‘lmadi",
 };
 
 export const quickaddMessages: Record<Locale, Record<QuickAddKey, string>> = { ru, "uz-Latn": uzLatn };

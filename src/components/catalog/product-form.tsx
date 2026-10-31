@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { useT } from "@/lib/i18n/client";
 import { quickaddTranslate, type QuickAddKey } from "@/lib/i18n/quickadd-messages";
 import { moneySchema, quantitySchema } from "@/modules/catalog/schema";
-import { copyDirectoryPhoto, fetchDirectory } from "./directory-client";
+import { copyDirectoryPhoto, fetchDirectory, suggestToDirectory } from "./directory-client";
 import { mergeDirectory, type DirectoryHit } from "./quick-add-flow";
 import { SelectField } from "./select-field";
 
@@ -52,6 +52,7 @@ export function ProductForm({ units, categories, product, minStockLabels }: Prop
   const [dir, setDir] = useState<{ code: string; hit: DirectoryHit } | null>(null);
   const [dirNote, setDirNote] = useState<QuickAddKey | null>(null);
   const [takePhoto, setTakePhoto] = useState(true);
+  const [suggestNote, setSuggestNote] = useState<QuickAddKey | null>(null);
   const defaultUnitId = units.find((u) => u.code === "pcs")?.id ?? units[0]?.id ?? "";
 
   const selectedUnit = units.find((u) => u.id === unitId);
@@ -120,6 +121,15 @@ export function ProductForm({ units, categories, product, minStockLabels }: Prop
     setDir({ code, hit });
     setTakePhoto(true);
     setDirNote("dir.filled");
+  }
+
+  // Предложение существующего товара в общий справочник: по первому штрихкоду, по кнопке.
+  async function onSuggest() {
+    if (!product || barcodes.length === 0) return;
+    setPending(true);
+    const result = await suggestToDirectory(product.id, barcodes[0]);
+    setPending(false);
+    setSuggestNote(`dir.suggest.${result}` as QuickAddKey);
   }
 
   async function onAddBarcode() {
@@ -225,6 +235,15 @@ export function ProductForm({ units, categories, product, minStockLabels }: Prop
           <Button type="button" variant="outline" disabled={pending} onClick={onAddBarcode} className="h-12 text-base">
             {t("product.barcodeAdd")}
           </Button>
+          {barcodes.length > 0 && (
+            <div className="flex flex-col gap-1">
+              <Button type="button" variant="outline" disabled={pending} onClick={onSuggest} className="h-12 self-start text-base">
+                {td("dir.suggest")}
+              </Button>
+              <p className="text-xs text-neutral-500">{td("dir.suggest.hint")}</p>
+              {suggestNote && <p role="status" className="text-sm">{td(suggestNote)}</p>}
+            </div>
+          )}
         </div>
       ) : (
         <div className="flex flex-col gap-2">

@@ -25,6 +25,9 @@ export type CatalogLabels = {
   saved: string;
   del: string;
   delConfirm: string;
+  approve: string;
+  reject: string;
+  fromStore: string;
   photoAdd: string;
   photoReplace: string;
   photoRemove: string;

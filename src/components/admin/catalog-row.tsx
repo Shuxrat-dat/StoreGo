@@ -13,6 +13,7 @@ export type CatalogRowItem = {
   category: string;
   unitCode: string;
   status: string;
+  source: string;
   hasImage: boolean;
   updatedAt: string;
 };
@@ -49,6 +50,7 @@ export function CatalogRow({ item, labels }: { item: CatalogRowItem; labels: Cat
     if (result.errorKey === "unauth") router.replace("/admin/login");
   }
 
+  const setStatus = (status: "APPROVED" | "REJECTED") => run(() => catalogRequest("PATCH", `/${item.id}`, { status }));
   const save = () => run(() => catalogRequest("PATCH", `/${item.id}`, draft), labels.saved, () => setEditing(false));
   const remove = () => {
     if (window.confirm(labels.delConfirm)) void run(() => catalogRequest("DELETE", `/${item.id}`));
@@ -109,7 +111,10 @@ export function CatalogRow({ item, labels }: { item: CatalogRowItem; labels: Cat
                 {[item.category, labels.units[item.unitCode] ?? item.unitCode].filter(Boolean).join(" · ")}
               </span>
             </div>
-            <span className={`rounded-full px-3 py-1 text-sm font-medium ${STATUS_STYLE[item.status] ?? ""}`}>{labels.statuses[item.status] ?? item.status}</span>
+            <div className="flex flex-col items-end gap-1">
+              <span className={`rounded-full px-3 py-1 text-sm font-medium ${STATUS_STYLE[item.status] ?? ""}`}>{labels.statuses[item.status] ?? item.status}</span>
+              {item.source === "STORE" && <span className="text-xs text-neutral-500">{labels.fromStore}</span>}
+            </div>
           </div>
         )}
 
@@ -124,9 +129,21 @@ export function CatalogRow({ item, labels }: { item: CatalogRowItem; labels: Cat
               </Button>
             </>
           ) : (
-            <Button type="button" size="lg" variant="outline" disabled={pending} onClick={() => setEditing(true)}>
-              {labels.edit}
-            </Button>
+            <>
+              {item.status === "PENDING" && (
+                <>
+                  <Button type="button" size="lg" disabled={pending} onClick={() => setStatus("APPROVED")}>
+                    {labels.approve}
+                  </Button>
+                  <Button type="button" size="lg" variant="outline" disabled={pending} onClick={() => setStatus("REJECTED")}>
+                    {labels.reject}
+                  </Button>
+                </>
+              )}
+              <Button type="button" size="lg" variant="outline" disabled={pending} onClick={() => setEditing(true)}>
+                {labels.edit}
+              </Button>
+            </>
           )}
           <label className="inline-flex">
             <span className="sr-only">{item.hasImage ? labels.photoReplace : labels.photoAdd}</span>

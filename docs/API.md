@@ -152,6 +152,7 @@ POST /leads — вызывает только сервер лендинга. З�
 | GET · PUT · DELETE | /admin/catalog/:id/image | Фото записи (PUT — multipart, поле `file`, до 5 МБ; сжимается до 800 px WebP) |
 | POST | /admin/catalog/import | multipart `file` (.csv, .xlsx): колонки barcode, name; category, unit по желанию. Ответ `{total, created, updated, errors:[{row, message}]}` |
 Для магазина: `GET /catalog/lookup?barcode=` → `{found, item?:{id, barcode, name, categoryName, unitCode, hasImage}, unitId, categoryId}` (только одобренные записи; права `catalog.edit` или `stock.manage`); `POST /products/:id/image/from-catalog` `{catalogId}` → копия фото в товар (право `catalog.edit`).
+`POST /catalog/suggest` `{productId, barcode}` → `{result: CREATED | EXISTS | LIMIT}`: предложить товар магазина в общий справочник (право `catalog.edit`); название, категория и единица берутся из товара, штрихкод должен быть среди штрихкодов этого товара (иначе 404). CREATED — запись на проверке у администратора; EXISTS — штрихкод уже есть в справочнике; LIMIT — у магазина уже 50 предложений на проверке.
 Страницы: `/admin/login`, `/admin/leads` (ru и uz-Latn). Все изменения пишутся в журнал `platform_audit`.
 
 ## Отчёты (OWNER, ADMIN; прибыль — по настройке)
