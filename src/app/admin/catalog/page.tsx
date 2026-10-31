@@ -110,6 +110,9 @@ export default async function AdminCatalogPage({ searchParams }: PageProps<"/adm
         <Link href="/admin/catalog" className={buttonVariants({ size: "lg", variant: "default" })} aria-current="page">
           {t("catalog.nav.catalog")}
         </Link>
+        <Link href="/admin/tenants" className={buttonVariants({ size: "lg", variant: "outline" })}>
+          {t("tenants.nav")}
+        </Link>
       </nav>
 
       <p className="text-sm text-neutral-500">{t("catalog.hint")}</p>

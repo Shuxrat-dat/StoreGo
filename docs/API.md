@@ -153,7 +153,9 @@ POST /leads — вызывает только сервер лендинга. З�
 | POST | /admin/catalog/import | multipart `file` (.csv, .xlsx): колонки barcode, name; category, unit по желанию. Ответ `{total, created, updated, errors:[{row, message}]}` |
 Для магазина: `GET /catalog/lookup?barcode=` → `{found, item?:{id, barcode, name, categoryName, unitCode, hasImage}, unitId, categoryId}` (только одобренные записи; права `catalog.edit` или `stock.manage`); `POST /products/:id/image/from-catalog` `{catalogId}` → копия фото в товар (право `catalog.edit`).
 `POST /catalog/suggest` `{productId, barcode}` → `{result: CREATED | EXISTS | LIMIT}`: предложить товар магазина в общий справочник (право `catalog.edit`); название, категория и единица берутся из товара, штрихкод должен быть среди штрихкодов этого товара (иначе 404). CREATED — запись на проверке у администратора; EXISTS — штрихкод уже есть в справочнике; LIMIT — у магазина уже 50 предложений на проверке.
-Страницы: `/admin/login`, `/admin/leads` (ru и uz-Latn). Все изменения пишутся в журнал `platform_audit`.
+| GET | /admin/tenants?q=&page= | Организации (по 25): `{items:[{id, name, plan, status, storeName, ownerLogin, ownerName, staffCount, registerCount, createdAt}], total, page, pageSize}`; `q` — название, магазин или логин владельца |
+| PATCH | /admin/tenants/:id | `{plan: START \| BUSINESS \| PRO}` → `{id, name, plan, previousPlan}`; неверный тариф 422, нет организации 404; смена пишется в журнал |
+Страницы: `/admin/login`, `/admin/leads`, `/admin/catalog`, `/admin/tenants` (ru и uz-Latn). Все изменения пишутся в журнал `platform_audit`.
 
 ## Отчёты (OWNER, ADMIN; прибыль — по настройке)
 GET /reports/summary?from=&to= → `{revenue, cost, profit, receiptsCount}`

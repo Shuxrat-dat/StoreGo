@@ -91,6 +91,9 @@ export default async function AdminLeadsPage({ searchParams }: PageProps<"/admin
         <Link href="/admin/catalog" className={buttonVariants({ size: "lg", variant: "outline" })}>
           {t("catalog.nav.catalog")}
         </Link>
+        <Link href="/admin/tenants" className={buttonVariants({ size: "lg", variant: "outline" })}>
+          {t("tenants.nav")}
+        </Link>
       </nav>
 
       <nav className="flex flex-wrap gap-2" aria-label={t("admin.title")}>
