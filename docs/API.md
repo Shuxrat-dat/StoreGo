@@ -146,6 +146,7 @@ POST /leads — вызывает только сервер лендинга. З�
 | GET | /admin/leads?status=&q=&page= | Заявки (по 20, новые сверху): `{items, total, page, pageSize, counts}`; `q` — подстрока имени, телефона, магазина или города |
 | PATCH | /admin/leads/:id | `{status?, note?}` — статус и/или заметка (до 2000). Вручную: NEW↔IN_PROGRESS, NEW или IN_PROGRESS → REJECTED, REJECTED → NEW; CONNECTED вручную нельзя (422); недопустимый переход или занятый телефон — `CONFLICT` 409 |
 | GET | /admin/catalog?status=&q=&page= | Список справочника (по 50): `{items, total, page, pageSize, counts}`; `q` — штрихкод, название или категория |
+| GET | /admin/catalog/categories | Существующие категории справочника с числом записей: `{items:[{category, total}]}` (для подсказок быстрого ввода) |
 | POST | /admin/catalog | `{barcode, name, category?, unitCode?, status?}`; занятый штрихкод — 409 `BARCODE_TAKEN` |
 | PATCH | /admin/catalog/:id | Любые из полей выше; пустая правка — 422 |
 | DELETE | /admin/catalog/:id | Удалить запись |

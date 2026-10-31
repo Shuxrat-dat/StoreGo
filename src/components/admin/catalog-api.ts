@@ -5,7 +5,7 @@ export type CatalogErrorKey = AdminErrorKey | "barcodeTaken" | "badInput" | "too
 export type CatalogResult<T> = { ok: true; data: T } | { ok: false; errorKey: CatalogErrorKey };
 
 // Запрос к /api/v1/admin/catalog/*: JSON или FormData (фото, файл). Ошибки возвращаются как значение (ключ для подписи).
-export async function catalogRequest<T = unknown>(method: "POST" | "PATCH" | "PUT" | "DELETE", path: string, body?: unknown): Promise<CatalogResult<T>> {
+export async function catalogRequest<T = unknown>(method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE", path: string, body?: unknown): Promise<CatalogResult<T>> {
   try {
     const isForm = body instanceof FormData;
     const res = await fetch(`/api/v1/admin/catalog${path}`, {

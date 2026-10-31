@@ -117,6 +117,10 @@ export default async function AdminCatalogPage({ searchParams }: PageProps<"/adm
 
       <p className="text-sm text-neutral-500">{t("catalog.hint")}</p>
 
+      <Link href="/admin/catalog/quick" className={`${buttonVariants({ size: "lg", variant: "default" })} self-start`}>
+        {t("quick.nav")}
+      </Link>
+
       <CatalogTools labels={labels} />
 
       <nav className="flex flex-wrap gap-2" aria-label={t("catalog.field.status")}>

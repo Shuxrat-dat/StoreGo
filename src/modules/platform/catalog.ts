@@ -86,6 +86,17 @@ export async function listCatalog(token: string | undefined, raw: unknown) {
   }
 }
 
+// Существующие категории справочника с числом записей (подсказки в быстром вводе, B1c).
+export async function listCatalogCategories(token: string | undefined) {
+  const hash = tokenHash(token);
+  try {
+    const rows = await prisma.$queryRaw<{ category: string; total: bigint }[]>`SELECT * FROM admin_catalog_categories(${hash})`;
+    return { items: rows.map((r) => ({ category: r.category, total: Number(r.total) })) };
+  } catch (e) {
+    return mapDbError(e);
+  }
+}
+
 export async function createCatalogItem(token: string | undefined, raw: unknown) {
   const hash = tokenHash(token);
   const input = createCatalogItemSchema.parse(raw);
