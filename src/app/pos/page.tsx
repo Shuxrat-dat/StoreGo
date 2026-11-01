@@ -27,7 +27,7 @@ export default async function KassaPage() {
   const [catalog, sales] = await Promise.all([
     user.storeId
       ? getPosCatalog(user)
-      : Promise.resolve({ products: [], categories: [] }),
+      : Promise.resolve({ products: [], categories: [], scaleProfile: null }),
     shift
       ? listSales(user, { shiftId: shift.id })
       : Promise.resolve({ items: [] }),
@@ -54,6 +54,7 @@ export default async function KassaPage() {
       registers={registers}
       products={catalog.products}
       categories={catalog.categories}
+      scaleProfile={catalog.scaleProfile}
       recentSales={sales.items}
       directPrint={(await getEffectivePrinter(user)).config.mode !== "off"}
       customersEnabled={customersEnabled}

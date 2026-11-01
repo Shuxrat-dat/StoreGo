@@ -81,6 +81,7 @@ erDiagram
 
 ## Фото товаров (T28) — с `tenant_id` и RLS
 `product_images` (id, tenant_id, product_id, content_type = image/webp, data BYTEA, byte_size = octet_length(data), width, height, sha256, created_at; уникально (product_id, tenant_id) — одно фото на товар, при замене строка пересоздаётся с новым id). Хранятся в БД, чтобы попадать в ночную копию. `products.image_url` — демо-файл `/products/<имя>` или `/api/v1/product-images/<uuid>` (CHECK).
+`products.plu` (T23 шаг 1б): код товара на весах, TEXT или NULL; CHECK `^[1-9][0-9]{0,7}$` (1–8 цифр без ведущих нулей); уникален в организации (частичный уникальный индекс `products_tenant_id_plu_key` по `(tenant_id, plu)` где `plu IS NOT NULL`); «только у весового товара» проверяет сервис.
 
 ## Тариф магазина (T7b)
 `tenants.plan` NOT NULL, по умолчанию `START`, CHECK `START|BUSINESS|PRO`.

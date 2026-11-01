@@ -3,6 +3,7 @@ import { AppError } from "@/lib/errors";
 import { assertCan, can } from "@/lib/permissions";
 import { withTenant } from "@/lib/tenant-context";
 import type { CurrentUser } from "@/modules/auth/service";
+import { resolveScaleProfile } from "@/modules/equipment/scale";
 import { lowStockRows } from "./queries";
 import { listMovementsSchema, listStockSchema } from "./schema";
 
@@ -67,6 +68,7 @@ export async function getPosCatalog(actor: CurrentUser) {
         id: true,
         name: true,
         categoryId: true,
+        plu: true,
         salePrice: true,
         imageUrl: true,
         unit: { select: { code: true, allowsFraction: true } },
@@ -80,10 +82,13 @@ export async function getPosCatalog(actor: CurrentUser) {
   }));
   return {
     categories,
+    // Формат весовой этикетки магазина (T23): касса сама разбирает скан и ищет товар по PLU. Нет профиля — null.
+    scaleProfile: await resolveScaleProfile(actor.tenantId, actor.storeId),
     products: products.map((p) => ({
       id: p.id,
       name: p.name,
       categoryId: p.categoryId,
+      plu: p.plu,
       unitCode: p.unit.code,
       allowsFraction: p.unit.allowsFraction,
       salePrice: p.salePrice.toFixed(2),

@@ -1,7 +1,7 @@
 import type { Prisma } from "@/generated/prisma/client";
 import { AppError } from "@/lib/errors";
 import { assertCan, can } from "@/lib/permissions";
-import { withTenant } from "@/lib/tenant-context";
+import { withTenant, type TenantTx } from "@/lib/tenant-context";
 import type { CurrentUser } from "@/modules/auth/service";
 import { LOCALES } from "@/lib/i18n/config";
 import { unitLabel } from "@/lib/i18n/messages";
@@ -25,6 +25,7 @@ type ProductRow = {
   categoryId: string | null;
   unitId: string;
   isWeighed: boolean;
+  plu: string | null;
   salePrice: Money;
   minStock: Money;
   avgCost?: Money;
@@ -44,6 +45,7 @@ function toProductDto(row: ProductRow) {
     unitCode: row.unit.code,
     allowsFraction: row.unit.allowsFraction,
     isWeighed: row.isWeighed,
+    plu: row.plu,
     salePrice: row.salePrice.toFixed(2),
     minStock: row.minStock.toFixed(3),
     ...(row.avgCost ? { avgCost: row.avgCost.toFixed(2) } : {}),
@@ -144,6 +146,14 @@ export async function getProduct(actor: CurrentUser, rawId: unknown) {
   return toProductDto(row as ProductRow);
 }
 
+// Код на весах бывает только у весового товара и один на организацию (own — id самого товара при правке).
+async function assertPlu(tx: TenantTx, plu: string | null, isWeighed: boolean, own: string | null) {
+  if (!plu) return;
+  if (!isWeighed) throw new AppError("VALIDATION_ERROR", "PLU is only for weighed products", { reason: "PLU_NEEDS_WEIGHED" });
+  const taken = await tx.product.findFirst({ where: { plu, ...(own ? { id: { not: own } } : {}) }, select: { id: true } });
+  if (taken) throw new AppError("CONFLICT", "PLU is already used by another product", { reason: "PLU_TAKEN" });
+}
+
 export async function createProduct(actor: CurrentUser, raw: unknown) {
   assertCan(actor, "catalog.edit");
   const input = createProductSchema.parse(raw);
@@ -161,6 +171,7 @@ export async function createProduct(actor: CurrentUser, raw: unknown) {
       if (input.categoryId && !(await findCategory(tx, input.categoryId))) {
         throw new AppError("VALIDATION_ERROR", "Unknown category");
       }
+      await assertPlu(tx, input.plu ?? null, input.isWeighed, null);
       const created = await tx.product.create({
         data: {
           tenantId: actor.tenantId,
@@ -168,6 +179,7 @@ export async function createProduct(actor: CurrentUser, raw: unknown) {
           categoryId: input.categoryId ?? null,
           unitId: input.unitId,
           isWeighed: input.isWeighed,
+          plu: input.plu ?? null,
           salePrice: input.salePrice,
           minStock: input.minStock,
           imageUrl: input.imageUrl ?? null,
@@ -205,6 +217,7 @@ export async function updateProduct(actor: CurrentUser, rawId: unknown, raw: unk
     if (input.categoryId && !(await findCategory(tx, input.categoryId))) {
       throw new AppError("VALIDATION_ERROR", "Unknown category");
     }
+    await assertPlu(tx, input.plu !== undefined ? input.plu : existing.plu, input.isWeighed ?? existing.isWeighed, id);
     // Адрес фото из API — только демо-файл (schema.ts); загруженное фото при этом удаляется (D65).
     if (input.imageUrl !== undefined) await tx.productImage.deleteMany({ where: { productId: id } });
     return tx.product.update({ where: { id }, data: input, select: productSelect(includeCost) });

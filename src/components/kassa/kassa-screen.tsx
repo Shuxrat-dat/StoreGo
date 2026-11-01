@@ -4,6 +4,7 @@ import { X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useT } from "@/lib/i18n/client";
+import type { WeightedProfile } from "@/lib/weighted-barcode";
 import type { PosCategory, PosProduct } from "@/modules/inventory/service";
 import { BottomStrip } from "./bottom-strip";
 import { addToCart, changeQty, qtyToApi, setQty, type CartLine } from "./cart";
@@ -16,6 +17,7 @@ import { EMPTY_CAPTURE, feedKey, isEditableTarget } from "./scan-capture";
 import { CloseShiftDialog, OpenShiftDialog } from "./shift-dialogs";
 import type { RegisterOption, ShiftView } from "./shift-api";
 import { SessionExpiredDialog } from "./session-expired-dialog";
+import { resolveWeightedScan } from "./weighted-scan";
 import { ShiftReceiptsDialog } from "./shift-receipts-dialog";
 import { Sidebar } from "./sidebar";
 import { Topbar } from "./topbar";
@@ -30,6 +32,7 @@ export function KassaScreen({
   registers,
   products,
   categories,
+  scaleProfile,
   recentSales,
   directPrint,
   customersEnabled,
@@ -44,6 +47,8 @@ export function KassaScreen({
   registers: RegisterOption[];
   products: PosProduct[];
   categories: PosCategory[];
+  // Формат весовой этикетки магазина (T23); null — не настроен, весовые этикетки не распознаются.
+  scaleProfile: WeightedProfile | null;
   recentSales: ReceiptView[];
   // Прямая печать на принтер включена в настройках сервера (PRINTER_MODE).
   directPrint: boolean;
@@ -95,11 +100,29 @@ export function KassaScreen({
     setNotice(undefined);
   }
 
+  // Весовая этикетка (T23): товар по коду на весах, количество с этикетки. Возвращает true, если скан обработан.
+  function tryWeighted(code: string): boolean {
+    const scan = resolveWeightedScan(code, scaleProfile, products);
+    if (scan.kind === "none") return false;
+    if (scan.kind === "unknown") {
+      setNotice(t("pos.scan.pluUnknown", { plu: scan.plu }));
+      return true;
+    }
+    updateLines((cur) => addToCart(cur, scan.product.id, scan.qtyMilli));
+    setSelectedId(scan.product.id);
+    setNotice(undefined);
+    return true;
+  }
+
   // Сканер штрихкодов работает как клавиатура: код + Enter в поле поиска.
   function onSearchEnter() {
     const code = query.trim();
     if (!code) return;
     const byBarcode = products.find((p) => p.barcodes.includes(code));
+    if (!byBarcode && tryWeighted(code)) {
+      setQuery("");
+      return;
+    }
     const matches = byBarcode ? [byBarcode] : products.filter((p) => matchesQuery(p, code));
     if (matches.length === 1) {
       add(matches[0]);
@@ -125,7 +148,7 @@ export function KassaScreen({
   function onScanned(code: string) {
     const product = products.find((p) => p.barcodes.includes(code));
     if (product) add(product);
-    else void reportNotFound(code);
+    else if (!tryWeighted(code)) void reportNotFound(code);
   }
   // Актуальные значения для слушателя клавиатуры, который подписан один раз.
   const scanRef = useRef({ enabled: false, onScanned });

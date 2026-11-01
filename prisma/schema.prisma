@@ -189,6 +189,8 @@ model Product {
   categoryId String?  @map("category_id") @db.Uuid
   unitId     String   @map("unit_id") @db.Uuid
   isWeighed  Boolean  @default(false) @map("is_weighed")
+  // Код товара на весах (PLU) без ведущих нулей; уникален в организации (частичный индекс в миграции product_plu).
+  plu        String?
   salePrice  Decimal  @map("sale_price") @db.Decimal(14, 2)
   // Средневзвешенная себестоимость; обновляется приходами (T8), через API не задаётся.
   avgCost    Decimal  @default(0) @map("avg_cost") @db.Decimal(14, 2)

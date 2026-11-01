@@ -17,6 +17,7 @@ export function productSelect(includeCost: boolean) {
     categoryId: true,
     unitId: true,
     isWeighed: true,
+    plu: true,
     salePrice: true,
     minStock: true,
     avgCost: includeCost,

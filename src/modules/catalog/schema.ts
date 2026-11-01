@@ -17,7 +17,15 @@ const id = z.uuid();
 export const BARCODE_PATTERN = /^[0-9A-Za-z-]{4,32}$/;
 const barcodeCode = z.string().trim().regex(BARCODE_PATTERN, "Barcode must be 4-32 letters, digits or dashes");
 
-export const createCategorySchema = z.object({ name, parentId: id.nullish() });
+// Код товара на весах: до 8 цифр, с ведущими нулями или без; хранится без них (000123 = 123). Ноль не бывает.
+export const pluSchema = z
+  .string()
+  .trim()
+  .regex(/^\d{1,8}$/, "PLU must be 1-8 digits")
+  .transform((v) => v.replace(/^0+/, ""))
+  .refine((v) => v.length > 0, "PLU must not be zero");
+
+export const createCategorySchema =z.object({ name, parentId: id.nullish() });
 
 export const createUnitSchema = z.object({
   code: z.string().trim().toLowerCase().regex(/^[a-z0-9_]{1,16}$/, "Unit code must be 1-16 latin letters, digits or _"),
@@ -34,6 +42,7 @@ export const createProductSchema = z.object({
   categoryId: id.nullish(),
   unitId: id,
   isWeighed: z.boolean().default(false),
+  plu: pluSchema.nullish(),
   salePrice: moneySchema,
   // Минимальный остаток (0 — не контролировать); для штучных единиц — только целое.
   minStock: quantitySchema.default("0"),
@@ -47,6 +56,7 @@ export const updateProductSchema = z
     categoryId: id.nullable(),
     unitId: id,
     isWeighed: z.boolean(),
+    plu: pluSchema.nullable(),
     salePrice: moneySchema,
     minStock: quantitySchema,
     isActive: z.boolean(),

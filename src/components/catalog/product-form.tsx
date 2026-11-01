@@ -20,6 +20,7 @@ export type ProductValues = {
   categoryId: string | null;
   unitId: string;
   isWeighed: boolean;
+  plu?: string | null;
   salePrice: string;
   minStock: string;
   isActive: boolean;
@@ -28,9 +29,10 @@ export type ProductValues = {
 export type MinStockLabels = { label: string; hint: string; error: string };
 
 type Props = { units: UnitOption[]; categories: CategoryOption[]; product?: ProductValues; minStockLabels: MinStockLabels };
-type Errors = Partial<Record<"name" | "salePrice" | "minStock" | "unitId" | "barcodes" | "newBarcode" | "form", string>>;
+type Errors = Partial<Record<"name" | "salePrice" | "minStock" | "unitId" | "barcodes" | "newBarcode" | "plu" | "form", string>>;
 
 const BARCODE_RE = /^[0-9A-Za-z-]{4,32}$/;
+const PLU_RE = /^\d{1,8}$/;
 
 export function ProductForm({ units, categories, product, minStockLabels }: Props) {
   const router = useRouter();
@@ -40,6 +42,7 @@ export function ProductForm({ units, categories, product, minStockLabels }: Prop
   const [categoryId, setCategoryId] = useState(product?.categoryId ?? "");
   const [unitId, setUnitId] = useState(product?.unitId ?? units.find((u) => u.code === "pcs")?.id ?? units[0]?.id ?? "");
   const [isWeighed, setIsWeighed] = useState(product?.isWeighed ?? false);
+  const [plu, setPlu] = useState(product?.plu ?? "");
   const [salePrice, setSalePrice] = useState(product?.salePrice ?? "");
   const [minStock, setMinStock] = useState(product?.minStock ?? "0");
   const [isActive, setIsActive] = useState(product?.isActive ?? true);
@@ -63,6 +66,8 @@ export function ProductForm({ units, categories, product, minStockLabels }: Prop
     if (!moneySchema.safeParse(salePrice).success) next.salePrice = t("error.field.price");
     if (!quantitySchema.safeParse(minStock).success) next.minStock = minStockLabels.error;
     if (isWeighed && !selectedUnit?.allowsFraction) next.unitId = t("error.field.weighedUnit");
+    // Код на весах: только у весового товара, 1-8 цифр (пусто — не задан).
+    if (isWeighed && plu.trim() && (!PLU_RE.test(plu.trim()) || /^0+$/.test(plu.trim()))) next.plu = t("error.field.plu");
     if (!product) {
       const lines = barcodesText.split("\n").map((l) => l.trim()).filter(Boolean);
       if (lines.some((l) => !BARCODE_RE.test(l))) next.barcodes = t("error.field.barcode");
@@ -77,7 +82,7 @@ export function ProductForm({ units, categories, product, minStockLabels }: Prop
     if (Object.keys(next).length > 0) return;
 
     setPending(true);
-    const common = { name, categoryId: categoryId || null, unitId, isWeighed, salePrice, minStock };
+    const common = { name, categoryId: categoryId || null, unitId, isWeighed, plu: isWeighed && plu.trim() ? plu.trim() : null, salePrice, minStock };
     const result = product
       ? await requestJson("PATCH", `products/${product.id}`, { ...common, isActive })
       : await requestJson("POST", "products", {
@@ -92,6 +97,11 @@ export function ProductForm({ units, categories, product, minStockLabels }: Prop
       const photoFailed = wantsPhoto && (!createdId || !(await copyDirectoryPhoto(createdId, dir!.hit.item!.id)));
       router.push(photoFailed && createdId ? `/app/products/${createdId}` : "/app/products");
       router.refresh();
+      return;
+    }
+    if (result.reason === "PLU_TAKEN") {
+      setErrors({ plu: t("error.pluTaken") });
+      setPending(false);
       return;
     }
     const message = t(result.code === "CONFLICT" ? "error.barcodeTaken" : result.messageKey);
@@ -186,6 +196,17 @@ export function ProductForm({ units, categories, product, minStockLabels }: Prop
           <span className="block text-sm text-neutral-500">{t("product.weighedHint")}</span>
         </span>
       </label>
+      {isWeighed && (
+        <FormField
+          id="plu"
+          label={t("product.plu")}
+          hint={t("product.pluHint")}
+          value={plu}
+          onChange={(v) => setPlu(v.replace(/\D/g, ""))}
+          error={errors.plu}
+          disabled={pending}
+        />
+      )}
       <FormField
         id="salePrice"
         money
