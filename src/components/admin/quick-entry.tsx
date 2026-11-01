@@ -51,10 +51,21 @@ const COUNT_KEY = "storego-quick-count";
 const RECENT_LIMIT = 10;
 const emptyForm = (unitCode: string): Form => ({ name: "", category: "", unitCode });
 
-// Минимальное описание BarcodeDetector (есть не во всех браузерах: Chrome на Android, часть настольных).
+// Минимальное описание BarcodeDetector. Встроенный есть не везде (Chrome на Android, часть настольных; в Safari на iPhone нет).
 type DetectorCtor = new (options: { formats: string[] }) => { detect(source: HTMLVideoElement): Promise<{ rawValue: string }[]> };
-const detectorCtor = (): DetectorCtor | null =>
-  typeof window !== "undefined" && "BarcodeDetector" in window ? (window as unknown as { BarcodeDetector: DetectorCtor }).BarcodeDetector : null;
+
+const cameraAvailable = () => typeof navigator !== "undefined" && !!navigator.mediaDevices?.getUserMedia;
+
+// Встроенный распознаватель, а если его нет — библиотека barcode-detector (ZXing); её .wasm отдаётся с нашего сервера (public/zxing),
+// а не с чужого CDN, и подгружается только при первом нажатии «Камера».
+async function loadDetector(): Promise<DetectorCtor> {
+  if ("BarcodeDetector" in window) return (window as unknown as { BarcodeDetector: DetectorCtor }).BarcodeDetector;
+  const lib = await import("barcode-detector/ponyfill");
+  lib.prepareZXingModule({
+    overrides: { locateFile: (path: string, prefix: string) => (path.endsWith(".wasm") ? `/zxing/${path}` : prefix + path) },
+  });
+  return lib.BarcodeDetector as unknown as DetectorCtor;
+}
 
 function readCount(): number {
   try {
@@ -103,7 +114,7 @@ export function QuickEntry({ labels, initialCategories }: { labels: QuickLabels;
     // Только после загрузки страницы: значения зависят от браузера, на сервере их нет.
     // eslint-disable-next-line react-hooks/set-state-in-effect -- одноразовое чтение браузерного хранилища и возможностей
     setCount(readCount());
-    setCameraSupported(detectorCtor() !== null);
+    setCameraSupported(cameraAvailable());
   }, []);
 
   const focusLater = (el: React.RefObject<HTMLInputElement | null>) => setTimeout(() => el.current?.focus(), 0);
@@ -218,9 +229,9 @@ export function QuickEntry({ labels, initialCategories }: { labels: QuickLabels;
   }
 
   async function startCamera() {
-    const Detector = detectorCtor();
-    if (!Detector || !navigator.mediaDevices?.getUserMedia) return;
+    if (!cameraAvailable()) return;
     try {
+      const Detector = await loadDetector();
       const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
       streamRef.current = stream;
       setCameraOn(true);
