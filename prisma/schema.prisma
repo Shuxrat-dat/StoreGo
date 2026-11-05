@@ -56,6 +56,7 @@ model Tenant {
   coinBoosterProducts    CoinBoosterProduct[]
   deviceSettings         DeviceSetting[]
   auditLog               AuditLog[]
+  profitSettings         ProfitSettings?
   @@map("tenants")
 }
 
@@ -778,6 +779,18 @@ model LoyaltySettings {
   tenant Tenant @relation(fields: [tenantId], references: [id])
 
   @@map("loyalty_settings")
+}
+
+// Настройки отчёта о прибыли (T14, D80): видит ли администратор себестоимость и прибыль. Нет строки — не видит.
+model ProfitSettings {
+  tenantId          String   @id @map("tenant_id") @db.Uuid
+  adminProfitEnabled Boolean  @default(false) @map("admin_profit_enabled")
+  updatedBy         String?  @map("updated_by") @db.Uuid
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@map("profit_settings")
 }
 
 // Журнал монет (K2a): только добавление. Знак суммы: + начислено, - списано.

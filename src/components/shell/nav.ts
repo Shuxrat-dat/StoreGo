@@ -3,7 +3,7 @@ import { FEATURE_MIN_PLAN, hasFeature, type Feature, type Plan } from "@/lib/pla
 
 // Разделы кабинета и кому они видны. Касса — отдельное приложение (/pos, D66), в меню кабинета её нет. Показываются только существующие страницы и только по праву роли:
 // мёртвых пунктов нет. Права проверяются и на сервере; здесь — только показ.
-export type NavKey = "home" | "receipts" | "products" | "catalog" | "stock" | "customers" | "staff" | "refunds" | "loyalty" | "notifications" | "equipment" | "audit" | "plan";
+export type NavKey = "home" | "receipts" | "reports" | "products" | "catalog" | "stock" | "customers" | "staff" | "refunds" | "loyalty" | "notifications" | "equipment" | "audit" | "plan";
 export type NavGroup = "work" | "accounting" | "admin";
 // locked — тариф магазина не включает раздел: пункт виден с пометкой, внутри страницы — «доступно на тарифе …». Сервер проверяет тариф сам.
 export type NavItem = { key: NavKey; href: string; group: NavGroup; locked?: Plan };
@@ -13,6 +13,7 @@ export const NAV_GROUPS: NavGroup[] = ["work", "accounting", "admin"];
 const ITEMS: (Omit<NavItem, "locked"> & { allowed: (a: Actor) => boolean; feature?: Feature })[] = [
   { key: "home", href: "/app", group: "work", allowed: () => true },
   { key: "receipts", href: "/app/receipts", group: "work", allowed: (a) => can(a, "revenue.view", { shiftOwnerId: a.id }) },
+  { key: "reports", href: "/app/reports", group: "work", allowed: (a) => can(a, "revenue.view") },
   { key: "products", href: "/app/products", group: "accounting", allowed: (a) => can(a, "catalog.view") },
   { key: "catalog", href: "/app/catalog", group: "accounting", allowed: (a) => can(a, "catalog.edit") },
   { key: "stock", href: "/app/stock", group: "accounting", allowed: (a) => can(a, "stock.manage") },

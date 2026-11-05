@@ -48,6 +48,7 @@ erDiagram
 | Sale | tenant_id, store_id, shift_id, client_uuid, number, total NUMERIC(14,2), status (COMPLETED), fiscal_status (NOT_FISCAL), created_at, created_by |
 | SaleItem | sale_id, product_id, qty, unit_price, cost_at_sale, line_total |
 | Payment | sale_id, method (CASH/CARD), amount |
+| ProfitSettings (`profit_settings`, T14) | tenant_id (ключ), admin_profit_enabled (по умолчанию false), updated_by, updated_at. Нет строки — администратор не видит себестоимость и прибыль. RLS по tenant_id |
 | AuditLog (`audit_log`, T15) | tenant_id, user_id (составной FK на users), action, entity, entity_id (uuid, может быть пустым), details (JSONB), created_at. RLS по tenant_id; у роли приложения нет UPDATE и DELETE (только дописывание). Индексы: (tenant_id, created_at DESC) и (tenant_id, user_id, created_at DESC) |
 
 ## Ограничения и индексы

@@ -162,8 +162,12 @@ POST /leads — вызывает только сервер лендинга. З�
 Страницы: `/admin/login`, `/admin/leads`, `/admin/catalog`, `/admin/tenants` (ru и uz-Latn). Все изменения пишутся в журнал `platform_audit`.
 
 ## Отчёты (OWNER, ADMIN; прибыль — по настройке)
-GET /reports/summary?from=&to= → `{revenue, cost, profit, receiptsCount}`
-GET /reports/daily?from=&to= · GET /reports/products?from=&to=
+Период `from`, `to` — дни `YYYY-MM-DD` по Ташкенту, включительно; не указан — последние 7 дней по сегодня; начало позже конца, неверная дата или больше 366 дней — 422. Кассир и кладовщик — 403. Выручка = продажи минус возвраты; себестоимость берётся из чека. Поля `cost`, `profit` (и `costUnknown`, `unknownCostLines`) отдаются владельцу и администратору с включённой настройкой; иначе их в ответе нет, `canSeeProfit` = false.
+GET /reports/summary?from=&to= → `{range: {from, to, days}, canSeeProfit, revenue, salesCount, refundsCount, refundsTotal, cost?, profit?, unknownCostLines?}` (`unknownCostLines` — позиций в проданном, где себестоимость не указана, прибыль по ним завышена)
+GET /reports/daily?from=&to= → `{range, canSeeProfit, items: [{day, salesCount, revenue, cost?, profit?}]}` (новые сверху, дни без продаж и возвратов не выводятся)
+GET /reports/products?from=&to=&sort=revenue|profit|qty&limit= → `{range, canSeeProfit, sort, items: [{productId, name, unitCode, qty, revenue, cost?, profit?, costUnknown?}]}` (limit 1–500, по умолчанию 100; `sort=profit` без права на прибыль заменяется на `revenue`; полностью возвращённые товары не выводятся)
+GET · PUT /reports/profit-settings (только OWNER) `{adminProfitEnabled: boolean}` — видит ли администратор себестоимость и прибыль (по умолчанию нет, D19, D80)
+Страница: `/app/reports` (ru и uz-Latn).
 
 ## Аудит
 GET /audit?userId=&action=&from=&to=&before=&limit= (OWNER, ADMIN — просмотр; кассир и кладовщик 403) → `{items: [{id, action, entity, entityId, details, createdAt, user: {id, fullName, login, role}}], nextBefore}`. `from` и `to` — дни `YYYY-MM-DD` по Ташкенту, включительно; `before` — `nextBefore` предыдущей страницы; `limit` 1–200 (по умолчанию 50); новые записи сверху. Неверный фильтр или `action` не из списка — 422. Действия: `auth.login`, `product.price`, `purchase.create`, `shift.open`, `shift.close`, `sale.create`, `refund.create`, `receipt.copy`. Запись создают сами операции в своей транзакции; записать или изменить запись через API нельзя. Страница: `/app/audit` (ru и uz-Latn).
