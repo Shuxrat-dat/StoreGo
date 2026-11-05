@@ -3,6 +3,7 @@ import { AppError } from "@/lib/errors";
 import { assertCan } from "@/lib/permissions";
 import { withTenant } from "@/lib/tenant-context";
 import type { CurrentUser } from "@/modules/auth/service";
+import { recordAudit } from "@/modules/audit/service";
 import { isQuantityAllowed } from "@/modules/catalog/schema";
 import { applyMovement, lockNumbering, lockProduct, totalQty } from "@/modules/inventory/queries";
 import { createPurchaseSchema, createSupplierSchema } from "./schema";
@@ -102,13 +103,20 @@ export async function createPurchase(actor: CurrentUser, raw: unknown) {
       total = total.plus(qty.mul(cost));
     }
 
+    const totalText = total.toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP).toFixed(2);
+    await recordAudit(tx, actor, {
+      action: "purchase.create",
+      entity: "purchase",
+      entityId: purchase.id,
+      details: { number: purchase.number, itemsCount: input.items.length, total: totalText },
+    });
     return {
       id: purchase.id,
       number: purchase.number,
       date: purchase.date.toISOString().slice(0, 10),
       supplierId: purchase.supplierId,
       itemsCount: input.items.length,
-      total: total.toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP).toFixed(2),
+      total: totalText,
     };
   });
 }

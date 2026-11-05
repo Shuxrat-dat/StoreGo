@@ -2,6 +2,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { AppError } from "@/lib/errors";
 import { assertCan, can } from "@/lib/permissions";
 import { withTenant, type TenantTx } from "@/lib/tenant-context";
+import { recordAudit } from "@/modules/audit/service";
 import type { CurrentUser } from "@/modules/auth/service";
 import { LOCALES } from "@/lib/i18n/config";
 import { unitLabel } from "@/lib/i18n/messages";
@@ -220,7 +221,16 @@ export async function updateProduct(actor: CurrentUser, rawId: unknown, raw: unk
     await assertPlu(tx, input.plu !== undefined ? input.plu : existing.plu, input.isWeighed ?? existing.isWeighed, id);
     // Адрес фото из API — только демо-файл (schema.ts); загруженное фото при этом удаляется (D65).
     if (input.imageUrl !== undefined) await tx.productImage.deleteMany({ where: { productId: id } });
-    return tx.product.update({ where: { id }, data: input, select: productSelect(includeCost) });
+    const updated = await tx.product.update({ where: { id }, data: input, select: productSelect(includeCost) });
+    if (!existing.salePrice.equals(updated.salePrice)) {
+      await recordAudit(tx, actor, {
+        action: "product.price",
+        entity: "product",
+        entityId: id,
+        details: { name: existing.name, from: existing.salePrice.toFixed(2), to: updated.salePrice.toFixed(2) },
+      });
+    }
+    return updated;
   });
   return toProductDto(row as ProductRow);
 }

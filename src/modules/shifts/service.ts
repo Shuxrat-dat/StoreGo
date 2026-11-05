@@ -4,6 +4,7 @@ import { assertCan } from "@/lib/permissions";
 import { withTenant, type TenantTx } from "@/lib/tenant-context";
 import type { CurrentUser } from "@/modules/auth/service";
 import { cashRefundsTotal, cashSalesTotal, findOpenShiftOfUser, findRegister, findShift, listRegisters, openShiftsOfStore, shiftSelect } from "./queries";
+import { recordAudit } from "@/modules/audit/service";
 import { tryEnqueueDailyReport } from "@/modules/notifications/enqueue";
 import { closeShiftSchema, openShiftSchema, shiftIdSchema } from "./schema";
 
@@ -94,7 +95,7 @@ export async function openShift(actor: CurrentUser, raw: unknown) {
     const row = await withTenant(actor.tenantId, async (tx) => {
       const register = await findRegister(tx, input.registerId, storeId);
       if (!register) throw new AppError("NOT_FOUND", "Register not found");
-      return tx.shift.create({
+      const created = await tx.shift.create({
         data: {
           tenantId: actor.tenantId,
           registerId: register.id,
@@ -103,6 +104,8 @@ export async function openShift(actor: CurrentUser, raw: unknown) {
         },
         select: shiftSelect,
       });
+      await recordAudit(tx, actor, { action: "shift.open", entity: "shift", entityId: created.id, details: { registerId: register.id, openingCash: String(input.openingCash) } });
+      return created;
     });
     return toShiftDto(row);
   } catch (e) {
@@ -133,6 +136,12 @@ export async function closeShift(actor: CurrentUser, rawId: string, raw: unknown
     });
     if (count === 0) throw new AppError("CONFLICT", "Shift already closed");
     const closed = await findShift(tx, id);
+    await recordAudit(tx, actor, {
+      action: "shift.close",
+      entity: "shift",
+      entityId: id,
+      details: { expectedCash: expected.toFixed(2), countedCash: String(input.countedCash) },
+    });
     return closed!;
   });
   // Ежедневный отчёт в очередь: один на магазин и день, ошибка очереди закрытие смены не отменяет.

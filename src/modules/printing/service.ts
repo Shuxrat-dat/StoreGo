@@ -5,6 +5,7 @@ import { translate, unitLabel } from "@/lib/i18n/messages";
 import { assertCan } from "@/lib/permissions";
 import { withTenant } from "@/lib/tenant-context";
 import type { CurrentUser } from "@/modules/auth/service";
+import { recordAuditSafe } from "@/modules/audit/service";
 import { loyaltyOfSale } from "@/modules/loyalty/service";
 import { getSale } from "@/modules/sales/service";
 import { PrinterError, sendRaw, type PrinterConfig } from "./device";
@@ -104,6 +105,8 @@ export async function printSale(actor: CurrentUser, saleId: string, raw: unknown
     openDrawer: config.drawer && hasCash && !input.copy,
   });
   await deliver(config, bytes);
+  // Копия чека журналируется (D53): кто и какой чек напечатал повторно.
+  if (input.copy) await recordAuditSafe(actor, { action: "receipt.copy", entity: "sale", entityId: sale.id, details: { number: sale.number } });
   return { ok: true, drawerOpened: config.drawer && hasCash && !input.copy };
 }
 

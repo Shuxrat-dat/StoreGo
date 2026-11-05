@@ -48,7 +48,7 @@ erDiagram
 | Sale | tenant_id, store_id, shift_id, client_uuid, number, total NUMERIC(14,2), status (COMPLETED), fiscal_status (NOT_FISCAL), created_at, created_by |
 | SaleItem | sale_id, product_id, qty, unit_price, cost_at_sale, line_total |
 | Payment | sale_id, method (CASH/CARD), amount |
-| AuditLog | tenant_id, user_id, action, entity, entity_id, details (JSON), created_at |
+| AuditLog (`audit_log`, T15) | tenant_id, user_id (составной FK на users), action, entity, entity_id (uuid, может быть пустым), details (JSONB), created_at. RLS по tenant_id; у роли приложения нет UPDATE и DELETE (только дописывание). Индексы: (tenant_id, created_at DESC) и (tenant_id, user_id, created_at DESC) |
 
 ## Ограничения и индексы
 - UNIQUE (tenant_id, client_uuid) на Sale — защита от дублей.

@@ -166,4 +166,4 @@ GET /reports/summary?from=&to= → `{revenue, cost, profit, receiptsCount}`
 GET /reports/daily?from=&to= · GET /reports/products?from=&to=
 
 ## Аудит
-GET /audit?userId=&from=&to= (OWNER, ADMIN — просмотр)
+GET /audit?userId=&action=&from=&to=&before=&limit= (OWNER, ADMIN — просмотр; кассир и кладовщик 403) → `{items: [{id, action, entity, entityId, details, createdAt, user: {id, fullName, login, role}}], nextBefore}`. `from` и `to` — дни `YYYY-MM-DD` по Ташкенту, включительно; `before` — `nextBefore` предыдущей страницы; `limit` 1–200 (по умолчанию 50); новые записи сверху. Неверный фильтр или `action` не из списка — 422. Действия: `auth.login`, `product.price`, `purchase.create`, `shift.open`, `shift.close`, `sale.create`, `refund.create`, `receipt.copy`. Запись создают сами операции в своей транзакции; записать или изменить запись через API нельзя. Страница: `/app/audit` (ru и uz-Latn).

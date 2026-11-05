@@ -3,6 +3,7 @@ import { AppError } from "@/lib/errors";
 import { assertCan, can } from "@/lib/permissions";
 import { withTenant, type TenantTx } from "@/lib/tenant-context";
 import type { CurrentUser } from "@/modules/auth/service";
+import { recordAudit } from "@/modules/audit/service";
 import { isQuantityAllowed } from "@/modules/catalog/schema";
 import { applyMovement, lockNumbering } from "@/modules/inventory/queries";
 import { applySaleLoyalty, loyaltyOfSale, type SaleLoyalty } from "@/modules/loyalty/service";
@@ -184,6 +185,12 @@ export async function createSale(actor: CurrentUser, raw: unknown) {
       const negative = await tx.stockBalance.findMany({
         where: { storeId, productId: { in: lines.map((l) => l.productId) }, qty: { lt: 0 } },
         select: { productId: true },
+      });
+      await recordAudit(tx, actor, {
+        action: "sale.create",
+        entity: "sale",
+        entityId: sale.id,
+        details: { number: sale.number, total: total.toFixed(2), itemsCount: lines.length, shiftId: input.shiftId },
       });
       const row = await tx.sale.findUniqueOrThrow({ where: { id: sale.id }, include: saleInclude });
       return { receipt: toReceipt(row, loyalty), created: true, negativeStock: negative.map((n) => n.productId) };

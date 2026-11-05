@@ -55,6 +55,7 @@ model Tenant {
   coinBoosters           CoinBooster[]
   coinBoosterProducts    CoinBoosterProduct[]
   deviceSettings         DeviceSetting[]
+  auditLog               AuditLog[]
   @@map("tenants")
 }
 
@@ -109,6 +110,7 @@ model User {
   telegramLinkCodes      TelegramLinkCode[]
   notificationOutbox     NotificationOutbox[]
   refunds                Refund[]
+  auditLog               AuditLog[]
 
   // Нужен для составного FK Session -> User (сессия того же tenant, что и пользователь).
   @@unique([id, tenantId])
@@ -833,6 +835,25 @@ model CoinBoosterProduct {
   @@id([boosterId, productId])
   @@index([tenantId, productId])
   @@map("coin_booster_products")
+}
+
+// Журнал действий (T15): только дописывается, правка и удаление запрещены роли приложения.
+model AuditLog {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  action    String
+  entity    String
+  entityId  String?  @map("entity_id") @db.Uuid
+  details   Json     @default("{}")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  user   User   @relation(fields: [userId, tenantId], references: [id, tenantId], onDelete: Restrict)
+
+  @@index([tenantId, createdAt(sort: Desc)])
+  @@index([tenantId, userId, createdAt(sort: Desc)])
+  @@map("audit_log")
 }
 
 // Настройки оборудования магазина (E1, D71): одна строка на магазин и вид устройства. Нет строки — работает .env.

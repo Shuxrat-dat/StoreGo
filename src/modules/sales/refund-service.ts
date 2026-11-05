@@ -3,6 +3,7 @@ import { AppError } from "@/lib/errors";
 import { assertCan, can } from "@/lib/permissions";
 import { withTenant, type TenantTx } from "@/lib/tenant-context";
 import type { CurrentUser } from "@/modules/auth/service";
+import { recordAudit } from "@/modules/audit/service";
 import { isQuantityAllowed } from "@/modules/catalog/schema";
 import { applyMovement, lockNumbering } from "@/modules/inventory/queries";
 import { coinsBackFor } from "@/modules/loyalty/math";
@@ -203,6 +204,12 @@ export async function createRefund(actor: CurrentUser, rawSaleId: string, raw: u
         });
       }
 
+      await recordAudit(tx, actor, {
+        action: "refund.create",
+        entity: "refund",
+        entityId: refund.id,
+        details: { number: refund.number, saleId, total: total.toFixed(2), reason: input.reason },
+      });
       const row = await tx.refund.findUniqueOrThrow({ where: { id: refund.id }, include: refundInclude });
       return { refund: toRefundDto(row), created: true, loyalty };
     });

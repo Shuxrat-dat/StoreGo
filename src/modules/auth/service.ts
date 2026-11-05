@@ -2,6 +2,7 @@ import { registrationOpen } from "@/lib/registration";
 import { createHash, randomBytes } from "node:crypto";
 import { hash, verify } from "@node-rs/argon2";
 import { AppError } from "@/lib/errors";
+import { recordAuditSafe } from "@/modules/audit/service";
 import type { Role } from "@/lib/permissions";
 import {
   createSession,
@@ -95,7 +96,9 @@ export async function login(raw: unknown): Promise<AuthResult> {
   await resetFailedLogins(input.login);
   const { token, expiresAt } = await startSession(user.user_id, user.tenant_id);
   // Полные данные (включая название магазина) отдаёт проверка сессии.
-  return { token, expiresAt, user: await getCurrentUser(token) };
+  const current = await getCurrentUser(token);
+  await recordAuditSafe(current, { action: "auth.login", entity: "user", entityId: current.id });
+  return { token, expiresAt, user: current };
 }
 
 export async function logout(token: string | undefined): Promise<void> {

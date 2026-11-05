@@ -1,0 +1,26 @@
+import { z } from "zod";
+
+// Действия журнала (T15). Список закрытый: новое действие добавляется здесь и в подписях интерфейса.
+export const AUDIT_ACTIONS = [
+  "auth.login",
+  "product.price",
+  "purchase.create",
+  "shift.open",
+  "shift.close",
+  "sale.create",
+  "refund.create",
+  "receipt.copy",
+] as const;
+
+export type AuditAction = (typeof AUDIT_ACTIONS)[number];
+
+const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
+export const listAuditSchema = z.object({
+  userId: z.uuid().optional(),
+  action: z.enum(AUDIT_ACTIONS).optional(),
+  from: date.optional(), // день по времени Ташкента, включительно
+  to: date.optional(), // день по времени Ташкента, включительно
+  before: z.iso.datetime({ offset: true }).optional(), // следующая страница: записи старше этой даты
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+});
