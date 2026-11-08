@@ -16,8 +16,8 @@ const DAY_MINUTES = 1440;
 // morning — утренняя сводка за вчера в 09:00 (Ташкент); включена по умолчанию, не зависит от режима вечернего отчёта.
 export type ReportSettings = { types: ReportType[]; mode: ScheduleMode; minutes: number; weeklyDay: number; morning: boolean };
 
-// Утреннюю сводку с деньгами получают владелец и администратор (кладовщику она будет нужна с закупкой, этап 3b).
-export const canReceiveMorning = (role: string): boolean => role === "OWNER" || role === "ADMIN";
+// Утреннюю сводку и закупку получают владелец и администратор; кладовщик (с разрешением владельца) — только закупку без денег.
+export const canReceiveMorning = (role: string): boolean => role === "OWNER" || role === "ADMIN" || role === "STOREKEEPER";
 
 // По умолчанию: продажи, оплаты, возвраты, топ товаров, мало товара; ежедневно в 22:00; недельный отчёт — в воскресенье (7).
 // Сводка по кассирам и прибыль включаются вручную.

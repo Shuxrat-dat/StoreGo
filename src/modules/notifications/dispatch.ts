@@ -1,6 +1,6 @@
 import type { Locale } from "@/lib/i18n/config";
 import { withTenant } from "@/lib/tenant-context";
-import { renderMorningForRole } from "./morning";
+import { renderMorningBuy, renderMorningForRole, type BuySnapshot } from "./morning";
 import { claimDue } from "./queries";
 import { renderReportForRole, type DailyReportSnapshot } from "./report";
 import { normalizeTypes } from "./settings";
@@ -48,7 +48,9 @@ async function processOne(client: TelegramClient, tenantId: string, outboxId: st
   const text =
     o.report.kind === "MORNING"
       ? renderMorningForRole({ snapshot, role: o.user.role, locale })
-      : renderReportForRole({ snapshot, role: o.user.role, locale, types: normalizeTypes(recipient.reportTypes, o.user.role) });
+      : o.report.kind === "MORNING_BUY"
+        ? renderMorningBuy({ snapshot: o.report.snapshot as unknown as BuySnapshot, role: o.user.role, locale })
+        : renderReportForRole({ snapshot, role: o.user.role, locale, types: normalizeTypes(recipient.reportTypes, o.user.role) });
   if (text === null) {
     await cancel("nothing to report");
     return "cancelled";

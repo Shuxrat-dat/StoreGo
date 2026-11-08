@@ -26,6 +26,15 @@ export type CashierRow = { userId: string; name: string; salesCount: number; rev
 // open — смена ещё идёт (команда /smena): closedAt тогда время снимка, а не закрытия.
 export type ShiftInfo = { id: string; openedAt: string; closedAt: string; cashier: string; open?: true; expectedCash?: string; countedCash?: string };
 
+// Товары без движения: всего, самые «тяжёлые» по деньгам (до DORMANT_SHOWN), сумма остатков по средней себестоимости
+// и число товаров без известной себестоимости (в сумму не входят).
+export type DormantInfo = {
+  count: number;
+  items: { productId: string; name: string; unitCode: string; qty: string }[];
+  frozen: string;
+  frozenUnknown: number;
+};
+
 export type DailyReportSnapshot = {
   version: 1 | 2;
   storeName: string;
@@ -54,6 +63,9 @@ export type DailyReportSnapshot = {
   profit?: string;
   // Утренняя сводка: тот же день недели неделей раньше (для сравнения). Есть только в снимках вида MORNING.
   prevWeek?: { date: string; salesCount: number; revenue: string };
+  // Утренняя сводка: топ-5 товаров по прибыли за день (без товаров с неизвестной себестоимостью) и товары без движения 30+ дней.
+  topProfit?: { productId: string; name: string; unitCode: string; qty: string; profit: string }[];
+  dormant?: DormantInfo;
   lowStock: LowStockItem[];
 };
 

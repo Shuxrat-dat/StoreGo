@@ -1549,24 +1549,58 @@ describe("отчёты по расписанию (этап 3)", () => {
     await db.query("TRUNCATE notification_outbox, daily_reports CASCADE"); // отчёт закрытия смены не нужен
   };
 
-  it("утренняя сводка в 09:00: вчерашний день, средний чек, сравнение с прошлой неделей; прибыль только владельцу; дублей нет", async () => {
+  // «Лежачий» товар: Сахар, остаток 5 по цене прихода 200, последнее движение 40 дней назад.
+  const addDormantSugar = async () => {
+    const sugar = await createProduct(owner.cookie, "Сахар");
+    expect((await call(purchasesPost, "POST", "/api/v1/purchases", owner.cookie, { items: [{ productId: sugar, qty: "5", unitCost: "200" }] })).status).toBe(201);
+    await db.query("UPDATE stock_movements SET created_at = created_at - interval '40 days' WHERE product_id = $1", [sugar]);
+  };
+  const textsOf = (fake: FakeTelegram, chatId: string) => fake.sent.filter((m) => m.chatId === chatId).map((m) => m.text);
+
+  it("утренняя сводка и закупка в 09:00: вчерашний день, средний чек, сравнение, топ по прибыли, «лежачие» товары; деньги по ролям; дублей нет", async () => {
     await yesterdayAndLastWeek();
+    await addDormantSugar();
     const admin = await makeUser(owner.tenantId, "ADMIN");
     await link(owner.tenantId, owner.userId, 9101, true, "SHIFT_CLOSE", true);
     await link(owner.tenantId, admin.userId, 9102, true, "SHIFT_CLOSE", true);
 
     expect(await runScheduledReports(clock("08:59"))).toMatchObject({ candidates: 2, due: 0, queued: 0 });
-    expect(await runScheduledReports(clock("09:00"))).toMatchObject({ due: 2, queued: 2, errors: 0 });
-    expect(await runScheduledReports(clock("09:30"))).toMatchObject({ due: 2, queued: 0 }); // повторный проход дублей не даёт
+    expect(await runScheduledReports(clock("09:00"))).toMatchObject({ due: 4, queued: 4, errors: 0 }); // у каждого сводка и закупка
+    expect(await runScheduledReports(clock("09:30"))).toMatchObject({ due: 4, queued: 0 }); // повторный проход дублей не даёт
     const yesterday = new Date(`${today()}T00:00:00Z`);
     yesterday.setUTCDate(yesterday.getUTCDate() - 1);
-    expect(await kinds()).toEqual([expect.objectContaining({ kind: "MORNING", slot_minutes: 540, d: yesterday.toISOString().slice(0, 10) })]);
+    expect(await kinds()).toEqual([
+      expect.objectContaining({ kind: "MORNING", slot_minutes: 540, d: yesterday.toISOString().slice(0, 10) }),
+      expect.objectContaining({ kind: "MORNING_BUY", slot_minutes: 540, d: yesterday.toISOString().slice(0, 10) }),
+    ]);
 
     const fake = new FakeTelegram();
     await dispatchDue(fake);
-    const byChat = Object.fromEntries(fake.sent.map((m) => [m.chatId, m.text]));
-    expect(Object.keys(byChat).sort()).toEqual(["9101", "9102"]);
-    const ownerText = byChat["9101"];
+    expect(fake.sent).toHaveLength(4);
+    const ownerTexts = textsOf(fake, "9101");
+    const adminTexts = textsOf(fake, "9102");
+    const ownerText = ownerTexts.find((t) => t.includes("Итоги вчера"))!;
+    const adminSummary = adminTexts.find((t) => t.includes("Итоги вчера"))!;
+
+    // Закупка вторым сообщением: владельцу со стоимостью, администратору без неё.
+    const ownerBuy = ownerTexts.find((t) => t.includes("Закупка ·"))!;
+    const adminBuy = adminTexts.find((t) => t.includes("Закупка ·"))!;
+    expect(ownerBuy).toContain("⚠️ Молоко: купить 43 шт");
+    expect(ownerBuy).toContain(`≈ 4${NBSP}300${NBSP}сум`);
+    expect(adminBuy).toContain("Молоко: купить 43 шт");
+    expect(adminBuy).not.toContain("≈");
+    expect(adminBuy).not.toContain("Примерно на");
+
+    // Топ по прибыли и «лежачие» товары.
+    expect(ownerText).toContain("Топ-5 по прибыли:");
+    expect(ownerText).toContain(`1. Молоко — 1 шт · прибыль 14${NBSP}900${NBSP}сум`);
+    expect(ownerText).toContain("Без движения 30+ дней (1):");
+    expect(ownerText).toContain("Сахар — 5 шт");
+    expect(ownerText).toContain(`Заморожено в остатках: 1${NBSP}000${NBSP}сум`);
+    expect(adminSummary).toContain("Сахар — 5 шт"); // список администратору виден,
+    expect(adminSummary).not.toContain("Заморожено"); // а закупочные деньги и топ по прибыли — нет
+    expect(adminSummary).not.toContain("Топ-5");
+
     expect(ownerText).toContain("Итоги вчера");
     expect(ownerText).toContain(`Выручка: 15${NBSP}000${NBSP}сум`);
     expect(ownerText).toContain(`Чеков: 1 · средний чек: 15${NBSP}000${NBSP}сум`);
@@ -1575,9 +1609,30 @@ describe("отчёты по расписанию (этап 3)", () => {
     expect(ownerText).toContain(`Прибыль: 14${NBSP}900${NBSP}сум · маржа 99,3%`);
     expect(ownerText).toContain(`Карта (по данным кассы): 15${NBSP}000${NBSP}сум`);
     // Администратор: те же продажи, но без прибыли и маржи (D19).
-    expect(byChat["9102"]).toContain(`Выручка: 15${NBSP}000${NBSP}сум`);
-    expect(byChat["9102"]).not.toContain("Прибыль");
-    expect(byChat["9102"]).not.toContain("маржа");
+    expect(adminSummary).toContain(`Выручка: 15${NBSP}000${NBSP}сум`);
+    expect(adminSummary).not.toContain("Прибыль");
+    expect(adminSummary).not.toContain("маржа");
+  });
+
+  it("топ по прибыли: товар с неизвестной себестоимостью не попадает, прибыль всей сводки скрыта", async () => {
+    const bread = await createProduct(owner.cookie, "Хлеб"); // без прихода: себестоимость неизвестна
+    const milk = await createProduct(owner.cookie, "Молоко");
+    await receive(owner.cookie, milk, "20");
+    const shiftId = await openShift(owner.cookie);
+    await sell(owner.cookie, shiftId, bread, "1", "CASH");
+    await sell(owner.cookie, shiftId, milk, "1", "CARD");
+    expect((await closeShift(owner.cookie, shiftId, "15000")).status).toBe(200);
+    await db.query("UPDATE sales SET created_at = created_at - interval '1 day'");
+    await db.query("TRUNCATE notification_outbox, daily_reports CASCADE");
+    await link(owner.tenantId, owner.userId, 9109, true, "SHIFT_CLOSE", true);
+
+    await runScheduledReports(clock("09:00"));
+    const fake = new FakeTelegram();
+    await dispatchDue(fake);
+    const summary = textsOf(fake, "9109").find((t) => t.includes("Итоги вчера"))!;
+    expect(summary).toContain(`1. Молоко — 1 шт · прибыль 14${NBSP}900${NBSP}сум`);
+    expect(summary).not.toContain("Хлеб");
+    expect(summary).not.toContain("Прибыль:"); // как и в остальных отчётах: при неизвестной себестоимости прибыль скрыта целиком
   });
 
   it("утренняя сводка на узбекском; вечерний отчёт и сводка независимы", async () => {
@@ -1585,9 +1640,9 @@ describe("отчёты по расписанию (этап 3)", () => {
     await link(owner.tenantId, owner.userId, 9103, true, "DAILY", true);
     await db.query("UPDATE notification_recipients SET locale = 'uz-Latn' WHERE user_id = $1", [owner.userId]);
 
-    expect(await runScheduledReports(clock("09:00"))).toMatchObject({ due: 1, queued: 1 }); // вечерний DAILY в 22:00 ещё не пора
-    expect(await runScheduledReports(clock("22:00"))).toMatchObject({ due: 2, queued: 1 }); // сводка уже есть, добавился вечерний
-    expect((await kinds()).map((k) => k.kind).sort()).toEqual(["DAILY", "MORNING"]);
+    expect(await runScheduledReports(clock("09:00"))).toMatchObject({ due: 2, queued: 2 }); // сводка и закупка; вечерний DAILY в 22:00 ещё не пора
+    expect(await runScheduledReports(clock("22:00"))).toMatchObject({ due: 3, queued: 1 }); // утренние уже есть, добавился вечерний
+    expect((await kinds()).map((k) => k.kind).sort()).toEqual(["DAILY", "MORNING", "MORNING_BUY"]);
 
     const fake = new FakeTelegram();
     await dispatchDue(fake);
@@ -1595,30 +1650,35 @@ describe("отчёты по расписанию (этап 3)", () => {
     expect(morning.text).toContain("Tushum:");
     expect(morning.text).toContain("o‘rtacha chek");
     expect(morning.text).toContain("marja");
-    expect(fake.sent).toHaveLength(2);
+    expect(fake.sent.find((m) => m.text.includes("Xarid ·"))!.text).toContain("Молоко: 43 dona olish kerak");
+    expect(fake.sent).toHaveLength(3);
   });
 
   it("за вчера не было ни продаж, ни возвратов: сообщение не отправляется (отменяется), пустых нет", async () => {
     await link(owner.tenantId, owner.userId, 9104, true, "SHIFT_CLOSE", true);
-    expect(await runScheduledReports(clock("09:00"))).toMatchObject({ queued: 1 });
+    expect(await runScheduledReports(clock("09:00"))).toMatchObject({ queued: 2 }); // сводка и закупка
     const fake = new FakeTelegram();
-    expect(await dispatchDue(fake)).toMatchObject({ sent: 0, cancelled: 1 });
+    expect(await dispatchDue(fake)).toMatchObject({ sent: 0, cancelled: 2 }); // ни продаж, ни закупать нечего
     expect(fake.sent).toHaveLength(0);
-    expect((await outbox())[0]).toMatchObject({ status: "CANCELLED", last_error: "nothing to report" });
+    for (const o of await outbox()) expect(o).toMatchObject({ status: "CANCELLED", last_error: "nothing to report" });
   });
 
-  it("выключатель: без утренней сводки и без вечернего режима получателя в планировщике нет; кладовщик сводку не получает", async () => {
+  it("выключатель: без утреннего включения и без вечернего режима получателя в планировщике нет; кладовщик получает только закупку без денег", async () => {
     await yesterdayAndLastWeek();
     const keeper = await makeUser(owner.tenantId, "STOREKEEPER");
     await link(owner.tenantId, owner.userId, 9105, true, "SHIFT_CLOSE", false);
     await link(owner.tenantId, keeper.userId, 9106, true, "SHIFT_CLOSE", true);
-    expect(await runScheduledReports(clock("09:00"))).toMatchObject({ candidates: 1, due: 1, queued: 1 }); // только кладовщик с включённой сводкой
+    expect(await runScheduledReports(clock("09:00"))).toMatchObject({ candidates: 1, due: 1, queued: 1 }); // только кладовщик, и только закупка
+    expect((await kinds()).map((k) => k.kind)).toEqual(["MORNING_BUY"]);
     const fake = new FakeTelegram();
-    expect(await dispatchDue(fake)).toMatchObject({ sent: 0, cancelled: 1 }); // роль без права на деньги: отправлять нечего
-    expect(fake.sent).toHaveLength(0);
+    expect(await dispatchDue(fake)).toMatchObject({ sent: 1, cancelled: 0 });
+    expect(fake.sent[0].chatId).toBe("9106");
+    expect(fake.sent[0].text).toContain("Молоко: купить 43 шт");
+    expect(fake.sent[0].text).not.toContain("≈");
+    expect(fake.sent[0].text).not.toContain("Итоги вчера");
   });
 
-  it("/sozlamalar: строка и кнопка утренней сводки у владельца и администратора, нажатие переключает и сохраняет; кладовщику не показывается", async () => {
+  it("/sozlamalar: строка и кнопка утренней сводки и закупки, нажатие переключает и сохраняет; только для своей привязки и своего чата", async () => {
     const keeper = await makeUser(owner.tenantId, "STOREKEEPER");
     await link(owner.tenantId, owner.userId, 9107, true, "SHIFT_CLOSE", true);
     await link(owner.tenantId, keeper.userId, 9108, true, "SHIFT_CLOSE", true);
@@ -1628,21 +1688,21 @@ describe("отчёты по расписанию (этап 3)", () => {
 
     const fake = new FakeTelegram();
     await handleCommand(fake, msg("/sozlamalar", "9107"));
-    expect(fake.sent[0].text).toContain("Утренняя сводка (09:00): включена");
+    expect(fake.sent[0].text).toContain("Утренняя сводка и закупка (09:00): включена");
     const buttons = fake.sent[0].buttons!.flat().map((b) => b.data);
     expect(buttons).toContain(`set:o:1:${owner.userId}`);
 
     await handleUpdate(fake, press(`set:o:1:${owner.userId}`, "9107"));
     expect(await morning(owner.userId)).toBe(false);
-    expect(fake.edited[0].text).toContain("Утренняя сводка (09:00): выключена");
+    expect(fake.edited[0].text).toContain("Утренняя сводка и закупка (09:00): выключена");
     await handleUpdate(fake, press(`set:o:1:${owner.userId}`, "9107"));
     expect(await morning(owner.userId)).toBe(true);
 
-    // Кладовщику строки нет, а поддельное нажатие ничего не меняет.
+    // Кладовщик тоже видит выключатель (он управляет закупкой) и меняет его у себя.
     await handleCommand(fake, msg("/sozlamalar", "9108"));
-    expect(fake.sent[1].text).not.toContain("Утренняя сводка");
+    expect(fake.sent[1].text).toContain("Утренняя сводка и закупка (09:00): включена");
     await handleUpdate(fake, press(`set:o:1:${keeper.userId}`, "9108"));
-    expect(await morning(keeper.userId)).toBe(true);
+    expect(await morning(keeper.userId)).toBe(false);
     // Чужой чат не может переключить чужую привязку.
     await handleUpdate(fake, press(`set:o:1:${owner.userId}`, "9108"));
     expect(await morning(owner.userId)).toBe(true);

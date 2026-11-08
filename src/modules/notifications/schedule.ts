@@ -1,7 +1,8 @@
 import type { Prisma } from "@/generated/prisma/client";
 import { withTenant } from "@/lib/tenant-context";
 import { scheduleCandidates, type ScheduleCandidate } from "./queries";
-import { buildMorningSnapshot } from "./morning";
+import { WINDOW_DAYS } from "@/modules/inventory/forecast";
+import { buildBuySnapshot, buildMorningSnapshot } from "./morning";
 import { buildSnapshot } from "./report";
 import { sanitizeError } from "./telegram";
 
@@ -15,7 +16,7 @@ const TZ = "Asia/Tashkent";
 export const TODAY_FROM_MINUTES = 12 * 60;
 export const WEEK_DAYS = 7;
 
-export type SlotKind = "DAILY" | "WEEKLY" | "MORNING";
+export type SlotKind = "DAILY" | "WEEKLY" | "MORNING" | "MORNING_BUY";
 
 // Утренняя сводка уходит в 09:00 по Ташкенту, как и вечерние отчёты, — в течение календарного дня после этого времени.
 export const MORNING_MINUTES = 9 * 60;
@@ -65,12 +66,18 @@ export function dueSlot(now: Date, s: { mode: string; minutes: number; weeklyDay
   };
 }
 
-// Пора ли присылать утреннюю сводку: после 09:00 по Ташкенту, за вчерашний день.
-export function dueMorning(now: Date): Slot | null {
+// Пора ли присылать утреннюю сводку (MORNING) или закупку (MORNING_BUY): после 09:00 по Ташкенту, за вчерашний день.
+export function dueMorning(now: Date, kind: "MORNING" | "MORNING_BUY" = "MORNING"): Slot | null {
   const clock = tashkentClock(now);
   if (clock.minutes < MORNING_MINUTES) return null;
   const reportDay = addDays(clock.date, -1);
-  return { kind: "MORNING", reportDay, periodStart: reportDay, slotMinutes: MORNING_MINUTES };
+  return { kind, reportDay, periodStart: reportDay, slotMinutes: MORNING_MINUTES };
+}
+
+// Какие утренние сообщения получает роль: владелец и администратор — сводку и закупку, кладовщик — только закупку (без денег).
+export function morningSlots(now: Date, role: string): Slot[] {
+  const slots = [role === "STOREKEEPER" ? null : dueMorning(now, "MORNING"), dueMorning(now, "MORNING_BUY")];
+  return slots.filter((s): s is Slot => s !== null);
 }
 
 const atMidnightUtc = (isoDate: string) => new Date(`${isoDate}T00:00:00.000Z`);
@@ -91,10 +98,13 @@ export async function queueScheduledReport(c: ScheduleCandidate, slot: Slot, now
     const key = { storeId: c.storeId, reportDate, kind: slot.kind, slotMinutes: slot.slotMinutes };
     let report = await tx.dailyReport.findFirst({ where: key, select: { id: true } });
     if (!report) {
+      const base = { storeId: c.storeId, storeName: c.storeName, reportDate: slot.reportDay, now };
       const snapshot =
         slot.kind === "MORNING"
-          ? await buildMorningSnapshot(tx, { storeId: c.storeId, storeName: c.storeName, reportDate: slot.reportDay, prevDate: addDays(slot.reportDay, -7), now })
-          : await buildSnapshot(tx, { storeId: c.storeId, storeName: c.storeName, reportDate: slot.reportDay, periodStart: slot.periodStart, now });
+          ? await buildMorningSnapshot(tx, { ...base, prevDate: addDays(slot.reportDay, -7) })
+          : slot.kind === "MORNING_BUY"
+            ? await buildBuySnapshot(tx, { ...base, from: addDays(slot.reportDay, -(WINDOW_DAYS - 1)) })
+            : await buildSnapshot(tx, { ...base, periodStart: slot.periodStart });
       await tx.dailyReport.createMany({
         data: [
           {
@@ -124,7 +134,7 @@ export async function runScheduledReports(now: Date = new Date()): Promise<Sched
   const summary: ScheduleSummary = { candidates: candidates.length, due: 0, queued: 0, errors: 0 };
   for (const c of candidates) {
     // Вечерний отчёт (DAILY / WEEKLY) и утренняя сводка независимы: получатель может иметь любую их комбинацию.
-    const slots = [dueSlot(now, { mode: c.mode, minutes: c.sendMinutes, weeklyDay: c.weeklyDay }), c.morning ? dueMorning(now) : null];
+    const slots = [dueSlot(now, { mode: c.mode, minutes: c.sendMinutes, weeklyDay: c.weeklyDay }), ...(c.morning ? morningSlots(now, c.role) : [])];
     for (const slot of slots) {
       if (!slot) continue;
       summary.due++;
