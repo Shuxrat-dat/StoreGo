@@ -1,5 +1,6 @@
 import type { Locale } from "@/lib/i18n/config";
 import { withTenant } from "@/lib/tenant-context";
+import { renderMorningForRole } from "./morning";
 import { claimDue } from "./queries";
 import { renderReportForRole, type DailyReportSnapshot } from "./report";
 import { normalizeTypes } from "./settings";
@@ -22,7 +23,7 @@ async function processOne(client: TelegramClient, tenantId: string, outboxId: st
   const job = await withTenant(tenantId, async (tx) => {
     const o = await tx.notificationOutbox.findUnique({
       where: { id: outboxId },
-      select: { id: true, status: true, attempts: true, userId: true, report: { select: { snapshot: true } }, user: { select: { role: true, isActive: true } } },
+      select: { id: true, status: true, attempts: true, userId: true, report: { select: { snapshot: true, kind: true } }, user: { select: { role: true, isActive: true } } },
     });
     if (!o || o.status !== "SENDING") return null;
     const recipient = await tx.notificationRecipient.findUnique({ where: { userId: o.userId } });
@@ -41,12 +42,13 @@ async function processOne(client: TelegramClient, tenantId: string, outboxId: st
     await cancel("recipient is not eligible");
     return "cancelled";
   }
-  const text = renderReportForRole({
-    snapshot: o.report.snapshot as unknown as DailyReportSnapshot,
-    role: o.user.role,
-    locale: recipient.locale as Locale,
-    types: normalizeTypes(recipient.reportTypes, o.user.role),
-  });
+  const snapshot = o.report.snapshot as unknown as DailyReportSnapshot;
+  const locale = recipient.locale as Locale;
+  // Утренняя сводка (MORNING) собирается по своим правилам и не зависит от блоков вечернего отчёта.
+  const text =
+    o.report.kind === "MORNING"
+      ? renderMorningForRole({ snapshot, role: o.user.role, locale })
+      : renderReportForRole({ snapshot, role: o.user.role, locale, types: normalizeTypes(recipient.reportTypes, o.user.role) });
   if (text === null) {
     await cancel("nothing to report");
     return "cancelled";

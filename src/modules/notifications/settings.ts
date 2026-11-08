@@ -13,11 +13,15 @@ export type ScheduleMode = (typeof SCHEDULE_MODES)[number];
 export const TIME_STEP_MINUTES = 5;
 const DAY_MINUTES = 1440;
 
-export type ReportSettings = { types: ReportType[]; mode: ScheduleMode; minutes: number; weeklyDay: number };
+// morning — утренняя сводка за вчера в 09:00 (Ташкент); включена по умолчанию, не зависит от режима вечернего отчёта.
+export type ReportSettings = { types: ReportType[]; mode: ScheduleMode; minutes: number; weeklyDay: number; morning: boolean };
+
+// Утреннюю сводку с деньгами получают владелец и администратор (кладовщику она будет нужна с закупкой, этап 3b).
+export const canReceiveMorning = (role: string): boolean => role === "OWNER" || role === "ADMIN";
 
 // По умолчанию: продажи, оплаты, возвраты, топ товаров, мало товара; ежедневно в 22:00; недельный отчёт — в воскресенье (7).
 // Сводка по кассирам и прибыль включаются вручную.
-export const DEFAULT_SETTINGS: ReportSettings = { types: ["sales", "payments", "refunds", "top_products", "low_stock"], mode: "DAILY", minutes: 22 * 60, weeklyDay: 7 };
+export const DEFAULT_SETTINGS: ReportSettings = { types: ["sales", "payments", "refunds", "top_products", "low_stock"], mode: "DAILY", minutes: 22 * 60, weeklyDay: 7, morning: true };
 
 // Что можно менять: каждое поле необязательно, лишних полей нет.
 export const reportSettingsSchema = z
@@ -32,6 +36,7 @@ export const reportSettingsSchema = z
       .refine((m) => m % TIME_STEP_MINUTES === 0, "Time must be a multiple of 5 minutes")
       .optional(),
     weeklyDay: z.number().int().min(1).max(7).optional(),
+    morning: z.boolean().optional(),
   })
   .strict();
 export type ReportSettingsInput = z.infer<typeof reportSettingsSchema>;
@@ -82,12 +87,16 @@ export function parseTime(text: string): number | null {
 }
 
 // Из строки базы: неизвестные значения заменяются значениями по умолчанию.
-export function settingsFromRow(row: { reportTypes: readonly string[]; scheduleMode: string; sendMinutes: number; weeklyDay: number }, role: string): ReportSettings {
+export function settingsFromRow(
+  row: { reportTypes: readonly string[]; scheduleMode: string; sendMinutes: number; weeklyDay: number; morningEnabled?: boolean },
+  role: string,
+): ReportSettings {
   const mode = (SCHEDULE_MODES as readonly string[]).includes(row.scheduleMode) ? (row.scheduleMode as ScheduleMode) : DEFAULT_SETTINGS.mode;
   return {
     types: normalizeTypes(row.reportTypes, role),
     mode,
     minutes: row.sendMinutes >= 0 && row.sendMinutes < DAY_MINUTES ? row.sendMinutes : DEFAULT_SETTINGS.minutes,
     weeklyDay: row.weeklyDay >= 1 && row.weeklyDay <= 7 ? row.weeklyDay : DEFAULT_SETTINGS.weeklyDay,
+    morning: row.morningEnabled ?? DEFAULT_SETTINGS.morning,
   };
 }

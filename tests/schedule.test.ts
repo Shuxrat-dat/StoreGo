@@ -1,4 +1,4 @@
-import { addDays, dueSlot, tashkentClock } from "@/modules/notifications/schedule";
+import { addDays, dueMorning, dueSlot, MORNING_MINUTES, tashkentClock } from "@/modules/notifications/schedule";
 
 // Ташкент — UTC+5 круглый год. Запись «+05:00» в тестах — время по Ташкенту.
 const at = (iso: string) => new Date(`${iso}+05:00`);
@@ -18,6 +18,19 @@ describe("часы Ташкента", () => {
     expect(addDays("2028-02-28", 1)).toBe("2028-02-29");
     expect(addDays("2026-10-25", -6)).toBe("2026-10-19");
     expect(addDays("2026-10-22", 0)).toBe("2026-10-22");
+  });
+});
+
+describe("утренняя сводка: когда пора", () => {
+  it("с 09:00 по Ташкенту и до конца суток, всегда за вчерашний день; раньше — нет", () => {
+    expect(MORNING_MINUTES).toBe(540);
+    expect(dueMorning(at("2026-10-22T08:59"))).toBeNull();
+    const slot = { kind: "MORNING", reportDay: "2026-10-21", periodStart: "2026-10-21", slotMinutes: 540 };
+    expect(dueMorning(at("2026-10-22T09:00"))).toEqual(slot);
+    expect(dueMorning(at("2026-10-22T23:59"))).toEqual(slot);
+    // Граница месяца и часовой пояс: 20:00 UTC уже следующий день в Ташкенте.
+    expect(dueMorning(new Date("2026-10-31T19:30:00Z"))).toBeNull(); // 00:30 по Ташкенту, 01.11
+    expect(dueMorning(new Date("2026-11-01T04:00:00Z"))).toMatchObject({ reportDay: "2026-10-31" }); // 09:00 по Ташкенту, 01.11
   });
 });
 

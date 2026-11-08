@@ -570,6 +570,8 @@ model NotificationRecipient {
   scheduleMode String   @default("DAILY") @map("schedule_mode")
   sendMinutes  Int      @default(1320) @map("send_minutes") @db.SmallInt
   weeklyDay    Int      @default(7) @map("weekly_day") @db.SmallInt
+  // Утренняя сводка за вчера в 09:00 (Ташкент), не зависит от режима вечернего отчёта. По умолчанию включена.
+  morningEnabled Boolean @default(true) @map("morning_enabled")
   linkedAt  DateTime? @map("linked_at") @db.Timestamptz(3)
   createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)

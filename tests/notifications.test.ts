@@ -107,11 +107,13 @@ async function makeUser(tenantId: string, role: "ADMIN" | "STOREKEEPER" | "CASHI
 }
 
 // По умолчанию режим «после закрытия смены»: так работали тесты T22; режимы по расписанию проверяются отдельно.
-async function link(tenantId: string, userId: string, chatId: number, enabled = true, mode: "DAILY" | "WEEKLY" | "SHIFT_CLOSE" = "SHIFT_CLOSE") {
+// Утренняя сводка по умолчанию в тестах выключена (morning = false): старые проверки расписания и очереди её не ждут;
+// её проверяют отдельные тесты, включая morning = true.
+async function link(tenantId: string, userId: string, chatId: number, enabled = true, mode: "DAILY" | "WEEKLY" | "SHIFT_CLOSE" = "SHIFT_CLOSE", morning = false) {
   await db.query(
-    `INSERT INTO notification_recipients (tenant_id, user_id, chat_id, linked_at, enabled, schedule_mode, updated_at) VALUES ($1, $2, $3, now(), $4, $5, now())
-     ON CONFLICT (user_id) DO UPDATE SET chat_id = EXCLUDED.chat_id, enabled = EXCLUDED.enabled, schedule_mode = EXCLUDED.schedule_mode`,
-    [tenantId, userId, chatId, enabled, mode],
+    `INSERT INTO notification_recipients (tenant_id, user_id, chat_id, linked_at, enabled, schedule_mode, morning_enabled, updated_at) VALUES ($1, $2, $3, now(), $4, $5, $6, now())
+     ON CONFLICT (user_id) DO UPDATE SET chat_id = EXCLUDED.chat_id, enabled = EXCLUDED.enabled, schedule_mode = EXCLUDED.schedule_mode, morning_enabled = EXCLUDED.morning_enabled`,
+    [tenantId, userId, chatId, enabled, mode, morning],
   );
 }
 
@@ -1384,25 +1386,35 @@ describe("настройки отчётов (этап 2): API", () => {
   const myState = async (cookie: string) => (await (await call(stateGet, "GET", "/api/v1/notifications", cookie)).json()).me;
 
   it("по умолчанию: основные блоки и топ товаров, ежедневно в 22:00, воскресенье", async () => {
-    expect((await myState(owner.cookie)).settings).toEqual({ types: ["sales", "payments", "refunds", "top_products", "low_stock"], mode: "DAILY", minutes: 1320, weeklyDay: 7 });
+    expect((await myState(owner.cookie)).settings).toEqual({ types: ["sales", "payments", "refunds", "top_products", "low_stock"], mode: "DAILY", minutes: 1320, weeklyDay: 7, morning: true });
   });
 
   it("владелец меняет свои настройки; значения сохраняются в БД и возвращаются", async () => {
     const res = await patch(owner.cookie, owner.userId, { settings: { types: ["payments", "sales"], mode: "WEEKLY", minutes: 570, weeklyDay: 1 } });
     expect(res.status).toBe(200);
-    expect((await res.json()).settings).toEqual({ types: ["sales", "payments"], mode: "WEEKLY", minutes: 570, weeklyDay: 1 });
+    expect((await res.json()).settings).toEqual({ types: ["sales", "payments"], mode: "WEEKLY", minutes: 570, weeklyDay: 1, morning: true });
     const row = (await db.query("SELECT report_types, schedule_mode, send_minutes, weekly_day FROM notification_recipients WHERE user_id = $1", [owner.userId])).rows[0];
     expect(row).toEqual({ report_types: ["sales", "payments"], schedule_mode: "WEEKLY", send_minutes: 570, weekly_day: 1 });
     // Частичное изменение не сбрасывает остальное.
-    expect((await (await patch(owner.cookie, owner.userId, { settings: { minutes: 600 } })).json()).settings).toEqual({ types: ["sales", "payments"], mode: "WEEKLY", minutes: 600, weeklyDay: 1 });
+    expect((await (await patch(owner.cookie, owner.userId, { settings: { minutes: 600 } })).json()).settings).toEqual({ types: ["sales", "payments"], mode: "WEEKLY", minutes: 600, weeklyDay: 1, morning: true });
     expect((await myState(owner.cookie)).settings.minutes).toBe(600);
   });
 
   it("неверные значения отклоняются, ничего не меняется", async () => {
-    for (const settings of [{ types: [] }, { types: ["zzz"] }, { mode: "HOURLY" }, { minutes: 1337 }, { minutes: 1440 }, { weeklyDay: 9 }, { extra: 1 }]) {
+    for (const settings of [{ types: [] }, { types: ["zzz"] }, { mode: "HOURLY" }, { minutes: 1337 }, { minutes: 1440 }, { weeklyDay: 9 }, { morning: "yes" }, { extra: 1 }]) {
       expect((await patch(owner.cookie, owner.userId, { settings })).status).toBe(422);
     }
     expect((await myState(owner.cookie)).settings.minutes).toBe(1320);
+    expect((await myState(owner.cookie)).settings.morning).toBe(true);
+  });
+
+  it("утренняя сводка: выключатель через API сохраняется в БД и не сбрасывает остальные настройки", async () => {
+    const res = await patch(owner.cookie, owner.userId, { settings: { morning: false } });
+    expect(res.status).toBe(200);
+    expect((await res.json()).settings).toMatchObject({ morning: false, mode: "DAILY", minutes: 1320 });
+    expect((await db.query("SELECT morning_enabled FROM notification_recipients WHERE user_id = $1", [owner.userId])).rows[0].morning_enabled).toBe(false);
+    expect((await myState(owner.cookie)).settings.morning).toBe(false);
+    expect((await (await patch(owner.cookie, owner.userId, { settings: { minutes: 600 } })).json()).settings).toMatchObject({ morning: false, minutes: 600 });
   });
 
   it("чужие настройки менять нельзя: ни владельцу, ни администратору", async () => {
@@ -1527,6 +1539,113 @@ describe("отчёты по расписанию (этап 3)", () => {
     await db.query("TRUNCATE notification_outbox, daily_reports CASCADE");
     await setMode(owner.userId, "WEEKLY", 1320, (weekday % 7) + 1);
     expect(await runScheduledReports(clock("22:00"))).toMatchObject({ due: 0, queued: 0 });
+  });
+
+  // Вчерашний день: карточная продажа 15 000 (себестоимость 100); наличная 30 000 отнесена на ту же дату неделей раньше (8 дней назад).
+  const yesterdayAndLastWeek = async () => {
+    await runDay(owner);
+    await db.query("UPDATE sales SET created_at = created_at - interval '1 day' WHERE total = 15000");
+    await db.query("UPDATE sales SET created_at = created_at - interval '8 days' WHERE total = 30000");
+    await db.query("TRUNCATE notification_outbox, daily_reports CASCADE"); // отчёт закрытия смены не нужен
+  };
+
+  it("утренняя сводка в 09:00: вчерашний день, средний чек, сравнение с прошлой неделей; прибыль только владельцу; дублей нет", async () => {
+    await yesterdayAndLastWeek();
+    const admin = await makeUser(owner.tenantId, "ADMIN");
+    await link(owner.tenantId, owner.userId, 9101, true, "SHIFT_CLOSE", true);
+    await link(owner.tenantId, admin.userId, 9102, true, "SHIFT_CLOSE", true);
+
+    expect(await runScheduledReports(clock("08:59"))).toMatchObject({ candidates: 2, due: 0, queued: 0 });
+    expect(await runScheduledReports(clock("09:00"))).toMatchObject({ due: 2, queued: 2, errors: 0 });
+    expect(await runScheduledReports(clock("09:30"))).toMatchObject({ due: 2, queued: 0 }); // повторный проход дублей не даёт
+    const yesterday = new Date(`${today()}T00:00:00Z`);
+    yesterday.setUTCDate(yesterday.getUTCDate() - 1);
+    expect(await kinds()).toEqual([expect.objectContaining({ kind: "MORNING", slot_minutes: 540, d: yesterday.toISOString().slice(0, 10) })]);
+
+    const fake = new FakeTelegram();
+    await dispatchDue(fake);
+    const byChat = Object.fromEntries(fake.sent.map((m) => [m.chatId, m.text]));
+    expect(Object.keys(byChat).sort()).toEqual(["9101", "9102"]);
+    const ownerText = byChat["9101"];
+    expect(ownerText).toContain("Итоги вчера");
+    expect(ownerText).toContain(`Выручка: 15${NBSP}000${NBSP}сум`);
+    expect(ownerText).toContain(`Чеков: 1 · средний чек: 15${NBSP}000${NBSP}сум`);
+    expect(ownerText).toMatch(/К тому же дню прошлой недели \(\d\d\.\d\d\.\d{4}\): −50%/);
+    expect(ownerText).toContain(`−50% (было 30${NBSP}000${NBSP}сум)`);
+    expect(ownerText).toContain(`Прибыль: 14${NBSP}900${NBSP}сум · маржа 99,3%`);
+    expect(ownerText).toContain(`Карта (по данным кассы): 15${NBSP}000${NBSP}сум`);
+    // Администратор: те же продажи, но без прибыли и маржи (D19).
+    expect(byChat["9102"]).toContain(`Выручка: 15${NBSP}000${NBSP}сум`);
+    expect(byChat["9102"]).not.toContain("Прибыль");
+    expect(byChat["9102"]).not.toContain("маржа");
+  });
+
+  it("утренняя сводка на узбекском; вечерний отчёт и сводка независимы", async () => {
+    await yesterdayAndLastWeek();
+    await link(owner.tenantId, owner.userId, 9103, true, "DAILY", true);
+    await db.query("UPDATE notification_recipients SET locale = 'uz-Latn' WHERE user_id = $1", [owner.userId]);
+
+    expect(await runScheduledReports(clock("09:00"))).toMatchObject({ due: 1, queued: 1 }); // вечерний DAILY в 22:00 ещё не пора
+    expect(await runScheduledReports(clock("22:00"))).toMatchObject({ due: 2, queued: 1 }); // сводка уже есть, добавился вечерний
+    expect((await kinds()).map((k) => k.kind).sort()).toEqual(["DAILY", "MORNING"]);
+
+    const fake = new FakeTelegram();
+    await dispatchDue(fake);
+    const morning = fake.sent.find((m) => m.text.includes("Kecha natijalari"))!;
+    expect(morning.text).toContain("Tushum:");
+    expect(morning.text).toContain("o‘rtacha chek");
+    expect(morning.text).toContain("marja");
+    expect(fake.sent).toHaveLength(2);
+  });
+
+  it("за вчера не было ни продаж, ни возвратов: сообщение не отправляется (отменяется), пустых нет", async () => {
+    await link(owner.tenantId, owner.userId, 9104, true, "SHIFT_CLOSE", true);
+    expect(await runScheduledReports(clock("09:00"))).toMatchObject({ queued: 1 });
+    const fake = new FakeTelegram();
+    expect(await dispatchDue(fake)).toMatchObject({ sent: 0, cancelled: 1 });
+    expect(fake.sent).toHaveLength(0);
+    expect((await outbox())[0]).toMatchObject({ status: "CANCELLED", last_error: "nothing to report" });
+  });
+
+  it("выключатель: без утренней сводки и без вечернего режима получателя в планировщике нет; кладовщик сводку не получает", async () => {
+    await yesterdayAndLastWeek();
+    const keeper = await makeUser(owner.tenantId, "STOREKEEPER");
+    await link(owner.tenantId, owner.userId, 9105, true, "SHIFT_CLOSE", false);
+    await link(owner.tenantId, keeper.userId, 9106, true, "SHIFT_CLOSE", true);
+    expect(await runScheduledReports(clock("09:00"))).toMatchObject({ candidates: 1, due: 1, queued: 1 }); // только кладовщик с включённой сводкой
+    const fake = new FakeTelegram();
+    expect(await dispatchDue(fake)).toMatchObject({ sent: 0, cancelled: 1 }); // роль без права на деньги: отправлять нечего
+    expect(fake.sent).toHaveLength(0);
+  });
+
+  it("/sozlamalar: строка и кнопка утренней сводки у владельца и администратора, нажатие переключает и сохраняет; кладовщику не показывается", async () => {
+    const keeper = await makeUser(owner.tenantId, "STOREKEEPER");
+    await link(owner.tenantId, owner.userId, 9107, true, "SHIFT_CLOSE", true);
+    await link(owner.tenantId, keeper.userId, 9108, true, "SHIFT_CLOSE", true);
+    const msg = (text: string, chatId: string): TelegramUpdate => ({ updateId: 1, chatId, chatType: "private", text });
+    const press = (data: string, chatId: string): TelegramUpdate => ({ updateId: 1, chatId, chatType: "private", text: null, callback: { id: "cb", data, messageId: 55 } });
+    const morning = async (userId: string) => (await db.query("SELECT morning_enabled FROM notification_recipients WHERE user_id = $1", [userId])).rows[0].morning_enabled as boolean;
+
+    const fake = new FakeTelegram();
+    await handleCommand(fake, msg("/sozlamalar", "9107"));
+    expect(fake.sent[0].text).toContain("Утренняя сводка (09:00): включена");
+    const buttons = fake.sent[0].buttons!.flat().map((b) => b.data);
+    expect(buttons).toContain(`set:o:1:${owner.userId}`);
+
+    await handleUpdate(fake, press(`set:o:1:${owner.userId}`, "9107"));
+    expect(await morning(owner.userId)).toBe(false);
+    expect(fake.edited[0].text).toContain("Утренняя сводка (09:00): выключена");
+    await handleUpdate(fake, press(`set:o:1:${owner.userId}`, "9107"));
+    expect(await morning(owner.userId)).toBe(true);
+
+    // Кладовщику строки нет, а поддельное нажатие ничего не меняет.
+    await handleCommand(fake, msg("/sozlamalar", "9108"));
+    expect(fake.sent[1].text).not.toContain("Утренняя сводка");
+    await handleUpdate(fake, press(`set:o:1:${keeper.userId}`, "9108"));
+    expect(await morning(keeper.userId)).toBe(true);
+    // Чужой чат не может переключить чужую привязку.
+    await handleUpdate(fake, press(`set:o:1:${owner.userId}`, "9108"));
+    expect(await morning(owner.userId)).toBe(true);
   });
 
   it("режимы не пересекаются: после закрытия смены — только SHIFT_CLOSE, по расписанию — только DAILY и WEEKLY", async () => {

@@ -17,7 +17,7 @@ const NBSP = " ";
 
 describe("настройки отчётов: значения и проверка", () => {
   it("по умолчанию: основные блоки и топ товаров, ежедневно, 22:00, воскресенье; кассиры и прибыль — вручную", () => {
-    expect(DEFAULT_SETTINGS).toEqual({ types: ["sales", "payments", "refunds", "top_products", "low_stock"], mode: "DAILY", minutes: 1320, weeklyDay: 7 });
+    expect(DEFAULT_SETTINGS).toEqual({ types: ["sales", "payments", "refunds", "top_products", "low_stock"], mode: "DAILY", minutes: 1320, weeklyDay: 7, morning: true });
     expect(formatMinutes(DEFAULT_SETTINGS.minutes)).toBe("22:00");
   });
 

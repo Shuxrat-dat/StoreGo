@@ -65,24 +65,32 @@ export async function saveChatLocale(chatId: bigint, locale: "ru" | "uz-Latn"): 
   return rows[0]?.n ?? 0;
 }
 
-export type ChatSettings ={ types: string[]; mode: string; minutes: number; weeklyDay: number };
+export type ChatSettings = { types: string[]; mode: string; minutes: number; weeklyDay: number; morning: boolean };
 
 // Настройки привязки этого чата. Привязка другого чата не отдаётся (null).
 export async function chatSettings(chatId: bigint, userId: string): Promise<ChatSettings | null> {
-  const rows = await prisma.$queryRaw<{ out_report_types: string[]; out_schedule_mode: string; out_send_minutes: number; out_weekly_day: number }[]>`
-    SELECT * FROM telegram_chat_settings(${chatId}::bigint, ${userId}::uuid)`;
+  const rows = await prisma.$queryRaw<
+    { out_report_types: string[]; out_schedule_mode: string; out_send_minutes: number; out_weekly_day: number; out_morning_enabled: boolean }[]
+  >`SELECT * FROM telegram_chat_settings(${chatId}::bigint, ${userId}::uuid)`;
   const r = rows[0];
-  return r ? { types: r.out_report_types, mode: r.out_schedule_mode, minutes: r.out_send_minutes, weeklyDay: r.out_weekly_day } : null;
+  return r
+    ? { types: r.out_report_types, mode: r.out_schedule_mode, minutes: r.out_send_minutes, weeklyDay: r.out_weekly_day, morning: r.out_morning_enabled }
+    : null;
 }
 
 // Сохраняет только переданные поля; число изменённых привязок (0 — привязка не этого чата).
-export async function saveChatSettings(chatId: bigint, userId: string, patch: { types?: string[]; mode?: string; minutes?: number; weeklyDay?: number }): Promise<number> {
+export async function saveChatSettings(
+  chatId: bigint,
+  userId: string,
+  patch: { types?: string[]; mode?: string; minutes?: number; weeklyDay?: number; morning?: boolean },
+): Promise<number> {
   const types = patch.types ?? null;
   const mode = patch.mode ?? null;
   const minutes = patch.minutes ?? null;
   const weeklyDay = patch.weeklyDay ?? null;
+  const morning = patch.morning ?? null;
   const rows = await prisma.$queryRaw<{ n: number }[]>`
-    SELECT telegram_chat_settings_save(${chatId}::bigint, ${userId}::uuid, ${types}::text[], ${mode}::text, ${minutes}::int, ${weeklyDay}::int) AS n`;
+    SELECT telegram_chat_settings_save(${chatId}::bigint, ${userId}::uuid, ${types}::text[], ${mode}::text, ${minutes}::int, ${weeklyDay}::int, ${morning}::boolean) AS n`;
   return rows[0]?.n ?? 0;
 }
 
@@ -95,12 +103,25 @@ export type ScheduleCandidate = {
   mode: string;
   sendMinutes: number;
   weeklyDay: number;
+  // Включена ли утренняя сводка (09:00).
+  morning: boolean;
 };
 
-// Получатели отчётов по расписанию по всем магазинам (чат подключён, включён, активный сотрудник, не кассир).
+// Получатели отчётов по расписанию по всем магазинам (чат подключён, включён, активный сотрудник, не кассир):
+// у кого вечерний отчёт (DAILY / WEEKLY) или включена утренняя сводка.
 export async function scheduleCandidates(): Promise<ScheduleCandidate[]> {
   const rows = await prisma.$queryRaw<
-    { out_tenant_id: string; out_store_id: string; out_store_name: string; out_user_id: string; out_role: string; out_mode: string; out_send_minutes: number; out_weekly_day: number }[]
+    {
+      out_tenant_id: string;
+      out_store_id: string;
+      out_store_name: string;
+      out_user_id: string;
+      out_role: string;
+      out_mode: string;
+      out_send_minutes: number;
+      out_weekly_day: number;
+      out_morning: boolean;
+    }[]
   >`SELECT * FROM notify_schedule_candidates()`;
   return rows.map((r) => ({
     tenantId: r.out_tenant_id,
@@ -111,5 +132,6 @@ export async function scheduleCandidates(): Promise<ScheduleCandidate[]> {
     mode: r.out_mode,
     sendMinutes: r.out_send_minutes,
     weeklyDay: r.out_weekly_day,
+    morning: r.out_morning,
   }));
 }

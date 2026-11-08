@@ -15,7 +15,7 @@ const TZ = "Asia/Tashkent";
 // Дата YYYY-MM-DD по Ташкенту.
 export const tashkentDate = (d: Date): string => new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).format(d);
 export const tashkentTime = (d: Date): string => new Intl.DateTimeFormat("ru-RU", { timeZone: TZ, hour: "2-digit", minute: "2-digit" }).format(d);
-const displayDate = (isoDate: string): string => isoDate.split("-").reverse().join(".");
+export const displayDate = (isoDate: string): string => isoDate.split("-").reverse().join(".");
 
 // Снимок отчёта за период (день или неделя). Для роли без права на деньги и себестоимость данные при показе отбрасываются:
 // кладовщику — только «мало», администратору — без прибыли. Снимок наружу через API не отдаётся.
@@ -52,6 +52,8 @@ export type DailyReportSnapshot = {
   // Прибыль по себестоимости на момент продажи (выручка минус себестоимость проданного, возвраты вычтены).
   // Есть только если по всем проданным и возвращённым позициям периода себестоимость известна (> 0); иначе поля нет.
   profit?: string;
+  // Утренняя сводка: тот же день недели неделей раньше (для сравнения). Есть только в снимках вида MORNING.
+  prevWeek?: { date: string; salesCount: number; revenue: string };
   lowStock: LowStockItem[];
 };
 

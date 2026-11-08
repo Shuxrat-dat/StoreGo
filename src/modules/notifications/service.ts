@@ -114,8 +114,9 @@ export async function updateRecipient(actor: CurrentUser, rawUserId: string, raw
         mode: input.settings.mode ?? current.mode,
         minutes: input.settings.minutes ?? current.minutes,
         weeklyDay: input.settings.weeklyDay ?? current.weeklyDay,
+        morning: input.settings.morning ?? current.morning,
       };
-      const data = { reportTypes: next.types, scheduleMode: next.mode, sendMinutes: next.minutes, weeklyDay: next.weeklyDay };
+      const data = { reportTypes: next.types, scheduleMode: next.mode, sendMinutes: next.minutes, weeklyDay: next.weeklyDay, morningEnabled: next.morning };
       await tx.notificationRecipient.upsert({
         where: { userId },
         create: { tenantId: actor.tenantId, userId, ...data },
