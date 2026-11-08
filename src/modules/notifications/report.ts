@@ -23,7 +23,8 @@ export type TopProduct = { productId: string; name: string; unitCode: string; qt
 export type CashierRow = { userId: string; name: string; salesCount: number; revenue: string; refunds: string };
 // Деньги в кассе на закрытии (D51): ожидалось = открытие + наличные продажи − наличные возвраты, пересчитано кассиром.
 // В старых снимках смены этих полей нет.
-export type ShiftInfo = { id: string; openedAt: string; closedAt: string; cashier: string; expectedCash?: string; countedCash?: string };
+// open — смена ещё идёт (команда /smena): closedAt тогда время снимка, а не закрытия.
+export type ShiftInfo = { id: string; openedAt: string; closedAt: string; cashier: string; open?: true; expectedCash?: string; countedCash?: string };
 
 export type DailyReportSnapshot = {
   version: 1 | 2;
@@ -67,7 +68,7 @@ export async function buildSnapshot(
     storeName: string;
     reportDate: string;
     periodStart?: string;
-    shift?: { id: string; openedAt: Date; closedAt: Date; cashier: string; expectedCash?: Prisma.Decimal | null; countedCash?: Prisma.Decimal | null };
+    shift?: { id: string; openedAt: Date; closedAt: Date; cashier: string; open?: boolean; expectedCash?: Prisma.Decimal | null; countedCash?: Prisma.Decimal | null };
     now?: Date;
   },
 ): Promise<DailyReportSnapshot> {
@@ -163,6 +164,7 @@ export async function buildSnapshot(
             openedAt: shift.openedAt.toISOString(),
             closedAt: shift.closedAt.toISOString(),
             cashier: shift.cashier,
+            ...(shift.open ? { open: true as const } : {}),
             ...(shift.expectedCash && shift.countedCash ? { expectedCash: shift.expectedCash.toFixed(2), countedCash: shift.countedCash.toFixed(2) } : {}),
           },
         }
@@ -206,7 +208,9 @@ export function renderReportForRole(args: { snapshot: DailyReportSnapshot; role:
 
   const money = (v: string) => formatMoney(v, t("report.currency"));
   const time = tashkentTime(new Date(s.generatedAt));
-  const header = s.shift
+  const header = s.shift?.open
+    ? t("report.headerShiftOpen", { from: tashkentTime(new Date(s.shift.openedAt)), store: s.storeName, cashier: s.shift.cashier, time })
+    : s.shift
     ? t("report.headerShift", {
         date,
         from: tashkentTime(new Date(s.shift.openedAt)),

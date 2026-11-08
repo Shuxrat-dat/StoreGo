@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { registerBotCommands } from "../src/modules/notifications/commands";
 import { createTelegramClient, getTelegramConfig, sanitizeError } from "../src/modules/notifications/telegram";
 import { runCycle } from "../src/modules/notifications/worker";
 
@@ -18,6 +19,8 @@ async function main() {
     stop = true;
   });
   console.log(`Рабочий процесс уведомлений запущен (бот @${config.username}). Остановка: Ctrl+C.`);
+  // Меню команд (uz по умолчанию, ru для русского интерфейса Telegram). Сбой не мешает работе: бот отвечает и без меню.
+  if (!(await registerBotCommands(client))) console.error("Не удалось обновить меню команд бота (setMyCommands). Бот продолжает работать.");
 
   while (!stop) {
     try {

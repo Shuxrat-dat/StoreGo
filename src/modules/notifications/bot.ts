@@ -2,8 +2,10 @@ import type { Locale } from "@/lib/i18n/config";
 import { notifyTranslate, type NotifyKey } from "@/lib/i18n/notify-messages";
 import type { Role } from "@/lib/permissions";
 import { withTenant } from "@/lib/tenant-context";
-import { chatLinks, chatSettings, saveChatSettings, unlinkChat, type ChatLink, type ChatSettings } from "./queries";
+import { resolveCommand } from "./commands";
+import { chatLinks, chatSettings, saveChatLocale, saveChatSettings, unlinkChat, type ChatLink, type ChatSettings } from "./queries";
 import { buildSnapshot, renderReportForRole, tashkentDate } from "./report";
+import { addDays } from "./schedule";
 import {
   allowedTypesForRole,
   formatMinutes,
@@ -74,30 +76,57 @@ async function showShops(client: TelegramClient, chatId: string, links: ChatLink
   await send(client, chatId, lines.join("\n"), buttons);
 }
 
-// Отчёт за сегодня (Ташкент) по каждому магазину, где у этого чата есть право получать отчёты.
-async function showReports(client: TelegramClient, chatId: string, links: ChatLink[], t: Tr, now: number) {
+// Что показывает команда: сегодня, вчера, последние 7 дней, лучшие товары за 7 дней (все даты по Ташкенту).
+type Period = "today" | "yesterday" | "week" | "top";
+
+function periodDates(period: Period, now: number): { reportDate: string; periodStart?: string } {
+  const today = tashkentDate(new Date(now));
+  if (period === "yesterday") return { reportDate: addDays(today, -1) };
+  if (period === "week" || period === "top") return { reportDate: today, periodStart: addDays(today, -6) };
+  return { reportDate: today };
+}
+
+// «Топ» — только блок лучших товаров, и только тем ролям, которым он доступен (кладовщику — ничего).
+const topTypes = (role: string): ReportType[] => (allowedTypesForRole(role).includes("top_products") ? ["top_products"] : []);
+
+// Магазины, по которым чат может получить отчёт сейчас. Защита от частых запросов общая для всех команд отчётов.
+// Если отвечать нечем (слишком часто или нет доступных магазинов), сообщение уже отправлено и возвращается null.
+async function reportTargets(client: TelegramClient, chatId: string, links: ChatLink[], t: Tr, now: number): Promise<ChatLink[] | null> {
   const last = lastReportAt.get(chatId);
   if (last !== undefined && now - last < REPORT_COOLDOWN_SEC * 1000) {
     await send(client, chatId, t("bot.report.wait", { sec: REPORT_COOLDOWN_SEC }));
-    return;
+    return null;
   }
   const allowed = links.filter((l) => l.eligible && l.storeId !== null);
   if (allowed.length === 0) {
     await send(client, chatId, t("bot.report.none"), menu(t));
-    return;
+    return null;
   }
   lastReportAt.set(chatId, now);
   if (lastReportAt.size > 1000) {
     for (const [key, at] of lastReportAt) if (now - at >= REPORT_COOLDOWN_SEC * 1000) lastReportAt.delete(key);
   }
-  const reportDate = tashkentDate(new Date(now));
+  return allowed;
+}
+
+// Блоки отчёта, выбранные получателем в настройках (для топа — всегда только топ).
+async function chosenTypes(chatId: string, l: ChatLink, period?: Period): Promise<ReportType[] | undefined> {
+  if (period === "top") return topTypes(l.role);
+  const mine = await chatSettings(BigInt(chatId), l.userId);
+  return mine ? normalizeTypes(mine.types, l.role) : undefined;
+}
+
+// Отчёт за выбранный период по каждому магазину, где у этого чата есть право получать отчёты.
+async function showReports(client: TelegramClient, chatId: string, links: ChatLink[], t: Tr, now: number, period: Period = "today") {
+  const allowed = await reportTargets(client, chatId, links, t, now);
+  if (!allowed) return;
+  const { reportDate, periodStart } = periodDates(period, now);
   for (const l of allowed) {
     const lt = translator(l.locale === "uz-Latn" ? "uz-Latn" : "ru");
     const store = l.storeName ?? "—";
     try {
-      const snapshot = await withTenant(l.tenantId, (tx) => buildSnapshot(tx, { storeId: l.storeId!, storeName: store, reportDate, now: new Date(now) }));
-      const mine = await chatSettings(BigInt(chatId), l.userId);
-      const types = mine ? normalizeTypes(mine.types, l.role) : undefined;
+      const snapshot = await withTenant(l.tenantId, (tx) => buildSnapshot(tx, { storeId: l.storeId!, storeName: store, reportDate, periodStart, now: new Date(now) }));
+      const types = await chosenTypes(chatId, l, period);
       const text = renderReportForRole({ snapshot, role: l.role as Role, locale: l.locale as Locale, types });
       await send(client, chatId, text ?? lt("bot.report.empty", { store }));
     } catch (e) {
@@ -105,6 +134,63 @@ async function showReports(client: TelegramClient, chatId: string, links: ChatLi
       await send(client, chatId, lt("bot.report.failed"));
     }
   }
+}
+
+// Идущие сейчас смены магазина (/smena): цифры каждой смены с её открытия до этой минуты. Нет открытой смены — так и пишем.
+async function showShifts(client: TelegramClient, chatId: string, links: ChatLink[], t: Tr, now: number) {
+  const allowed = await reportTargets(client, chatId, links, t, now);
+  if (!allowed) return;
+  const at = new Date(now);
+  for (const l of allowed) {
+    const lt = translator(l.locale === "uz-Latn" ? "uz-Latn" : "ru");
+    const store = l.storeName ?? "—";
+    try {
+      const snapshots = await withTenant(l.tenantId, async (tx) => {
+        const open = await tx.shift.findMany({
+          where: { closedAt: null, register: { storeId: l.storeId! } },
+          orderBy: { openedAt: "asc" },
+          select: { id: true, openedAt: true, user: { select: { fullName: true } } },
+        });
+        const result = [];
+        for (const s of open) {
+          const shift = { id: s.id, openedAt: s.openedAt, closedAt: at, cashier: s.user.fullName, open: true };
+          result.push(await buildSnapshot(tx, { storeId: l.storeId!, storeName: store, reportDate: tashkentDate(s.openedAt), shift, now: at }));
+        }
+        return result;
+      });
+      if (snapshots.length === 0) {
+        await send(client, chatId, lt("bot.shift.none", { store }));
+        continue;
+      }
+      const types = await chosenTypes(chatId, l);
+      for (const snapshot of snapshots) {
+        const text = renderReportForRole({ snapshot, role: l.role as Role, locale: l.locale as Locale, types });
+        await send(client, chatId, text ?? lt("bot.report.empty", { store }));
+      }
+    } catch (e) {
+      console.error("[notifications] bot shift failed:", sanitizeError(e instanceof Error ? e.message : "error"));
+      await send(client, chatId, lt("bot.report.failed"));
+    }
+  }
+}
+
+// /til: выбор языка сообщений. Язык хранится у привязок чата, поэтому без подключённого магазина менять нечего.
+async function askLanguage(client: TelegramClient, chatId: string, links: ChatLink[], t: Tr) {
+  if (links.length === 0) return send(client, chatId, `${t("bot.shop.none")}\n${t("bot.connect")}`, menu(t));
+  await send(client, chatId, t("bot.lang.pick"), [
+    [
+      { text: t("bot.lang.uz"), data: "lang:uz-Latn" },
+      { text: t("bot.lang.ru"), data: "lang:ru" },
+    ],
+  ]);
+}
+
+// Нажатие на язык: значение проверяется по списку, чат берётся из сообщения; подтверждение уже на новом языке.
+async function chooseLanguage(client: TelegramClient, chatId: string, locale: string | undefined) {
+  if (locale !== "ru" && locale !== "uz-Latn") return;
+  if ((await saveChatLocale(BigInt(chatId), locale)) === 0) return;
+  const t = translator(locale);
+  await send(client, chatId, t("bot.lang.set"), menu(t));
 }
 
 // Показывает экран на месте нажатой кнопки (editMessage); если не вышло или это команда — новым сообщением.
@@ -212,17 +298,25 @@ export async function handleCommand(client: TelegramClient, update: TelegramUpda
   const links = await chatLinks(BigInt(chatId));
   const t = translator(localeOf(links));
 
-  switch (COMMAND_RE.exec(update.text.trim())?.[1]?.toLowerCase()) {
+  const command = resolveCommand(COMMAND_RE.exec(update.text.trim())?.[1]);
+  switch (command) {
     case "start":
       return send(client, chatId, `${t("bot.start")}\n${t("bot.connect")}`, menu(t));
     case "help":
       return send(client, chatId, t("bot.help"), menu(t));
     case "shop":
       return showShops(client, chatId, links, t);
-    case "report":
-      return showReports(client, chatId, links, t, now);
+    case "today":
+    case "yesterday":
+    case "week":
+    case "top":
+      return showReports(client, chatId, links, t, now, command);
+    case "shift":
+      return showShifts(client, chatId, links, t, now);
     case "settings":
       return showSettings(client, chatId, undefined, links, t);
+    case "lang":
+      return askLanguage(client, chatId, links, t);
     case "disconnect":
       return pickUnlink(client, chatId, links, t);
     default:
@@ -251,6 +345,7 @@ export async function handleCallback(client: TelegramClient, update: TelegramUpd
     return;
   }
   if (kind === "set") return changeSettings(client, chatId, cb.messageId, links, t, cb.data.split(":"));
+  if (kind === "lang") return chooseLanguage(client, chatId, action);
   if (kind !== "unlink") return;
   if (action === "no") return;
   if ((action !== "ask" && action !== "yes") || !id || !UUID_RE.test(id)) return;

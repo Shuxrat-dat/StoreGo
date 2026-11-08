@@ -19,6 +19,8 @@ export interface TelegramClient {
   editMessage(chatId: string, messageId: number, text: string, options?: SendOptions): Promise<SendResult>;
   answerCallback(callbackId: string): Promise<void>;
   getUpdates(offset: number): Promise<TelegramUpdate[]>;
+  // Меню команд бота. languageCode не указан — меню по умолчанию, иначе для клиентов с этим языком интерфейса.
+  setCommands(commands: { command: string; description: string }[], languageCode?: string): Promise<boolean>;
 }
 
 export type TelegramConfig = { token: string; username: string };
@@ -102,6 +104,15 @@ export function createTelegramClient(token: string, fetchImpl: typeof fetch = fe
     async answerCallback(callbackId) {
       // Только гасит «часики» на кнопке: сбой здесь ни на что не влияет.
       await call("answerCallbackQuery", { callback_query_id: callbackId }).catch(() => undefined);
+    },
+
+    async setCommands(commands, languageCode) {
+      try {
+        const { res, data } = await call("setMyCommands", { commands, ...(languageCode ? { language_code: languageCode } : {}) });
+        return res.ok && data?.ok === true;
+      } catch {
+        return false;
+      }
     },
 
     async getUpdates(offset) {

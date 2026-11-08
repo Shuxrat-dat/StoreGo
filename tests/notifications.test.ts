@@ -24,6 +24,7 @@ import { hashToken } from "@/modules/auth/service";
 import { BACKOFF_MINUTES, dispatchDue, MAX_ATTEMPTS, nextDelayMs } from "@/modules/notifications/dispatch";
 import { enqueueDailyReportForShift } from "@/modules/notifications/enqueue";
 import { handleCommand, REPORT_COOLDOWN_SEC, resetBotState } from "@/modules/notifications/bot";
+import { commandMenu, registerBotCommands, resolveCommand } from "@/modules/notifications/commands";
 import { handleUpdate, pollUpdates } from "@/modules/notifications/link";
 import { buildSnapshot, renderReportForRole, tashkentDate, type DailyReportSnapshot } from "@/modules/notifications/report";
 import { runScheduledReports } from "@/modules/notifications/schedule";
@@ -57,6 +58,11 @@ class FakeTelegram implements TelegramClient {
   }
   async answerCallback(callbackId: string): Promise<void> {
     this.answered.push(callbackId);
+  }
+  menus: { languageCode?: string; commands: { command: string; description: string }[] }[] = [];
+  async setCommands(commands: { command: string; description: string }[], languageCode?: string): Promise<boolean> {
+    this.menus.push({ languageCode, commands });
+    return true;
   }
   async getUpdates(offset: number): Promise<TelegramUpdate[]> {
     this.polled.push(offset);
@@ -1127,6 +1133,188 @@ describe("бот: команды и кнопки (этап 1)", () => {
     const updates = await createTelegramClient(TOKEN, (async () =>
       jsonResponse(200, { ok: true, result: [{ update_id: 3, callback_query: { id: "c", data: "set:s:x", message: { message_id: 41, chat: { id: 8, type: "private" } } } }] })) as unknown as typeof fetch).getUpdates(1);
     expect(updates[0].callback).toEqual({ id: "c", data: "set:s:x", messageId: 41 });
+  });
+});
+
+describe("бот: команды на узбекском, период, смена, язык", () => {
+  const msg = (text: string, chatId: string, updateId = 1): TelegramUpdate => ({ updateId, chatId, chatType: "private", text });
+  const press = (data: string, chatId: string): TelegramUpdate => ({ updateId: 1, chatId, chatType: "private", text: null, callback: { id: "cb", data } });
+  const localeOfChat = async (chatId: number) => (await db.query("SELECT locale FROM notification_recipients WHERE chat_id = $1", [chatId])).rows.map((r) => r.locale as string);
+
+  beforeEach(() => {
+    resetBotState();
+  });
+
+  it("узбекские названия работают как прежние английские; регистр не важен; неизвестная команда — подсказка", async () => {
+    expect(resolveCommand("bugun")).toBe("today");
+    expect(resolveCommand("REPORT")).toBe("today");
+    expect(resolveCommand("yordam")).toBe("help");
+    expect(resolveCommand("dokon")).toBe("shop");
+    expect(resolveCommand("sozlamalar")).toBe("settings");
+    expect(resolveCommand("uzish")).toBe("disconnect");
+    expect(resolveCommand("nope")).toBeUndefined();
+    expect(resolveCommand(undefined)).toBeUndefined();
+
+    await runDay(owner);
+    await link(owner.tenantId, owner.userId, 5001);
+    const fake = new FakeTelegram();
+    const t0 = Date.now();
+    await handleCommand(fake, msg("/bugun", "5001"), t0);
+    await handleCommand(fake, msg("/report", "5001"), t0 + 20_000);
+    // Пауза между запросами сдвигает время в заголовке («данные на ЧЧ:ММ»), остальное совпадает.
+    const noTime = (text: string) => text.replace(/\(данные на [^)]*\)/, "");
+    expect(noTime(fake.sent[0].text)).toBe(noTime(fake.sent[1].text));
+    await handleCommand(fake, msg("/yordam", "5001"));
+    expect(fake.sent[2].text).toContain("/hafta");
+    await handleCommand(fake, msg("/dokon", "5001"));
+    expect(fake.sent[3].text).toContain("Магазин Барака");
+    await handleCommand(fake, msg("/abrakadabra", "5001"));
+    expect(fake.sent[4].text).toContain("/help");
+  });
+
+  it("/kecha — вчера (сегодняшние продажи не входят), /hafta — 7 дней и сегодня", async () => {
+    await runDay(owner);
+    await link(owner.tenantId, owner.userId, 5101);
+    const fake = new FakeTelegram();
+    const t0 = Date.now();
+    await handleCommand(fake, msg("/kecha", "5101"), t0);
+    expect(fake.sent[0].text).toContain("Продаж: 0");
+    expect(fake.sent[0].text).not.toContain(`45${NBSP}000`);
+    await handleCommand(fake, msg("/hafta", "5101"), t0 + 20_000);
+    expect(fake.sent[1].text).toContain(`45${NBSP}000`);
+    expect(fake.sent[1].text).toMatch(/Отчёт за \d\d\.\d\d\.\d{4}–\d\d\.\d\d\.\d{4}/);
+  });
+
+  it("/top — только лучшие товары, без выручки; кладовщику денег не показывает", async () => {
+    await runDay(owner);
+    const keeper = await makeUser(owner.tenantId, "STOREKEEPER");
+    await link(owner.tenantId, owner.userId, 5201);
+    await link(owner.tenantId, keeper.userId, 5202, true);
+    const fake = new FakeTelegram();
+    await handleCommand(fake, msg("/top", "5201"));
+    expect(fake.sent[0].text).toContain("Молоко");
+    expect(fake.sent[0].text).not.toContain("Выручка");
+    await handleCommand(fake, msg("/top", "5202"));
+    expect(fake.sent[1].text).not.toContain("Молоко");
+    expect(fake.sent[1].text).toContain("отправлять нечего");
+  });
+
+  it("/smena: нет открытой смены — так и пишет; идущая смена — цифры с открытия, заголовок «Смена идёт»", async () => {
+    const milk = await createProduct(owner.cookie, "Молоко");
+    await receive(owner.cookie, milk, "20");
+    await link(owner.tenantId, owner.userId, 5301);
+    const fake = new FakeTelegram();
+    const t0 = Date.now();
+    await handleCommand(fake, msg("/smena", "5301"), t0);
+    expect(fake.sent[0].text).toContain("нет открытой смены");
+
+    const shiftId = await openShift(owner.cookie);
+    await sell(owner.cookie, shiftId, milk, "1", "CASH");
+    await handleCommand(fake, msg("/smena", "5301"), t0 + 20_000);
+    expect(fake.sent[1].text).toContain("Смена идёт с");
+    expect(fake.sent[1].text).toContain("кассир Owner");
+    expect(fake.sent[1].text).toContain(`15${NBSP}000`);
+    expect(fake.sent[1].text).toContain("Продаж: 1");
+  });
+
+  it("команды отчётов отвечают только подключённым с правом чатам и делят общую паузу", async () => {
+    const cashier = await makeUser(owner.tenantId, "CASHIER");
+    await link(owner.tenantId, cashier.userId, 5401);
+    const fake = new FakeTelegram();
+    for (const c of ["/bugun", "/kecha", "/hafta", "/smena", "/top"]) await handleCommand(fake, msg(c, "5401"));
+    await handleCommand(fake, msg("/bugun", "5999"));
+    expect(fake.sent).toHaveLength(6);
+    for (const m of fake.sent) expect(m.text).toContain("Нет магазинов, отчёты по которым вам доступны");
+
+    await link(owner.tenantId, owner.userId, 5402);
+    const t0 = Date.now();
+    await handleCommand(fake, msg("/bugun", "5402"), t0);
+    await handleCommand(fake, msg("/kecha", "5402"), t0 + 3_000);
+    expect(fake.sent[7].text).toContain(`${REPORT_COOLDOWN_SEC} секунд`);
+  });
+
+  it("/til: выбор языка меняет язык только этого чата; ответы и справка переходят на узбекский и обратно", async () => {
+    const other = await registerOwner("other@example.com");
+    await link(owner.tenantId, owner.userId, 5501);
+    await link(other.tenantId, other.userId, 5502);
+    const fake = new FakeTelegram();
+
+    await handleCommand(fake, msg("/til", "5501"));
+    expect(fake.sent[0].buttons?.flat().map((b) => b.data)).toEqual(["lang:uz-Latn", "lang:ru"]);
+
+    await handleUpdate(fake, press("lang:uz-Latn", "5501"));
+    expect(fake.sent[1].text).toBe("Xabarlar tili: o‘zbekcha.");
+    expect(await localeOfChat(5501)).toEqual(["uz-Latn"]);
+    expect(await localeOfChat(5502)).toEqual(["ru"]);
+
+    await handleCommand(fake, msg("/yordam", "5501"));
+    expect(fake.sent[2].text).toContain("Buyruqlar");
+    await handleCommand(fake, msg("/bugun", "5501"));
+    expect(fake.sent[3].text).toContain("Tushum:");
+
+    await handleUpdate(fake, press("lang:ru", "5501"));
+    expect(await localeOfChat(5501)).toEqual(["ru"]);
+    expect(fake.sent[4].text).toBe("Язык сообщений: русский.");
+  });
+
+  it("/til: мусорные данные кнопки ничего не меняют; чат без магазина язык не сохраняет", async () => {
+    await link(owner.tenantId, owner.userId, 5601);
+    const fake = new FakeTelegram();
+    for (const data of ["lang:de", "lang:", "lang:xx"]) await handleUpdate(fake, press(data, "5601"));
+    expect(fake.sent).toHaveLength(0);
+    expect(await localeOfChat(5601)).toEqual(["ru"]);
+
+    await handleCommand(fake, msg("/til", "5699"));
+    expect(fake.sent[0].text).toContain("не подключён ни один магазин");
+    await handleUpdate(fake, press("lang:uz-Latn", "5699"));
+    expect(fake.sent).toHaveLength(1);
+  });
+
+  it("меню команд: имена допустимы для Telegram, описания на обоих языках, регистрируются uz по умолчанию и ru", async () => {
+    for (const locale of ["uz-Latn", "ru"] as const) {
+      const menu = commandMenu(locale);
+      expect(menu.length).toBeGreaterThan(0);
+      for (const m of menu) {
+        expect(m.command).toMatch(/^[a-z0-9_]{1,32}$/);
+        expect(m.description.length).toBeGreaterThan(0);
+        expect(m.description.length).toBeLessThanOrEqual(256);
+        expect(resolveCommand(m.command)).toBeDefined();
+      }
+    }
+    expect(commandMenu("uz-Latn").map((m) => m.command)).toEqual(commandMenu("ru").map((m) => m.command));
+    for (const name of ["bugun", "kecha", "hafta", "smena", "top", "sozlamalar", "til", "yordam"]) {
+      expect(commandMenu("uz-Latn").map((m) => m.command)).toContain(name);
+    }
+
+    const fake = new FakeTelegram();
+    expect(await registerBotCommands(fake)).toBe(true);
+    expect(fake.menus.map((m) => m.languageCode)).toEqual([undefined, "ru"]);
+    expect(fake.menus[0].commands[0].description).toBe("Bugungi hisobot");
+    expect(fake.menus[1].commands[0].description).toBe("Отчёт за сегодня");
+  });
+
+  it("клиент Telegram: setCommands шлёт setMyCommands с языком; сбой сети — false, токен не утекает", async () => {
+    const seen: { url: string; body: Record<string, unknown> }[] = [];
+    const client = createTelegramClient(TOKEN, (async (url: string, init: { body: string }) => {
+      seen.push({ url, body: JSON.parse(init.body) });
+      return new Response(JSON.stringify({ ok: true, result: true }), { status: 200, headers: { "content-type": "application/json" } });
+    }) as unknown as typeof fetch);
+    expect(await client.setCommands([{ command: "bugun", description: "x" }])).toBe(true);
+    expect(await client.setCommands([{ command: "bugun", description: "x" }], "ru")).toBe(true);
+    expect(seen[0].url).toMatch(/setMyCommands$/);
+    expect(seen[0].body).toEqual({ commands: [{ command: "bugun", description: "x" }] });
+    expect(seen[1].body).toMatchObject({ language_code: "ru" });
+
+    const failing = createTelegramClient(TOKEN, (async () => {
+      throw new Error(`request to https://api.telegram.org/bot${TOKEN}/setMyCommands failed`);
+    }) as unknown as typeof fetch);
+    expect(await failing.setCommands([])).toBe(false);
+  });
+
+  it("узбекские тексты не содержат русских букв в узбекской справке и описаниях меню", () => {
+    const cyr = /[А-Яа-яЁё]/;
+    expect(cyr.test(notifyMessages["uz-Latn"]["bot.help"])).toBe(false);
+    for (const m of commandMenu("uz-Latn")) expect(cyr.test(m.description)).toBe(false);
   });
 });
 

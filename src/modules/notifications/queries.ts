@@ -59,7 +59,13 @@ export async function unlinkChat(chatId: bigint, userId: string | null): Promise
   return rows[0]?.n ?? 0;
 }
 
-export type ChatSettings = { types: string[]; mode: string; minutes: number; weeklyDay: number };
+// Язык сообщений всех привязок этого чата. Возвращает число изменённых привязок (0 — чат ни к чему не подключён).
+export async function saveChatLocale(chatId: bigint, locale: "ru" | "uz-Latn"): Promise<number> {
+  const rows = await prisma.$queryRaw<{ n: number }[]>`SELECT telegram_chat_locale_save(${chatId}::bigint, ${locale}::text) AS n`;
+  return rows[0]?.n ?? 0;
+}
+
+export type ChatSettings ={ types: string[]; mode: string; minutes: number; weeklyDay: number };
 
 // Настройки привязки этого чата. Привязка другого чата не отдаётся (null).
 export async function chatSettings(chatId: bigint, userId: string): Promise<ChatSettings | null> {
