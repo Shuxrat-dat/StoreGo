@@ -1199,6 +1199,66 @@ describe("бот: команды на узбекском, период, смен
     expect(fake.sent[1].text).toContain("отправлять нечего");
   });
 
+  it("/tugayapti: товары не больше минимума; без таких — «нет»; чужой магазин ничего не видит", async () => {
+    await runDay(owner); // Молоко: остаток 17, минимум 30
+    const other = await registerOwner("other@example.com");
+    await link(owner.tenantId, owner.userId, 5701);
+    await link(other.tenantId, other.userId, 5702);
+    const fake = new FakeTelegram();
+    await handleCommand(fake, msg("/tugayapti", "5701"));
+    expect(fake.sent[0].text).toContain("Молоко — 17 шт (минимум 30)");
+    await handleCommand(fake, msg("/tugayapti", "5702"));
+    expect(fake.sent[1].text).toBe("Мало товара: нет");
+  });
+
+  it("/ombor: что купить; стоимость только владельцу; мало продаж — предупреждение; чужой магазин ничего не видит", async () => {
+    await runDay(owner); // Молоко: остаток 17, минимум 30, закупка по 100, продажи за один день
+    const admin = await makeUser(owner.tenantId, "ADMIN");
+    const keeper = await makeUser(owner.tenantId, "STOREKEEPER");
+    const other = await registerOwner("other@example.com");
+    await link(owner.tenantId, owner.userId, 5801);
+    await link(owner.tenantId, admin.userId, 5802);
+    await link(owner.tenantId, keeper.userId, 5803, true);
+    await link(other.tenantId, other.userId, 5804);
+
+    const fake = new FakeTelegram();
+    for (const chat of ["5801", "5802", "5803", "5804"]) await handleCommand(fake, msg("/ombor", chat));
+    const [ownerText, adminText, keeperText, otherText] = fake.sent.map((m) => m.text);
+
+    expect(ownerText).toContain("Закупка · Магазин Барака");
+    expect(ownerText).toContain("Для прогноза мало продаж");
+    expect(ownerText).toContain("⚠️ Молоко: купить 43 шт"); // минимум 30 × 2 − остаток 17
+    expect(ownerText).toContain(`≈ 4${NBSP}300${NBSP}сум`);
+    expect(ownerText).toContain(`Примерно на 4${NBSP}300${NBSP}сум`);
+    for (const text of [adminText, keeperText]) {
+      expect(text).toContain("Молоко: купить 43 шт");
+      expect(text).not.toContain("≈");
+      expect(text).not.toContain("Примерно на");
+    }
+    expect(otherText).toContain("Закупать ничего не нужно");
+    expect(otherText).not.toContain("Молоко");
+  });
+
+  it("/ombor и /tugayapti: на узбекском; кассир и чат без магазина ничего не получают; общая пауза", async () => {
+    await runDay(owner);
+    const cashier = await makeUser(owner.tenantId, "CASHIER");
+    await link(owner.tenantId, owner.userId, 5901);
+    await link(owner.tenantId, cashier.userId, 5902);
+    await db.query("UPDATE notification_recipients SET locale = 'uz-Latn'");
+
+    const fake = new FakeTelegram();
+    const t0 = Date.now();
+    await handleCommand(fake, msg("/ombor", "5901"), t0);
+    expect(fake.sent[0].text).toContain("Xarid · Магазин Барака");
+    expect(fake.sent[0].text).toContain("Молоко: 43 dona olish kerak");
+    await handleCommand(fake, msg("/tugayapti", "5901"), t0 + 3_000); // общая пауза с другими командами отчётов
+    expect(fake.sent[1].text).toContain("soniya");
+    await handleCommand(fake, msg("/ombor", "5902")); // кассир
+    expect(fake.sent[2].text).toContain("siz uchun ochiq");
+    await handleCommand(fake, msg("/tugayapti", "5999")); // чат без магазина
+    expect(fake.sent[3].text).toContain("Нет магазинов");
+  });
+
   it("/smena: нет открытой смены — так и пишет; идущая смена — цифры с открытия, заголовок «Смена идёт»", async () => {
     const milk = await createProduct(owner.cookie, "Молоко");
     await receive(owner.cookie, milk, "20");

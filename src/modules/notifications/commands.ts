@@ -5,7 +5,7 @@ import type { TelegramClient } from "./telegram";
 // Команды бота: узбекские названия (основные) и прежние английские, которые продолжают работать.
 // Меню команд в Telegram: по умолчанию на узбекском, для клиентов с русским интерфейсом — на русском.
 
-export type BotCommand = "start" | "help" | "shop" | "today" | "yesterday" | "week" | "shift" | "top" | "settings" | "lang" | "disconnect";
+export type BotCommand = "start" | "help" | "shop" | "today" | "yesterday" | "week" | "shift" | "top" | "stock" | "low" | "settings" | "lang" | "disconnect";
 
 const ALIASES: Record<string, BotCommand> = {
   start: "start",
@@ -20,6 +20,8 @@ const ALIASES: Record<string, BotCommand> = {
   hafta: "week",
   smena: "shift",
   top: "top",
+  ombor: "stock",
+  tugayapti: "low",
   settings: "settings",
   sozlamalar: "settings",
   til: "lang",
@@ -39,6 +41,8 @@ const MENU: { command: string; key: NotifyKey }[] = [
   { command: "hafta", key: "cmd.week" },
   { command: "smena", key: "cmd.shift" },
   { command: "top", key: "cmd.top" },
+  { command: "ombor", key: "cmd.stock" },
+  { command: "tugayapti", key: "cmd.low" },
   { command: "dokon", key: "cmd.shop" },
   { command: "sozlamalar", key: "cmd.settings" },
   { command: "til", key: "cmd.lang" },

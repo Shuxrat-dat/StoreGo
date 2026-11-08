@@ -2,10 +2,15 @@ import type { Locale } from "@/lib/i18n/config";
 import { notifyTranslate, type NotifyKey } from "@/lib/i18n/notify-messages";
 import type { Role } from "@/lib/permissions";
 import { withTenant } from "@/lib/tenant-context";
+import { can } from "@/lib/permissions";
+import { loadForecast, WINDOW_DAYS } from "@/modules/inventory/forecast";
+import { lowStockRows } from "@/modules/inventory/queries";
 import { resolveCommand } from "./commands";
+import { formatLowStockDigest } from "./digest";
 import { chatLinks, chatSettings, saveChatLocale, saveChatSettings, unlinkChat, type ChatLink, type ChatSettings } from "./queries";
-import { buildSnapshot, renderReportForRole, tashkentDate } from "./report";
+import { buildSnapshot, renderReportForRole, tashkentDate, tashkentTime } from "./report";
 import { addDays } from "./schedule";
+import { renderBuyList } from "./stock-text";
 import {
   allowedTypesForRole,
   formatMinutes,
@@ -174,6 +179,35 @@ async function showShifts(client: TelegramClient, chatId: string, links: ChatLin
   }
 }
 
+// /ombor — что нужно купить (прогноз по продажам за 14 дней), /tugayapti — товары не больше минимума.
+// Деньги в закупке видит только тот, у кого есть право на прибыль (владелец); остальным — те же товары без сумм.
+async function showStock(client: TelegramClient, chatId: string, links: ChatLink[], t: Tr, now: number, kind: "stock" | "low") {
+  const allowed = await reportTargets(client, chatId, links, t, now);
+  if (!allowed) return;
+  const at = new Date(now);
+  const today = tashkentDate(at);
+  for (const l of allowed) {
+    const locale: Locale = l.locale === "uz-Latn" ? "uz-Latn" : "ru";
+    const lt = translator(locale);
+    const store = l.storeName ?? "—";
+    try {
+      if (kind === "low") {
+        const rows = await withTenant(l.tenantId, (tx) => lowStockRows(tx, l.storeId!));
+        const items = rows.map((r) => ({ productId: r.id, name: r.name, unitCode: r.unit_code, qty: r.qty.toFixed(3), minStock: r.min_stock.toFixed(3) }));
+        const digest = formatLowStockDigest({ locale, storeName: store, date: today.split("-").reverse().join("."), items });
+        await send(client, chatId, digest?.text ?? lt("report.lowNone"));
+        continue;
+      }
+      const forecast = await withTenant(l.tenantId, (tx) => loadForecast(tx, l.storeId!, { from: addDays(today, -(WINDOW_DAYS - 1)), to: today }));
+      const showCost = can({ id: "bot", role: l.role as Role }, "profit.view");
+      await send(client, chatId, renderBuyList({ forecast, locale, storeName: store, time: tashkentTime(at), showCost }));
+    } catch (e) {
+      console.error("[notifications] bot stock failed:", sanitizeError(e instanceof Error ? e.message : "error"));
+      await send(client, chatId, lt("bot.report.failed"));
+    }
+  }
+}
+
 // /til: выбор языка сообщений. Язык хранится у привязок чата, поэтому без подключённого магазина менять нечего.
 async function askLanguage(client: TelegramClient, chatId: string, links: ChatLink[], t: Tr) {
   if (links.length === 0) return send(client, chatId, `${t("bot.shop.none")}\n${t("bot.connect")}`, menu(t));
@@ -313,6 +347,9 @@ export async function handleCommand(client: TelegramClient, update: TelegramUpda
       return showReports(client, chatId, links, t, now, command);
     case "shift":
       return showShifts(client, chatId, links, t, now);
+    case "stock":
+    case "low":
+      return showStock(client, chatId, links, t, now, command);
     case "settings":
       return showSettings(client, chatId, undefined, links, t);
     case "lang":

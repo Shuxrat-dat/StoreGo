@@ -14,7 +14,7 @@ const TZ = "Asia/Tashkent";
 
 // Дата YYYY-MM-DD по Ташкенту.
 export const tashkentDate = (d: Date): string => new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).format(d);
-const tashkentTime = (d: Date): string => new Intl.DateTimeFormat("ru-RU", { timeZone: TZ, hour: "2-digit", minute: "2-digit" }).format(d);
+export const tashkentTime = (d: Date): string => new Intl.DateTimeFormat("ru-RU", { timeZone: TZ, hour: "2-digit", minute: "2-digit" }).format(d);
 const displayDate = (isoDate: string): string => isoDate.split("-").reverse().join(".");
 
 // Снимок отчёта за период (день или неделя). Для роли без права на деньги и себестоимость данные при показе отбрасываются:
