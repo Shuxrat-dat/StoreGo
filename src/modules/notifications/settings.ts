@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { EVENT_TYPES, normalizeEvents, type EventType } from "./event-types";
 
 // Настройки отчётов получателя: блоки, режим и время отправки (Asia/Tashkent). Чистая логика без базы и Telegram.
 // Расходов в системе нет, поэтому блока «расходы» нет; прибыль — выручка минус себестоимость проданного (только владельцу).
@@ -14,14 +15,22 @@ export const TIME_STEP_MINUTES = 5;
 const DAY_MINUTES = 1440;
 
 // morning — утренняя сводка за вчера в 09:00 (Ташкент); включена по умолчанию, не зависит от режима вечернего отчёта.
-export type ReportSettings = { types: ReportType[]; mode: ScheduleMode; minutes: number; weeklyDay: number; morning: boolean };
+// events — включённые мгновенные уведомления (возврат, открытие смены, остатки, смена цены).
+export type ReportSettings = { types: ReportType[]; mode: ScheduleMode; minutes: number; weeklyDay: number; morning: boolean; events: EventType[] };
 
 // Утреннюю сводку и закупку получают владелец и администратор; кладовщик (с разрешением владельца) — только закупку без денег.
 export const canReceiveMorning = (role: string): boolean => role === "OWNER" || role === "ADMIN" || role === "STOREKEEPER";
 
 // По умолчанию: продажи, оплаты, возвраты, топ товаров, мало товара; ежедневно в 22:00; недельный отчёт — в воскресенье (7).
 // Сводка по кассирам и прибыль включаются вручную.
-export const DEFAULT_SETTINGS: ReportSettings = { types: ["sales", "payments", "refunds", "top_products", "low_stock"], mode: "DAILY", minutes: 22 * 60, weeklyDay: 7, morning: true };
+export const DEFAULT_SETTINGS: ReportSettings = {
+  types: ["sales", "payments", "refunds", "top_products", "low_stock"],
+  mode: "DAILY",
+  minutes: 22 * 60,
+  weeklyDay: 7,
+  morning: true,
+  events: [...EVENT_TYPES],
+};
 
 // Что можно менять: каждое поле необязательно, лишних полей нет.
 export const reportSettingsSchema = z
@@ -37,6 +46,7 @@ export const reportSettingsSchema = z
       .optional(),
     weeklyDay: z.number().int().min(1).max(7).optional(),
     morning: z.boolean().optional(),
+    events: z.array(z.enum(EVENT_TYPES)).max(EVENT_TYPES.length).optional(),
   })
   .strict();
 export type ReportSettingsInput = z.infer<typeof reportSettingsSchema>;
@@ -88,7 +98,7 @@ export function parseTime(text: string): number | null {
 
 // Из строки базы: неизвестные значения заменяются значениями по умолчанию.
 export function settingsFromRow(
-  row: { reportTypes: readonly string[]; scheduleMode: string; sendMinutes: number; weeklyDay: number; morningEnabled?: boolean },
+  row: { reportTypes: readonly string[]; scheduleMode: string; sendMinutes: number; weeklyDay: number; morningEnabled?: boolean; eventTypes?: readonly string[] },
   role: string,
 ): ReportSettings {
   const mode = (SCHEDULE_MODES as readonly string[]).includes(row.scheduleMode) ? (row.scheduleMode as ScheduleMode) : DEFAULT_SETTINGS.mode;
@@ -98,5 +108,7 @@ export function settingsFromRow(
     minutes: row.sendMinutes >= 0 && row.sendMinutes < DAY_MINUTES ? row.sendMinutes : DEFAULT_SETTINGS.minutes,
     weeklyDay: row.weeklyDay >= 1 && row.weeklyDay <= 7 ? row.weeklyDay : DEFAULT_SETTINGS.weeklyDay,
     morning: row.morningEnabled ?? DEFAULT_SETTINGS.morning,
+    // Нет данных (запись без колонки) — все виды, разрешённые роли.
+    events: normalizeEvents(row.eventTypes ?? DEFAULT_SETTINGS.events, role),
   };
 }

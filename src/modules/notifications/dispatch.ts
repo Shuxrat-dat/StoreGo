@@ -1,5 +1,6 @@
 import type { Locale } from "@/lib/i18n/config";
 import { withTenant } from "@/lib/tenant-context";
+import { renderEvent, type EventSnapshot } from "./events";
 import { renderMorningBuy, renderMorningForRole, type BuySnapshot } from "./morning";
 import { claimDue } from "./queries";
 import { renderReportForRole, type DailyReportSnapshot } from "./report";
@@ -45,12 +46,15 @@ async function processOne(client: TelegramClient, tenantId: string, outboxId: st
   const snapshot = o.report.snapshot as unknown as DailyReportSnapshot;
   const locale = recipient.locale as Locale;
   // Утренняя сводка (MORNING) собирается по своим правилам и не зависит от блоков вечернего отчёта.
+  // Мгновенное событие (EVENT): возврат, открытие смены, остатки, смена цены; вид уже выбран получателем при постановке.
   const text =
-    o.report.kind === "MORNING"
-      ? renderMorningForRole({ snapshot, role: o.user.role, locale })
-      : o.report.kind === "MORNING_BUY"
-        ? renderMorningBuy({ snapshot: o.report.snapshot as unknown as BuySnapshot, role: o.user.role, locale })
-        : renderReportForRole({ snapshot, role: o.user.role, locale, types: normalizeTypes(recipient.reportTypes, o.user.role) });
+    o.report.kind === "EVENT"
+      ? renderEvent({ snapshot: o.report.snapshot as unknown as EventSnapshot, role: o.user.role, locale })
+      : o.report.kind === "MORNING"
+        ? renderMorningForRole({ snapshot, role: o.user.role, locale })
+        : o.report.kind === "MORNING_BUY"
+          ? renderMorningBuy({ snapshot: o.report.snapshot as unknown as BuySnapshot, role: o.user.role, locale })
+          : renderReportForRole({ snapshot, role: o.user.role, locale, types: normalizeTypes(recipient.reportTypes, o.user.role) });
   if (text === null) {
     await cancel("nothing to report");
     return "cancelled";

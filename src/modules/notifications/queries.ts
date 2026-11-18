@@ -65,16 +65,23 @@ export async function saveChatLocale(chatId: bigint, locale: "ru" | "uz-Latn"): 
   return rows[0]?.n ?? 0;
 }
 
-export type ChatSettings = { types: string[]; mode: string; minutes: number; weeklyDay: number; morning: boolean };
+export type ChatSettings = { types: string[]; mode: string; minutes: number; weeklyDay: number; morning: boolean; events: string[] };
 
 // Настройки привязки этого чата. Привязка другого чата не отдаётся (null).
 export async function chatSettings(chatId: bigint, userId: string): Promise<ChatSettings | null> {
   const rows = await prisma.$queryRaw<
-    { out_report_types: string[]; out_schedule_mode: string; out_send_minutes: number; out_weekly_day: number; out_morning_enabled: boolean }[]
+    { out_report_types: string[]; out_schedule_mode: string; out_send_minutes: number; out_weekly_day: number; out_morning_enabled: boolean; out_event_types: string[] }[]
   >`SELECT * FROM telegram_chat_settings(${chatId}::bigint, ${userId}::uuid)`;
   const r = rows[0];
   return r
-    ? { types: r.out_report_types, mode: r.out_schedule_mode, minutes: r.out_send_minutes, weeklyDay: r.out_weekly_day, morning: r.out_morning_enabled }
+    ? {
+        types: r.out_report_types,
+        mode: r.out_schedule_mode,
+        minutes: r.out_send_minutes,
+        weeklyDay: r.out_weekly_day,
+        morning: r.out_morning_enabled,
+        events: r.out_event_types,
+      }
     : null;
 }
 
@@ -82,15 +89,16 @@ export async function chatSettings(chatId: bigint, userId: string): Promise<Chat
 export async function saveChatSettings(
   chatId: bigint,
   userId: string,
-  patch: { types?: string[]; mode?: string; minutes?: number; weeklyDay?: number; morning?: boolean },
+  patch: { types?: string[]; mode?: string; minutes?: number; weeklyDay?: number; morning?: boolean; events?: string[] },
 ): Promise<number> {
   const types = patch.types ?? null;
   const mode = patch.mode ?? null;
   const minutes = patch.minutes ?? null;
   const weeklyDay = patch.weeklyDay ?? null;
   const morning = patch.morning ?? null;
+  const events = patch.events ?? null;
   const rows = await prisma.$queryRaw<{ n: number }[]>`
-    SELECT telegram_chat_settings_save(${chatId}::bigint, ${userId}::uuid, ${types}::text[], ${mode}::text, ${minutes}::int, ${weeklyDay}::int, ${morning}::boolean) AS n`;
+    SELECT telegram_chat_settings_save(${chatId}::bigint, ${userId}::uuid, ${types}::text[], ${mode}::text, ${minutes}::int, ${weeklyDay}::int, ${morning}::boolean, ${events}::text[]) AS n`;
   return rows[0]?.n ?? 0;
 }
 

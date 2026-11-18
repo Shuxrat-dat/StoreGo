@@ -3,6 +3,7 @@ import { AppError } from "@/lib/errors";
 import { assertCan, can } from "@/lib/permissions";
 import { withTenant, type TenantTx } from "@/lib/tenant-context";
 import { recordAudit } from "@/modules/audit/service";
+import { tryEnqueueEvent } from "@/modules/notifications/events";
 import type { CurrentUser } from "@/modules/auth/service";
 import { LOCALES } from "@/lib/i18n/config";
 import { unitLabel } from "@/lib/i18n/messages";
@@ -203,6 +204,8 @@ export async function updateProduct(actor: CurrentUser, rawId: unknown, raw: unk
   const id = idParamSchema.parse(rawId);
   const input = updateProductSchema.parse(raw);
   const includeCost = can(actor, "cost.view");
+  // Смена цены: уведомление ставится в очередь только после успешного завершения транзакции.
+  let priceChange: { name: string; from: string; to: string } | null = null;
   const row = await withTenant(actor.tenantId, async (tx) => {
     const existing = await findProduct(tx, id);
     if (!existing) throw new AppError("NOT_FOUND", "Product not found");
@@ -229,9 +232,11 @@ export async function updateProduct(actor: CurrentUser, rawId: unknown, raw: unk
         entityId: id,
         details: { name: existing.name, from: existing.salePrice.toFixed(2), to: updated.salePrice.toFixed(2) },
       });
+      priceChange = { name: existing.name, from: existing.salePrice.toFixed(2), to: updated.salePrice.toFixed(2) };
     }
     return updated;
   });
+  if (priceChange && actor.storeId) await tryEnqueueEvent(actor.tenantId, actor.storeId, { event: "price_change", ...(priceChange as { name: string; from: string; to: string }), by: actor.fullName });
   return toProductDto(row as ProductRow);
 }
 

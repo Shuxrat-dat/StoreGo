@@ -6,6 +6,7 @@ import type { CurrentUser } from "@/modules/auth/service";
 import { cashRefundsTotal, cashSalesTotal, findOpenShiftOfUser, findRegister, findShift, listRegisters, openShiftsOfStore, shiftSelect } from "./queries";
 import { recordAudit } from "@/modules/audit/service";
 import { tryEnqueueDailyReport } from "@/modules/notifications/enqueue";
+import { tryEnqueueEvent } from "@/modules/notifications/events";
 import { closeShiftSchema, openShiftSchema, shiftIdSchema } from "./schema";
 
 type ShiftRow = {
@@ -107,6 +108,8 @@ export async function openShift(actor: CurrentUser, raw: unknown) {
       await recordAudit(tx, actor, { action: "shift.open", entity: "shift", entityId: created.id, details: { registerId: register.id, openingCash: String(input.openingCash) } });
       return created;
     });
+    // Уведомление об открытии смены; ошибка очереди открытие не отменяет.
+    await tryEnqueueEvent(actor.tenantId, storeId, { event: "shift_open", cashier: actor.fullName, register: row.register.name, openingCash: String(input.openingCash) });
     return toShiftDto(row);
   } catch (e) {
     // Частичные уникальные индексы: одна открытая смена на кассу и на кассира. Клиенту объясняем, какой именно случай.

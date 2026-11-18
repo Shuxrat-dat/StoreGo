@@ -7,6 +7,7 @@ import { recordAudit } from "@/modules/audit/service";
 import { isQuantityAllowed } from "@/modules/catalog/schema";
 import { applyMovement, lockNumbering } from "@/modules/inventory/queries";
 import { applySaleLoyalty, loyaltyOfSale, type SaleLoyalty } from "@/modules/loyalty/service";
+import { detectLowStock, tryEnqueueEvent, type EventPayload } from "@/modules/notifications/events";
 import { requireOpenShift } from "@/modules/shifts/service";
 import { assertTenantFeature } from "@/modules/tenants/service";
 import { createSaleSchema, listSalesSchema, saleIdSchema } from "./schema";
@@ -75,9 +76,11 @@ export async function createSale(actor: CurrentUser, raw: unknown) {
   if (!actor.storeId) throw new AppError("VALIDATION_ERROR", "User has no store");
   const storeId = actor.storeId;
   const input = createSaleSchema.parse(raw);
+  // Уведомления о остатках: собираются в транзакции, в очередь ставятся только после её успешного завершения.
+  const pending: EventPayload[] = [];
 
   try {
-    return await withTenant(actor.tenantId, async (tx) => {
+    const result = await withTenant(actor.tenantId, async (tx) => {
       const existing = await findByClientUuid(tx, actor.tenantId, input.clientUuid);
       if (existing) return existingResult(tx, actor, existing);
 
@@ -186,6 +189,9 @@ export async function createSale(actor: CurrentUser, raw: unknown) {
         where: { storeId, productId: { in: lines.map((l) => l.productId) }, qty: { lt: 0 } },
         select: { productId: true },
       });
+      const sold = new Map<string, Prisma.Decimal>();
+      for (const l of lines) sold.set(l.productId, (sold.get(l.productId) ?? ZERO).plus(l.qty));
+      pending.push(...(await detectLowStock(tx, storeId, sold)));
       await recordAudit(tx, actor, {
         action: "sale.create",
         entity: "sale",
@@ -195,6 +201,8 @@ export async function createSale(actor: CurrentUser, raw: unknown) {
       const row = await tx.sale.findUniqueOrThrow({ where: { id: sale.id }, include: saleInclude });
       return { receipt: toReceipt(row, loyalty), created: true, negativeStock: negative.map((n) => n.productId) };
     });
+    if (result.created) for (const event of pending) await tryEnqueueEvent(actor.tenantId, storeId, event);
+    return result;
   } catch (e) {
     // Две одновременные отправки одного чека: вторая получает уже созданный.
     if (isUniqueViolation(e)) {

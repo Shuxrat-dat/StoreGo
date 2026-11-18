@@ -1,11 +1,17 @@
 "use client";
 
+import QRCode from "qrcode";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { Locale } from "@/lib/i18n/config";
 import { notifyTranslate, type NotifyKey } from "@/lib/i18n/notify-messages";
-import { allowedTypesForRole, formatMinutes, parseTime, SCHEDULE_MODES, toggleType, type ReportSettings } from "@/modules/notifications/settings";
+import { allowedEventsForRole, toggleEvent } from "@/modules/notifications/event-types";
+import { allowedTypesForRole, canReceiveMorning, formatMinutes, parseTime, SCHEDULE_MODES, toggleType, type ReportSettings } from "@/modules/notifications/settings";
+
+// Пока открыта ссылка подключения, страница раз в 3 секунды спрашивает, подключился ли Telegram (не дольше 20 минут).
+const LINK_POLL_MS = 3000;
+const LINK_POLL_MAX = 400;
 
 export type PanelState = {
   telegram: { configured: boolean; botUsername: string | null };
@@ -44,6 +50,64 @@ export function NotificationsPanel({
   const [link, setLink] = useState<string | null>(null);
   // Отключение — в два шага: случайное нажатие рядом с «Проверить» не должно снимать привязку.
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
+  const [qr, setQr] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const linked = state.me.linked;
+
+  // QR рисуется в браузере: ссылка с одноразовым кодом никуда не отправляется.
+  useEffect(() => {
+    if (!link) return;
+    let cancelled = false;
+    QRCode.toDataURL(link, { margin: 1, width: 192 })
+      .then((url) => {
+        if (!cancelled) setQr(url);
+      })
+      .catch(() => {
+        if (!cancelled) setQr(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [link]);
+
+  // Автопроверка подключения: пока ссылка показана и Telegram не подключён.
+  useEffect(() => {
+    if (!link || linked) return;
+    let tries = 0;
+    const timer = setInterval(async () => {
+      tries += 1;
+      if (tries > LINK_POLL_MAX) {
+        clearInterval(timer);
+        return;
+      }
+      try {
+        const res = await fetch("/api/v1/notifications", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json().catch(() => null);
+        if (data?.me?.linked === true) {
+          clearInterval(timer);
+          setLink(null);
+          setMessage({ kind: "ok", text: t("settings.linkedNow") });
+          router.refresh();
+        }
+      } catch {
+        // Нет сети — попробуем в следующий раз.
+      }
+    }, LINK_POLL_MS);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [link, linked]);
+
+  async function copyLink() {
+    if (!link) return;
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Буфер недоступен: ссылку можно выделить и скопировать вручную.
+    }
+  }
 
   async function act(method: string, path: string, body?: unknown, onOk?: (data: unknown) => void, okText?: string) {
     setPending(true);
@@ -142,11 +206,27 @@ export function NotificationsPanel({
           </div>
         )}
         {link && (
-          <div className="flex flex-col gap-1 rounded-md border p-3 text-sm">
-            <a href={link} target="_blank" rel="noopener noreferrer" className="break-all underline underline-offset-4">
-              {link}
-            </a>
-            <span className="text-neutral-500">{t("settings.linkOpen")}</span>
+          <div className="flex flex-col gap-3 rounded-md border p-3 text-sm sm:flex-row sm:items-start">
+            {qr && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={qr} alt={t("settings.qrAlt")} width={192} height={192} className="size-48 shrink-0 rounded-md border bg-white" />
+            )}
+            <div className="flex min-w-0 flex-col gap-2">
+              <a href={link} target="_blank" rel="noopener noreferrer" className="break-all underline underline-offset-4">
+                {link}
+              </a>
+              <span className="text-neutral-500">{t("settings.linkOpen")}</span>
+              <div className="flex flex-wrap items-center gap-3">
+                <Button type="button" variant="outline" onClick={copyLink}>
+                  {copied ? t("settings.linkCopied") : t("settings.linkCopy")}
+                </Button>
+                {!linked && (
+                  <span role="status" className="text-neutral-500">
+                    {t("settings.waiting")}
+                  </span>
+                )}
+              </div>
+            </div>
           </div>
         )}
         <label className="flex items-center gap-3 text-base">
@@ -232,8 +312,40 @@ export function NotificationsPanel({
             </select>
           </label>
         )}
+        {canReceiveMorning(role) && (
+          <label className="flex items-center gap-3 text-base">
+            <input
+              type="checkbox"
+              className="size-5"
+              disabled={pending}
+              checked={state.me.settings.morning}
+              onChange={() => saveSettings({ morning: !state.me.settings.morning })}
+            />
+            {t("set.btn.morning")}
+          </label>
+        )}
         <p className="text-sm text-neutral-500">{t("set.note")}</p>
       </section>
+
+      {allowedEventsForRole(role).length > 0 && (
+        <section className="flex flex-col gap-3">
+          <h2 className="text-xl font-semibold">{t("settings.events.title")}</h2>
+          <fieldset className="flex flex-col gap-2" disabled={pending}>
+            {allowedEventsForRole(role).map((event) => (
+              <label key={event} className="flex items-center gap-3 text-base">
+                <input
+                  type="checkbox"
+                  className="size-5"
+                  checked={state.me.settings.events.includes(event)}
+                  onChange={() => saveSettings({ events: toggleEvent(state.me.settings.events, event, role) })}
+                />
+                {t(`set.event.${event}` as NotifyKey)}
+              </label>
+            ))}
+          </fieldset>
+          <p className="text-sm text-neutral-500">{t("settings.events.note")}</p>
+        </section>
+      )}
 
       {state.recipients && (
         <section className="flex flex-col gap-3">

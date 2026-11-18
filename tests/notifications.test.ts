@@ -8,6 +8,7 @@ import { PATCH as recipientPatch } from "@/app/api/v1/notifications/recipients/[
 import { DELETE as linkDelete, POST as linkPost } from "@/app/api/v1/notifications/telegram/link/route";
 import { POST as testPost } from "@/app/api/v1/notifications/test/route";
 import { POST as dispatchRoute } from "@/app/api/internal/notifications/dispatch/route";
+import { PATCH as productPatch } from "@/app/api/v1/products/[id]/route";
 import { POST as productsPost } from "@/app/api/v1/products/route";
 import { GET as refundsGet, POST as refundsPost } from "@/app/api/v1/sales/[id]/refunds/route";
 import { POST as purchasesPost } from "@/app/api/v1/purchases/route";
@@ -23,6 +24,7 @@ import { withTenant } from "@/lib/tenant-context";
 import { hashToken } from "@/modules/auth/service";
 import { BACKOFF_MINUTES, dispatchDue, MAX_ATTEMPTS, nextDelayMs } from "@/modules/notifications/dispatch";
 import { enqueueDailyReportForShift } from "@/modules/notifications/enqueue";
+import { allowedEventsForRole, normalizeEvents, renderEvent, toggleEvent, type EventSnapshot } from "@/modules/notifications/events";
 import { handleCommand, REPORT_COOLDOWN_SEC, resetBotState } from "@/modules/notifications/bot";
 import { commandMenu, registerBotCommands, resolveCommand } from "@/modules/notifications/commands";
 import { handleUpdate, pollUpdates } from "@/modules/notifications/link";
@@ -109,11 +111,13 @@ async function makeUser(tenantId: string, role: "ADMIN" | "STOREKEEPER" | "CASHI
 // По умолчанию режим «после закрытия смены»: так работали тесты T22; режимы по расписанию проверяются отдельно.
 // Утренняя сводка по умолчанию в тестах выключена (morning = false): старые проверки расписания и очереди её не ждут;
 // её проверяют отдельные тесты, включая morning = true.
-async function link(tenantId: string, userId: string, chatId: number, enabled = true, mode: "DAILY" | "WEEKLY" | "SHIFT_CLOSE" = "SHIFT_CLOSE", morning = false) {
+// Мгновенные уведомления (этап 4) в тестах тоже выключены по умолчанию (events = []): они не должны добавлять сообщения в очередь
+// старым проверкам; их проверяют отдельные тесты.
+async function link(tenantId: string, userId: string, chatId: number, enabled = true, mode: "DAILY" | "WEEKLY" | "SHIFT_CLOSE" = "SHIFT_CLOSE", morning = false, events: string[] = []) {
   await db.query(
-    `INSERT INTO notification_recipients (tenant_id, user_id, chat_id, linked_at, enabled, schedule_mode, morning_enabled, updated_at) VALUES ($1, $2, $3, now(), $4, $5, $6, now())
-     ON CONFLICT (user_id) DO UPDATE SET chat_id = EXCLUDED.chat_id, enabled = EXCLUDED.enabled, schedule_mode = EXCLUDED.schedule_mode, morning_enabled = EXCLUDED.morning_enabled`,
-    [tenantId, userId, chatId, enabled, mode, morning],
+    `INSERT INTO notification_recipients (tenant_id, user_id, chat_id, linked_at, enabled, schedule_mode, morning_enabled, event_types, updated_at) VALUES ($1, $2, $3, now(), $4, $5, $6, $7::text[], now())
+     ON CONFLICT (user_id) DO UPDATE SET chat_id = EXCLUDED.chat_id, enabled = EXCLUDED.enabled, schedule_mode = EXCLUDED.schedule_mode, morning_enabled = EXCLUDED.morning_enabled, event_types = EXCLUDED.event_types`,
+    [tenantId, userId, chatId, enabled, mode, morning, events],
   );
 }
 
@@ -1386,17 +1390,17 @@ describe("настройки отчётов (этап 2): API", () => {
   const myState = async (cookie: string) => (await (await call(stateGet, "GET", "/api/v1/notifications", cookie)).json()).me;
 
   it("по умолчанию: основные блоки и топ товаров, ежедневно в 22:00, воскресенье", async () => {
-    expect((await myState(owner.cookie)).settings).toEqual({ types: ["sales", "payments", "refunds", "top_products", "low_stock"], mode: "DAILY", minutes: 1320, weeklyDay: 7, morning: true });
+    expect((await myState(owner.cookie)).settings).toEqual({ types: ["sales", "payments", "refunds", "top_products", "low_stock"], mode: "DAILY", minutes: 1320, weeklyDay: 7, morning: true, events: ["refund", "shift_open", "low_stock", "price_change"] });
   });
 
   it("владелец меняет свои настройки; значения сохраняются в БД и возвращаются", async () => {
     const res = await patch(owner.cookie, owner.userId, { settings: { types: ["payments", "sales"], mode: "WEEKLY", minutes: 570, weeklyDay: 1 } });
     expect(res.status).toBe(200);
-    expect((await res.json()).settings).toEqual({ types: ["sales", "payments"], mode: "WEEKLY", minutes: 570, weeklyDay: 1, morning: true });
+    expect((await res.json()).settings).toEqual({ types: ["sales", "payments"], mode: "WEEKLY", minutes: 570, weeklyDay: 1, morning: true, events: ["refund", "shift_open", "low_stock", "price_change"] });
     const row = (await db.query("SELECT report_types, schedule_mode, send_minutes, weekly_day FROM notification_recipients WHERE user_id = $1", [owner.userId])).rows[0];
     expect(row).toEqual({ report_types: ["sales", "payments"], schedule_mode: "WEEKLY", send_minutes: 570, weekly_day: 1 });
     // Частичное изменение не сбрасывает остальное.
-    expect((await (await patch(owner.cookie, owner.userId, { settings: { minutes: 600 } })).json()).settings).toEqual({ types: ["sales", "payments"], mode: "WEEKLY", minutes: 600, weeklyDay: 1, morning: true });
+    expect((await (await patch(owner.cookie, owner.userId, { settings: { minutes: 600 } })).json()).settings).toEqual({ types: ["sales", "payments"], mode: "WEEKLY", minutes: 600, weeklyDay: 1, morning: true, events: ["refund", "shift_open", "low_stock", "price_change"] });
     expect((await myState(owner.cookie)).settings.minutes).toBe(600);
   });
 
@@ -2126,5 +2130,256 @@ describe("настройки отчётов (этап 2): бот", () => {
     expect(buttonData(fake.sent[0].buttons)).toContain("cmd:settings");
     await handleUpdate(fake, press("cmd:settings", "8101"));
     expect(fake.edited[0].text).toContain("Настройки отчётов");
+  });
+});
+
+describe("мгновенные уведомления (этап 4)", () => {
+  const ALL = ["refund", "shift_open", "low_stock", "price_change"];
+  const msg = (text: string, chatId: string): TelegramUpdate => ({ updateId: 1, chatId, chatType: "private", text });
+  const press = (data: string, chatId: string): TelegramUpdate => ({ updateId: 1, chatId, chatType: "private", text: null, callback: { id: "cb", data, messageId: 77 } });
+  const kinds = async () => (await db.query("SELECT kind FROM daily_reports ORDER BY created_at")).rows.map((r) => r.kind as string);
+  const eventTypes = async (userId: string) => (await db.query("SELECT event_types FROM notification_recipients WHERE user_id = $1", [userId])).rows[0].event_types as string[];
+  const textsTo = (fake: FakeTelegram, chatId: string) => fake.sent.filter((s) => s.chatId === chatId).map((s) => s.text);
+
+  // Продажа 2 шт и данные для возврата одной штуки.
+  async function saleForRefund() {
+    const milk = await createProduct(owner.cookie, "Молоко");
+    await receive(owner.cookie, milk, "20");
+    const shiftId = await openShift(owner.cookie);
+    await sell(owner.cookie, shiftId, milk, "2", "CASH");
+    const saleId = (await db.query("SELECT id FROM sales LIMIT 1")).rows[0].id as string;
+    const items = await (await refundsGet(req("GET", `/api/v1/sales/${saleId}/refunds`, owner.cookie), { params: Promise.resolve({ id: saleId }) })).json();
+    const body = { clientUuid: randomUUID(), shiftId, reason: "Brak", items: [{ saleItemId: items.items[0].saleItemId, qty: "1" }], payments: [{ method: "CASH", amount: "15000.00" }] };
+    const refund = () => refundsPost(req("POST", `/api/v1/sales/${saleId}/refunds`, owner.cookie, body), { params: Promise.resolve({ id: saleId }) });
+    return { refund };
+  }
+
+  beforeEach(() => {
+    resetBotState();
+  });
+
+  it("возврат: получает владелец с включённым видом; администратор с выключенным и кладовщик — нет", async () => {
+    const admin = await makeUser(owner.tenantId, "ADMIN");
+    const keeper = await makeUser(owner.tenantId, "STOREKEEPER");
+    await link(owner.tenantId, owner.userId, 9001, true, "SHIFT_CLOSE", false, ["refund"]);
+    await link(owner.tenantId, admin.userId, 9002, true, "SHIFT_CLOSE", false, []);
+    await link(owner.tenantId, keeper.userId, 9003, true, "SHIFT_CLOSE", false, ALL);
+    const { refund } = await saleForRefund();
+    expect((await refund()).status).toBe(201);
+    expect(await kinds()).toEqual(["EVENT"]);
+    expect((await outbox()).map((o) => o.role)).toEqual(["OWNER"]);
+
+    const fake = new FakeTelegram();
+    expect(await dispatchDue(fake)).toMatchObject({ claimed: 1, sent: 1 });
+    const text = textsTo(fake, "9001")[0];
+    expect(text).toContain("Возврат №1 (чек №1) · Магазин Барака");
+    expect(text).toContain(`Сумма: 15${NBSP}000${NBSP}сум`);
+    expect(text).toContain("Кассир: Owner");
+    expect(text).toContain("Причина: Brak");
+    expect(textsTo(fake, "9002")).toEqual([]);
+    expect(textsTo(fake, "9003")).toEqual([]);
+  });
+
+  it("повтор того же возврата (тот же clientUuid) второго сообщения не создаёт", async () => {
+    await link(owner.tenantId, owner.userId, 9011, true, "SHIFT_CLOSE", false, ["refund"]);
+    const { refund } = await saleForRefund();
+    await refund();
+    await refund();
+    expect(await outbox()).toHaveLength(1);
+  });
+
+  it("открытие смены: кто и с какой суммой; кладовщик такого не получает", async () => {
+    const keeper = await makeUser(owner.tenantId, "STOREKEEPER");
+    await link(owner.tenantId, owner.userId, 9021, true, "SHIFT_CLOSE", false, ["shift_open"]);
+    await link(owner.tenantId, keeper.userId, 9022, true, "SHIFT_CLOSE", false, ALL);
+    await openShift(owner.cookie);
+    expect((await outbox()).map((o) => o.role)).toEqual(["OWNER"]);
+    const fake = new FakeTelegram();
+    await dispatchDue(fake);
+    const text = textsTo(fake, "9021")[0];
+    expect(text).toContain("Смена открыта · Магазин Барака");
+    expect(text).toContain("Кассир: Owner");
+    expect(text).toContain(`В кассе: 0${NBSP}сум`);
+    expect(textsTo(fake, "9022")).toEqual([]);
+  });
+
+  it("остатки: «заканчивается» и «закончился» по разу на переход через порог; товар без минимума не отслеживается", async () => {
+    const keeper = await makeUser(owner.tenantId, "STOREKEEPER");
+    await link(owner.tenantId, owner.userId, 9031, true, "SHIFT_CLOSE", false, ["low_stock"]);
+    await link(owner.tenantId, keeper.userId, 9032, true, "SHIFT_CLOSE", false, ["low_stock"]);
+    const milk = await createProduct(owner.cookie, "Молоко", "5");
+    const bread = await createProduct(owner.cookie, "Хлеб", "0");
+    await receive(owner.cookie, milk, "6");
+    await receive(owner.cookie, bread, "2");
+    const shiftId = await openShift(owner.cookie);
+    await sell(owner.cookie, shiftId, milk, "2", "CASH"); // 6 → 4: ниже минимума
+    expect(await outbox()).toHaveLength(2);
+    await sell(owner.cookie, shiftId, milk, "1", "CASH"); // 4 → 3: уже ниже, нового сообщения нет
+    await sell(owner.cookie, shiftId, milk, "2", "CASH"); // 3 → 1
+    expect(await outbox()).toHaveLength(2);
+    await sell(owner.cookie, shiftId, milk, "1", "CASH"); // 1 → 0: закончился
+    await sell(owner.cookie, shiftId, bread, "1", "CASH"); // без минимума — ничего
+    await sell(owner.cookie, shiftId, bread, "1", "CASH");
+    expect(await outbox()).toHaveLength(4);
+
+    const fake = new FakeTelegram();
+    await dispatchDue(fake);
+    for (const chat of ["9031", "9032"]) {
+      const texts = textsTo(fake, chat);
+      expect(texts).toHaveLength(2);
+      expect(texts.some((t) => t.includes("Товар заканчивается") && t.includes("Молоко: осталось 4 шт (минимум 5)"))).toBe(true);
+      expect(texts.some((t) => t.includes("Товар закончился") && t.includes("Молоко: осталось 0 шт (минимум 5)"))).toBe(true);
+    }
+  });
+
+  it("смена цены: прежняя и новая цена и кто изменил; без смены цены сообщения нет", async () => {
+    await link(owner.tenantId, owner.userId, 9041, true, "SHIFT_CLOSE", false, ["price_change"]);
+    const milk = await createProduct(owner.cookie, "Молоко");
+    const patch = (body: unknown) => productPatch(req("PATCH", `/api/v1/products/${milk}`, owner.cookie, body), { params: Promise.resolve({ id: milk }) });
+    expect((await patch({ name: "Молоко 1 л" })).status).toBe(200);
+    expect(await outbox()).toHaveLength(0);
+    expect((await patch({ salePrice: "18000" })).status).toBe(200);
+    expect(await outbox()).toHaveLength(1);
+    const fake = new FakeTelegram();
+    await dispatchDue(fake);
+    const text = textsTo(fake, "9041")[0];
+    expect(text).toContain("Изменена цена · Магазин Барака");
+    expect(text).toContain(`Молоко 1 л: 15${NBSP}000${NBSP}сум → 18${NBSP}000${NBSP}сум`);
+    expect(text).toContain("Кто изменил: Owner");
+  });
+
+  it("по умолчанию у нового получателя включены все четыре вида", async () => {
+    await db.query("INSERT INTO notification_recipients (tenant_id, user_id, chat_id, updated_at) VALUES ($1, $2, 9051, now())", [owner.tenantId, owner.userId]);
+    expect((await eventTypes(owner.userId)).sort()).toEqual([...ALL].sort());
+  });
+
+  it("настройки в боте: строка «Мгновенные», кнопки по роли и переключение вида", async () => {
+    const keeper = await makeUser(owner.tenantId, "STOREKEEPER");
+    await link(owner.tenantId, owner.userId, 9061, true, "SHIFT_CLOSE", false, ALL);
+    await link(owner.tenantId, keeper.userId, 9062, true, "SHIFT_CLOSE", false, ["low_stock"]);
+    const fake = new FakeTelegram();
+    await handleUpdate(fake, msg("/settings", "9061"));
+    expect(fake.sent[0].text).toContain("Мгновенные: Возвраты, Открытие смены, Остатки, Смена цены");
+    expect((fake.sent[0].buttons ?? []).flat().map((b) => b.data)).toEqual(expect.arrayContaining(ALL.map((e) => `set:e:${e}:${owner.userId}`)));
+
+    await handleUpdate(fake, press(`set:e:refund:${owner.userId}`, "9061"));
+    expect(await eventTypes(owner.userId)).toEqual(["shift_open", "low_stock", "price_change"]);
+    expect(fake.edited[fake.edited.length - 1].text).toContain("Мгновенные: Открытие смены, Остатки, Смена цены");
+    await handleUpdate(fake, press(`set:e:refund:${owner.userId}`, "9061"));
+    expect(await eventTypes(owner.userId)).toEqual(ALL);
+
+    // Кладовщик видит и меняет только остатки; чужой вид кнопкой не включить.
+    await handleUpdate(fake, msg("/settings", "9062"));
+    const keeperScreen = fake.sent[fake.sent.length - 1];
+    expect(keeperScreen.text).toContain("Мгновенные: Остатки");
+    expect((keeperScreen.buttons ?? []).flat().map((b) => b.data).filter((d) => d?.startsWith("set:e:"))).toEqual([`set:e:low_stock:${keeper.userId}`]);
+    await handleUpdate(fake, press(`set:e:refund:${keeper.userId}`, "9062"));
+    expect(await eventTypes(keeper.userId)).toEqual(["low_stock"]);
+    await handleUpdate(fake, press(`set:e:low_stock:${keeper.userId}`, "9062"));
+    expect(await eventTypes(keeper.userId)).toEqual([]);
+  });
+
+  it("узбекский текст и роли: кладовщику возврат не показывается, администратору показывается", () => {
+    const snap: EventSnapshot = { version: 1, event: "refund", storeName: "Барака", at: "2026-11-08T05:30:00.000Z", number: 3, saleNumber: 7, total: "15000.00", reason: "Brak", cashier: "Ali" };
+    expect(renderEvent({ snapshot: snap, role: "STOREKEEPER", locale: "ru" })).toBeNull();
+    expect(renderEvent({ snapshot: snap, role: "CASHIER", locale: "ru" })).toBeNull();
+    const uz = renderEvent({ snapshot: snap, role: "ADMIN", locale: "uz-Latn" })!;
+    expect(uz).toContain("Qaytarish №3 (chek №7) · Барака");
+    expect(uz).toContain("Kassir: Ali");
+    expect(uz).toContain("10:30"); // 05:30 UTC = 10:30 по Ташкенту
+    const stock: EventSnapshot = { version: 1, event: "low_stock", storeName: "Барака", at: snap.at, level: "out", name: "Sut", unitCode: "pcs", qty: "0.000", minStock: "5.000" };
+    expect(renderEvent({ snapshot: stock, role: "STOREKEEPER", locale: "uz-Latn" })).toContain("Tovar tugadi");
+  });
+
+  it("выбор видов: по роли, без повторов и неизвестных; пустой выбор допустим", () => {
+    expect(allowedEventsForRole("OWNER")).toEqual(ALL);
+    expect(allowedEventsForRole("STOREKEEPER")).toEqual(["low_stock"]);
+    expect(allowedEventsForRole("CASHIER")).toEqual([]);
+    expect(normalizeEvents(["price_change", "refund", "x"], "ADMIN")).toEqual(["refund", "price_change"]);
+    expect(normalizeEvents(["refund"], "STOREKEEPER")).toEqual([]);
+    expect(toggleEvent(["refund"], "refund", "OWNER")).toEqual([]);
+    expect(toggleEvent([], "low_stock", "OWNER")).toEqual(["low_stock"]);
+    expect(toggleEvent(["low_stock"], "refund", "STOREKEEPER")).toEqual(["low_stock"]);
+  });
+
+  it("каждый ключ мгновенных уведомлений есть в обоих языках", () => {
+    for (const locale of LOCALES) {
+      for (const key of ["event.refund", "event.shiftOpen", "event.lowStock.low", "event.lowStock.out", "event.price", "set.events", "set.events.none"] as NotifyKey[]) {
+        expect(notifyMessages[locale][key]).toBeTruthy();
+      }
+    }
+  });
+});
+
+describe("страница подключения и переключатели (этап 5)", () => {
+  const ALL = ["refund", "shift_open", "low_stock", "price_change"];
+  const patch = (cookie: string, userId: string, body: unknown) =>
+    recipientPatch(req("PATCH", `/api/v1/notifications/recipients/${userId}`, cookie, body), { params: Promise.resolve({ userId }) });
+  const myState = async (cookie: string) => (await (await call(stateGet, "GET", "/api/v1/notifications", cookie)).json()).me;
+
+  it("ссылка подключения действует 48 часов и одноразовая; в базе срок тот же", async () => {
+    const res = await call(linkPost, "POST", "/api/v1/notifications/telegram/link", owner.cookie);
+    expect(res.status).toBe(201);
+    const { url, expiresAt } = await res.json();
+    expect(url).toMatch(/^https:\/\/t\.me\/StoreGoTestBot\?start=[\w-]+$/);
+    const left = new Date(expiresAt).getTime() - Date.now();
+    expect(left).toBeGreaterThan(48 * 3600_000 - 60_000);
+    expect(left).toBeLessThanOrEqual(48 * 3600_000);
+    const row = (await db.query("SELECT expires_at FROM telegram_link_codes WHERE user_id = $1 AND used_at IS NULL", [owner.userId])).rows;
+    expect(row).toHaveLength(1);
+    expect(Math.abs(new Date(row[0].expires_at).getTime() - new Date(expiresAt).getTime())).toBeLessThan(1000);
+    // Новая ссылка отменяет прежнюю.
+    await call(linkPost, "POST", "/api/v1/notifications/telegram/link", owner.cookie);
+    expect((await db.query("SELECT 1 FROM telegram_link_codes WHERE user_id = $1 AND used_at IS NULL", [owner.userId])).rows).toHaveLength(1);
+  });
+
+  it("опрос статуса: страница видит, что Telegram подключился, после перехода по ссылке в боте", async () => {
+    const { url } = await (await call(linkPost, "POST", "/api/v1/notifications/telegram/link", owner.cookie)).json();
+    expect((await myState(owner.cookie)).linked).toBe(false);
+    const code = url.split("start=")[1];
+    const fake = new FakeTelegram();
+    await handleUpdate(fake, { updateId: 1, chatId: "9101", chatType: "private", text: `/start ${code}` });
+    expect(fake.sent[0].text).toContain("Готово");
+    expect((await myState(owner.cookie)).linked).toBe(true);
+  });
+
+  it("мгновенные виды через API: по умолчанию все, выбор сохраняется, пустой выбор допустим, неизвестный вид отклоняется", async () => {
+    expect((await myState(owner.cookie)).settings.events).toEqual(ALL);
+    const res = await patch(owner.cookie, owner.userId, { settings: { events: ["low_stock", "refund"] } });
+    expect(res.status).toBe(200);
+    expect((await res.json()).settings.events).toEqual(["refund", "low_stock"]);
+    expect((await db.query("SELECT event_types FROM notification_recipients WHERE user_id = $1", [owner.userId])).rows[0].event_types).toEqual(["refund", "low_stock"]);
+    expect((await (await patch(owner.cookie, owner.userId, { settings: { events: [] } })).json()).settings.events).toEqual([]);
+    // Другие настройки мгновенные виды не трогают.
+    expect((await (await patch(owner.cookie, owner.userId, { settings: { minutes: 600 } })).json()).settings.events).toEqual([]);
+    expect((await patch(owner.cookie, owner.userId, { settings: { events: ["zzz"] } })).status).toBe(422);
+  });
+
+  it("кладовщик с разрешением: из мгновенных видов остаются только остатки; утренняя закупка включается и выключается", async () => {
+    const keeper = await makeUser(owner.tenantId, "STOREKEEPER");
+    await link(owner.tenantId, keeper.userId, 9111, true, "SHIFT_CLOSE", true, ALL);
+    const res = await patch(keeper.cookie, keeper.userId, { settings: { events: ["refund", "price_change", "low_stock"] } });
+    expect(res.status).toBe(200);
+    expect((await res.json()).settings.events).toEqual(["low_stock"]);
+    expect((await myState(keeper.cookie)).settings.events).toEqual(["low_stock"]);
+    expect((await (await patch(keeper.cookie, keeper.userId, { settings: { morning: false } })).json()).settings.morning).toBe(false);
+  });
+
+  it("настройки чужого сотрудника владелец не меняет (мгновенные виды тоже)", async () => {
+    const admin = await makeUser(owner.tenantId, "ADMIN");
+    await link(owner.tenantId, admin.userId, 9121, true, "SHIFT_CLOSE", false, ALL);
+    expect((await patch(owner.cookie, admin.userId, { settings: { events: [] } })).status).toBe(403);
+    expect((await db.query("SELECT event_types FROM notification_recipients WHERE user_id = $1", [admin.userId])).rows[0].event_types).toEqual(ALL);
+  });
+
+  it("тексты страницы подключения есть на обоих языках; срок ссылки в подсказках — 48 часов", () => {
+    for (const locale of LOCALES) {
+      for (const key of ["settings.qrAlt", "settings.linkCopy", "settings.linkCopied", "settings.waiting", "settings.linkedNow", "settings.events.title", "settings.events.note", "settings.linkOpen", "bot.connect"] as NotifyKey[]) {
+        expect(notifyMessages[locale][key]).toBeTruthy();
+      }
+    }
+    expect(notifyMessages.ru["settings.linkOpen"]).toContain("48 часов");
+    expect(notifyMessages["uz-Latn"]["settings.linkOpen"]).toContain("48 soat");
+    expect(notifyMessages.ru["bot.connect"]).toContain("48 часов");
   });
 });

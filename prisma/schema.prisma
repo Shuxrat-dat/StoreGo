@@ -572,6 +572,8 @@ model NotificationRecipient {
   weeklyDay    Int      @default(7) @map("weekly_day") @db.SmallInt
   // Утренняя сводка за вчера в 09:00 (Ташкент), не зависит от режима вечернего отчёта. По умолчанию включена.
   morningEnabled Boolean @default(true) @map("morning_enabled")
+  // Мгновенные уведомления (этап 4): включённые виды (refund, shift_open, low_stock, price_change), по умолчанию все.
+  eventTypes String[] @default(["refund", "shift_open", "low_stock", "price_change"]) @map("event_types")
   linkedAt  DateTime? @map("linked_at") @db.Timestamptz(3)
   createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)

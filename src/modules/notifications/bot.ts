@@ -6,6 +6,7 @@ import { can } from "@/lib/permissions";
 import { loadForecast, WINDOW_DAYS } from "@/modules/inventory/forecast";
 import { lowStockRows } from "@/modules/inventory/queries";
 import { resolveCommand } from "./commands";
+import { allowedEventsForRole, EVENT_TYPES, toggleEvent, type EventType } from "./event-types";
 import { formatLowStockDigest } from "./digest";
 import { chatLinks, chatSettings, saveChatLocale, saveChatSettings, unlinkChat, type ChatLink, type ChatSettings } from "./queries";
 import { buildSnapshot, renderReportForRole, tashkentDate, tashkentTime } from "./report";
@@ -238,11 +239,12 @@ async function present(client: TelegramClient, chatId: string, messageId: number
 }
 
 const toSettings = (row: ChatSettings, role: string): ReportSettings =>
-  settingsFromRow({ reportTypes: row.types, scheduleMode: row.mode, sendMinutes: row.minutes, weeklyDay: row.weeklyDay, morningEnabled: row.morning }, role);
+  settingsFromRow({ reportTypes: row.types, scheduleMode: row.mode, sendMinutes: row.minutes, weeklyDay: row.weeklyDay, morningEnabled: row.morning, eventTypes: row.events }, role);
 
 // Экран настроек отчётов одной привязки: текст с текущими значениями и кнопки. Данные кнопок содержат id сотрудника
 // (до 64 байт), но он проверяется по привязкам этого чата при каждом нажатии.
 function settingsScreen(link: ChatLink, s: ReportSettings, t: Tr): { text: string; buttons: TelegramButton[][] } {
+  const events = s.events;
   const uid = link.userId;
   const lines = [
     t("set.title", { store: link.storeName ?? "—" }),
@@ -252,6 +254,8 @@ function settingsScreen(link: ChatLink, s: ReportSettings, t: Tr): { text: strin
   if (s.mode !== "SHIFT_CLOSE") lines.push(t("set.time", { time: formatMinutes(s.minutes) }));
   if (s.mode === "WEEKLY") lines.push(t("set.day", { day: t(`set.dayLong.${s.weeklyDay}` as NotifyKey) }));
   if (canReceiveMorning(link.role)) lines.push(t("set.morning", { state: t(s.morning ? "set.morning.on" : "set.morning.off") }));
+  const eventList = events.map((e) => t(`set.event.${e}` as NotifyKey)).join(", ") || t("set.events.none");
+  lines.push(t("set.events", { list: eventList }));
   lines.push(t("set.note"));
 
   const typeButtons = allowedTypesForRole(link.role).map((x) => ({
@@ -261,6 +265,11 @@ function settingsScreen(link: ChatLink, s: ReportSettings, t: Tr): { text: strin
   const buttons: TelegramButton[][] = [];
   for (let i = 0; i < typeButtons.length; i += 2) buttons.push(typeButtons.slice(i, i + 2));
   if (canReceiveMorning(link.role)) buttons.push([{ text: clip(`${s.morning ? "✅" : "⬜"} ${t("set.btn.morning")}`), data: `set:o:1:${uid}` }]);
+  const eventButtons = allowedEventsForRole(link.role).map((e) => ({
+    text: clip(`${events.includes(e) ? "✅" : "⬜"} ${t(`set.event.${e}` as NotifyKey)}`),
+    data: `set:e:${e}:${uid}`,
+  }));
+  for (let i = 0; i < eventButtons.length; i += 2) buttons.push(eventButtons.slice(i, i + 2));
   buttons.push(SCHEDULE_MODES.map((m) => ({ text: clip(`${s.mode === m ? "● " : ""}${t(`set.mode.${m}` as NotifyKey)}`), data: `set:m:${m}:${uid}` })));
   if (s.mode !== "SHIFT_CLOSE") {
     buttons.push([
@@ -302,10 +311,10 @@ async function changeSettings(client: TelegramClient, chatId: string, messageId:
   if (!row) return present(client, chatId, messageId, t("set.unavailable"));
   const current = toSettings(row, link.role);
 
-  let patch: { types?: ReportType[]; mode?: ScheduleMode; minutes?: number; weeklyDay?: number; morning?: boolean } | null = null;
+  let patch: { types?: ReportType[]; mode?: ScheduleMode; minutes?: number; weeklyDay?: number; morning?: boolean; events?: EventType[] } | null = null;
   if (action === "o" && canReceiveMorning(link.role)) patch = { morning: !current.morning };
-  else
-  if (action === "t" && (REPORT_TYPES as readonly string[]).includes(arg)) patch = { types: toggleType(current.types, arg as ReportType, link.role) };
+  else if (action === "e" && (EVENT_TYPES as readonly string[]).includes(arg)) patch = { events: toggleEvent(row.events, arg as EventType, link.role) };
+  else if (action === "t" && (REPORT_TYPES as readonly string[]).includes(arg)) patch = { types: toggleType(current.types, arg as ReportType, link.role) };
   else if (action === "m" && (SCHEDULE_MODES as readonly string[]).includes(arg)) patch = { mode: arg as ScheduleMode };
   else if (action === "d" && ["-60", "-30", "30", "60"].includes(arg)) patch = { minutes: shiftMinutes(current.minutes, Number(arg)) };
   else if (action === "w" && /^[1-7]$/.test(arg)) patch = { weeklyDay: Number(arg) };

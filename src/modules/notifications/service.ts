@@ -6,17 +6,19 @@ import { assertCan, can } from "@/lib/permissions";
 import { withTenant, type TenantTx } from "@/lib/tenant-context";
 import { hashToken, type CurrentUser } from "@/modules/auth/service";
 import { idSchema, updateRecipientSchema } from "./schema";
+import { normalizeEvents } from "./event-types";
 import { DEFAULT_SETTINGS, normalizeTypes, settingsFromRow, type ReportSettings } from "./settings";
 import { getTelegramConfig, type TelegramClient } from "./telegram";
 
-export const LINK_CODE_TTL_MS = 15 * 60 * 1000;
+// Ссылка подключения одноразовая и действует 48 часов (решение владельца): её можно заранее отправить сотруднику.
+export const LINK_CODE_TTL_MS = 48 * 60 * 60 * 1000;
 const LISTED_ROLES = ["OWNER", "ADMIN", "STOREKEEPER"] as const;
 
 const ownRecipient = (tx: TenantTx, userId: string) => tx.notificationRecipient.findUnique({ where: { userId } });
 
 // Настройки отчётов получателя; без записи — значения по умолчанию (блоки по роли).
 const settingsOf = (rec: Parameters<typeof settingsFromRow>[0] | null, role: string): ReportSettings =>
-  rec ? settingsFromRow(rec, role) : { ...DEFAULT_SETTINGS, types: normalizeTypes(DEFAULT_SETTINGS.types, role) };
+  rec ? settingsFromRow(rec, role) : { ...DEFAULT_SETTINGS, types: normalizeTypes(DEFAULT_SETTINGS.types, role), events: normalizeEvents(DEFAULT_SETTINGS.events, role) };
 
 // Кладовщик получает уведомления только с разрешением владельца; кассир — никогда.
 function assertCanReceive(actor: CurrentUser, recipient: { enabled: boolean } | null) {
@@ -115,8 +117,16 @@ export async function updateRecipient(actor: CurrentUser, rawUserId: string, raw
         minutes: input.settings.minutes ?? current.minutes,
         weeklyDay: input.settings.weeklyDay ?? current.weeklyDay,
         morning: input.settings.morning ?? current.morning,
+        events: input.settings.events ? normalizeEvents(input.settings.events, actor.role) : current.events,
       };
-      const data = { reportTypes: next.types, scheduleMode: next.mode, sendMinutes: next.minutes, weeklyDay: next.weeklyDay, morningEnabled: next.morning };
+      const data = {
+        reportTypes: next.types,
+        scheduleMode: next.mode,
+        sendMinutes: next.minutes,
+        weeklyDay: next.weeklyDay,
+        morningEnabled: next.morning,
+        eventTypes: next.events,
+      };
       await tx.notificationRecipient.upsert({
         where: { userId },
         create: { tenantId: actor.tenantId, userId, ...data },

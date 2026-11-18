@@ -8,6 +8,7 @@ import { isQuantityAllowed } from "@/modules/catalog/schema";
 import { applyMovement, lockNumbering } from "@/modules/inventory/queries";
 import { coinsBackFor } from "@/modules/loyalty/math";
 import { applyRefundLoyalty } from "@/modules/loyalty/service";
+import { tryEnqueueEvent, type EventPayload } from "@/modules/notifications/events";
 import { requireOpenShift } from "@/modules/shifts/service";
 import { createRefundSchema, refundPermissionSchema, saleIdSchema } from "./refund-schema";
 import { lineTotal } from "./service";
@@ -68,9 +69,11 @@ export async function createRefund(actor: CurrentUser, rawSaleId: string, raw: u
   const input = createRefundSchema.parse(raw);
   if (!actor.storeId) throw new AppError("VALIDATION_ERROR", "User has no store");
   const storeId = actor.storeId;
+  // Уведомление о возврате ставится в очередь только после успешного завершения транзакции.
+  const pending: EventPayload[] = [];
 
   try {
-    return await withTenant(actor.tenantId, async (tx) => {
+    const result = await withTenant(actor.tenantId, async (tx) => {
       // Кассиру возвраты разрешает владелец (отдельное разрешение); владелец и администратор — всегда.
       const me = await tx.user.findUnique({ where: { id: actor.id }, select: { refundAllowed: true } });
       assertCan(actor, "sales.refund", { refundGranted: me?.refundAllowed === true });
@@ -211,8 +214,11 @@ export async function createRefund(actor: CurrentUser, rawSaleId: string, raw: u
         details: { number: refund.number, saleId, total: total.toFixed(2), reason: input.reason },
       });
       const row = await tx.refund.findUniqueOrThrow({ where: { id: refund.id }, include: refundInclude });
+      pending.push({ event: "refund", number: refund.number, saleNumber: sale.number, total: total.toFixed(2), reason: input.reason, cashier: actor.fullName });
       return { refund: toRefundDto(row), created: true, loyalty };
     });
+    if (result.created) for (const event of pending) await tryEnqueueEvent(actor.tenantId, storeId, event);
+    return result;
   } catch (e) {
     // Две одновременные отправки одного client_uuid: вторая получает уже созданный документ.
     if (isUniqueViolation(e)) {
