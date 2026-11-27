@@ -2,6 +2,7 @@
 
 import { CircleCheck, Printer, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { formatMoney } from "@/lib/format";
 import { useT } from "@/lib/i18n/client";
 import type { MessageKey } from "@/lib/i18n/messages";
@@ -234,7 +235,9 @@ export function ReceiptDialog({
         </div>
       </div>
 
-      {/* Выделенная область для печати чека (активируется при @media print) */}
+      {/* Выделенная область для печати чека (активируется при @media print). Выносится прямо в <body>:
+          иначе left: 0 считается от колонки кассы справа от бокового меню, и чек уходит за правый край ленты. */}
+      {createPortal(
       <div id="receipt-print-area" className={printWidth === "58" ? "print-w-58" : "print-w-80"}>
         <div style={{ textAlign: "center", marginBottom: "6px" }}>
           <div style={{ fontSize: "14px", fontWeight: "bold", textTransform: "uppercase" }}>StoreGo</div>
@@ -337,7 +340,9 @@ export function ReceiptDialog({
         <div style={{ textAlign: "center", fontSize: "11px", marginTop: "6px" }}>
           {t("pos.receipt.thanks")}
         </div>
-      </div>
+      </div>,
+      document.body,
+      )}
     </div>
   );
 }
