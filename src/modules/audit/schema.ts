@@ -4,6 +4,7 @@ import { z } from "zod";
 export const AUDIT_ACTIONS = [
   "auth.login",
   "product.price",
+  "product.barcode.delete",
   "purchase.create",
   "shift.open",
   "shift.close",

@@ -1,11 +1,13 @@
 "use client";
 
+import { X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { requestJson } from "@/components/auth/api";
 import { FormField } from "@/components/auth/form-field";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/lib/i18n/client";
+import type { MessageKey } from "@/lib/i18n/messages";
 import { quickaddTranslate, type QuickAddKey } from "@/lib/i18n/quickadd-messages";
 import { moneySchema, quantitySchema } from "@/modules/catalog/schema";
 import { copyDirectoryPhoto, fetchDirectory, suggestToDirectory } from "./directory-client";
@@ -51,6 +53,8 @@ export function ProductForm({ units, categories, product, minStockLabels }: Prop
   const [barcodesText, setBarcodesText] = useState("");
   const [barcodes, setBarcodes] = useState(product?.barcodes ?? []);
   const [newBarcode, setNewBarcode] = useState("");
+  // Штрихкод, который ждёт подтверждения удаления (G1).
+  const [confirmCode, setConfirmCode] = useState<string | null>(null);
   const [errors, setErrors] = useState<Errors>({});
   const [pending, setPending] = useState(false);
   // Подсказка из общего справочника (D72): код, по которому искали, сама запись и согласие взять фото.
@@ -145,6 +149,31 @@ export function ProductForm({ units, categories, product, minStockLabels }: Prop
     setSuggestNote(`dir.suggest.${result}` as QuickAddKey);
   }
 
+  // Удаление штрихкода (G1): после подтверждения, ошибка показывается под полем нового штрихкода.
+  async function onDeleteBarcode(code: string) {
+    if (!product) return;
+    setPending(true);
+    let messageKey: MessageKey | null = null;
+    try {
+      const res = await fetch(`/api/v1/products/${product.id}/barcodes/${encodeURIComponent(code)}`, { method: "DELETE" });
+      if (!res.ok) {
+        const errCode = (await res.json().catch(() => null))?.error?.code;
+        messageKey = errCode === "FORBIDDEN" ? "error.forbidden" : errCode === "NOT_FOUND" ? "error.notFound" : "error.unknown";
+      }
+    } catch {
+      messageKey = "error.network";
+    }
+    setPending(false);
+    setConfirmCode(null);
+    if (messageKey) {
+      setErrors({ newBarcode: t(messageKey) });
+      return;
+    }
+    setBarcodes(barcodes.filter((b) => b !== code));
+    setErrors({});
+    router.refresh();
+  }
+
   async function onAddBarcode() {
     const code = newBarcode.trim();
     if (!product) return;
@@ -232,13 +261,38 @@ export function ProductForm({ units, categories, product, minStockLabels }: Prop
       {product ? (
         <div className="flex flex-col gap-2">
           <p className="text-base font-medium">{t("product.barcodesExisting")}</p>
-          <ul className="flex flex-wrap gap-2">
+          <ul className="flex flex-wrap gap-3 pt-2">
             {barcodes.map((code) => (
-              <li key={code} className="rounded-md bg-neutral-100 px-2 py-1 font-mono text-sm dark:bg-neutral-800">
+              <li key={code} className="relative rounded-md bg-neutral-100 py-2 pl-3 pr-7 font-mono text-sm dark:bg-neutral-800">
                 {code}
+                <button
+                  type="button"
+                  aria-label={t("product.barcodeDelete", { code })}
+                  title={t("product.barcodeDelete", { code })}
+                  disabled={pending}
+                  onClick={() => setConfirmCode(code)}
+                  className="absolute -right-3 -top-3 flex size-8 items-center justify-center rounded-full border border-neutral-300 bg-white text-neutral-600 shadow-sm hover:border-red-300 hover:bg-red-50 hover:text-red-700 disabled:opacity-50 dark:bg-neutral-900"
+                >
+                  <X className="size-4" aria-hidden />
+                </button>
               </li>
             ))}
           </ul>
+          {confirmCode && (
+            <div role="alertdialog" aria-labelledby="barcode-delete-confirm" className="flex flex-col gap-3 rounded-md border border-amber-300 bg-amber-50 p-3">
+              <p id="barcode-delete-confirm" className="text-base text-amber-900">
+                {t("product.barcodeDeleteConfirm", { code: confirmCode })}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" size="lg" variant="destructive" disabled={pending} onClick={() => void onDeleteBarcode(confirmCode)}>
+                  {t("product.barcodeDeleteYes")}
+                </Button>
+                <Button type="button" size="lg" variant="outline" disabled={pending} onClick={() => setConfirmCode(null)}>
+                  {t("product.barcodeDeleteNo")}
+                </Button>
+              </div>
+            </div>
+          )}
           <div
             onKeyDown={(e) => {
               // Enter сканера добавляет штрихкод к товару, а не отправляет всю форму.

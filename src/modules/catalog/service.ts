@@ -292,6 +292,21 @@ export async function addBarcode(actor: CurrentUser, rawId: unknown, raw: unknow
   return { productId: id, code };
 }
 
+// Удаление штрихкода самого товара (G1). Штрихкод упаковки удаляется в блоке «Упаковки» (packages.ts), здесь — 404.
+export async function removeBarcode(actor: CurrentUser, rawId: unknown, rawCode: unknown) {
+  assertCan(actor, "catalog.edit");
+  const id = idParamSchema.parse(rawId);
+  const { code } = addBarcodeSchema.parse({ code: rawCode });
+  await withTenant(actor.tenantId, async (tx) => {
+    const product = await findProduct(tx, id);
+    if (!product) throw new AppError("NOT_FOUND", "Product not found");
+    const { count } = await tx.barcode.deleteMany({ where: { productId: id, code, packageId: null } });
+    if (!count) throw new AppError("NOT_FOUND", "Barcode not found");
+    await recordAudit(tx, actor, { action: "product.barcode.delete", entity: "product", entityId: id, details: { name: product.name, code } });
+  });
+  return { productId: id, code };
+}
+
 // --- Импорт каталога (CSV/XLSX) ---
 
 export type ImportError = { row: number; code: string; message: string };

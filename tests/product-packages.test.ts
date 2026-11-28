@@ -1,6 +1,7 @@
 import { Client } from "pg";
 import { Prisma } from "@/generated/prisma/client";
 import { POST as registerRoute } from "@/app/api/v1/auth/register/route";
+import { DELETE as barcodeDelete } from "@/app/api/v1/products/[id]/barcodes/[code]/route";
 import { DELETE as packageDelete, PATCH as packagePatch } from "@/app/api/v1/products/[id]/packages/[packageId]/route";
 import { POST as packagesPost } from "@/app/api/v1/products/[id]/packages/route";
 import { PATCH as productPatch } from "@/app/api/v1/products/[id]/route";
@@ -196,5 +197,31 @@ describe("штрихкод упаковки до продажи упаковко
     expect(exact.total).toBe(0);
     const search = await (await productsGet(req("GET", "/api/v1/products?search=PACK-76", owner.cookie))).json();
     expect(search.items.map((p: { id: string }) => p.id)).toEqual([product.id]);
+  });
+});
+
+describe("удаление штрихкода (G1)", () => {
+  const removeBarcode = (id: string, code: string, cookie = owner.cookie) =>
+    barcodeDelete(req("DELETE", `/api/v1/products/${id}/barcodes/${encodeURIComponent(code)}`, cookie), { params: Promise.resolve({ id, code: encodeURIComponent(code) }) });
+
+  it("удаляет штрихкод товара и пишет в журнал; код освобождается", async () => {
+    const product = await createProduct({ barcodes: ["4600000000017", "PIECE-1"] });
+    const res = await removeBarcode(product.id, "PIECE-1");
+    expect(res.status).toBe(200);
+    expect((await db.query("SELECT code FROM barcodes WHERE product_id = $1", [product.id])).rows).toEqual([{ code: "4600000000017" }]);
+    const log = await db.query("SELECT details FROM audit_log WHERE action = 'product.barcode.delete'");
+    expect(log.rows).toEqual([{ details: { name: "Памперсы 4", code: "PIECE-1" } }]);
+    await createProduct({ name: "Другой", barcodes: ["PIECE-1"] });
+  });
+
+  it("кассир — 403; чужая организация, нет кода, код упаковки — 404", async () => {
+    const product = await createProduct({ barcodes: ["PIECE-1"] });
+    await addPackage(product.id, { barcodes: ["PACK-76"] });
+    expect((await removeBarcode(product.id, "PIECE-1", await cashier(owner.tenantId))).status).toBe(403);
+    const other = await registerOwner("beta@example.com");
+    expect((await removeBarcode(product.id, "PIECE-1", other.cookie)).status).toBe(404);
+    expect((await removeBarcode(product.id, "NOPE-1")).status).toBe(404);
+    expect((await removeBarcode(product.id, "PACK-76")).status).toBe(404);
+    expect((await db.query("SELECT count(*)::int AS n FROM barcodes")).rows[0].n).toBe(2);
   });
 });
