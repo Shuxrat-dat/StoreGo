@@ -15,6 +15,8 @@ export const AUDIT_ACTIONS = [
   "sale.price_override",
   "refund.create",
   "debt.payment",
+  "stocktake.post",
+  "stocktake.cancel",
   "receipt.copy",
 ] as const;
 

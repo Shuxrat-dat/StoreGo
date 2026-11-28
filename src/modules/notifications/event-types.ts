@@ -1,6 +1,6 @@
 // Виды мгновенных уведомлений и правила по ролям. Чистая логика без базы и Telegram: используется и ботом, и страницей настроек.
 
-export const EVENT_TYPES = ["refund", "shift_open", "low_stock", "price_change", "manual_price"] as const;
+export const EVENT_TYPES = ["refund", "shift_open", "low_stock", "price_change", "manual_price", "stocktake"] as const;
 export type EventType = (typeof EVENT_TYPES)[number];
 
 // Кто какое событие получает. Кладовщик — только про остатки (денег и цен ему не показываем); кассир — никогда.
@@ -11,6 +11,8 @@ export const EVENT_ROLES: Record<EventType, readonly string[]> = {
   price_change: ["OWNER", "ADMIN"],
   // Ручная цена в чеке (G3, D90).
   manual_price: ["OWNER", "ADMIN"],
+  // Итог ревизии (H2, D93): в нём суммы по себестоимости — кладовщику не показываем.
+  stocktake: ["OWNER", "ADMIN"],
 };
 
 export const allowedEventsForRole = (role: string): EventType[] => EVENT_TYPES.filter((e) => EVENT_ROLES[e].includes(role));

@@ -55,6 +55,8 @@ model Tenant {
   coinLedger             CoinLedger[]
   debtPayments           DebtPayment[]
   debtLedger             CustomerDebtLedger[]
+  stocktakes             Stocktake[]
+  stocktakeItems         StocktakeItem[]
   coinBoosters           CoinBooster[]
   coinBoosterProducts    CoinBoosterProduct[]
   deviceSettings         DeviceSetting[]
@@ -78,6 +80,7 @@ model Store {
   purchases      Purchase[]
   stockMovements StockMovement[]
   stockBalances  StockBalance[]
+  stocktakes     Stocktake[]
   sales          Sale[]
   dailyReports DailyReport[]
   refunds Refund[]
@@ -226,6 +229,7 @@ model Product {
   purchaseItems  PurchaseItem[]
   stockMovements StockMovement[]
   stockBalances  StockBalance[]
+  stocktakeItems StocktakeItem[]
   saleItems      SaleItem[]
 
   refundItems    RefundItem[]
@@ -1026,4 +1030,51 @@ model CustomerDebtLedger {
   @@index([customerId, createdAt])
   @@index([saleId])
   @@map("customer_debt_ledger")
+}
+
+// Ревизия (H2, D93): весь магазин или одна категория. DRAFT — идёт подсчёт (касса работает), POSTED — остатки изменены
+// на разницу «посчитано − учёт на момент подсчёта», CANCELLED — отменена. Закрытая ревизия не меняется (триггер в БД).
+model Stocktake {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId     String    @map("tenant_id") @db.Uuid
+  storeId      String    @map("store_id") @db.Uuid
+  number       Int
+  status       String    @default("DRAFT")
+  // NULL — весь магазин.
+  categoryId   String?   @map("category_id") @db.Uuid
+  createdBy    String    @map("created_by") @db.Uuid
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  closedBy     String?   @map("closed_by") @db.Uuid
+  closedAt     DateTime? @map("closed_at") @db.Timestamptz(3)
+  shortageCost Decimal?  @map("shortage_cost") @db.Decimal(14, 2)
+  surplusCost  Decimal?  @map("surplus_cost") @db.Decimal(14, 2)
+
+  tenant Tenant          @relation(fields: [tenantId], references: [id])
+  store  Store           @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  items  StocktakeItem[]
+
+  @@unique([id, tenantId])
+  @@unique([tenantId, number])
+  @@index([storeId, createdAt])
+  @@map("stocktakes")
+}
+
+// Строка ревизии: одна на товар; bookQty — учётный остаток в момент подсчёта, unitCost — средняя себестоимость при проведении.
+model StocktakeItem {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  stocktakeId String   @map("stocktake_id") @db.Uuid
+  productId   String   @map("product_id") @db.Uuid
+  bookQty     Decimal  @map("book_qty") @db.Decimal(14, 3)
+  countedQty  Decimal  @map("counted_qty") @db.Decimal(14, 3)
+  countedBy   String   @map("counted_by") @db.Uuid
+  countedAt   DateTime @default(now()) @map("counted_at") @db.Timestamptz(3)
+  unitCost    Decimal? @map("unit_cost") @db.Decimal(14, 2)
+
+  tenant    Tenant    @relation(fields: [tenantId], references: [id])
+  stocktake Stocktake @relation(fields: [stocktakeId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  product   Product   @relation(fields: [productId, tenantId], references: [id, tenantId], onDelete: Restrict)
+
+  @@unique([stocktakeId, productId])
+  @@map("stocktake_items")
 }

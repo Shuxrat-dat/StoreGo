@@ -13,8 +13,8 @@ const actor = (role: Role, id = `${role}-1`): Actor => ({ id, role });
 
 // Безусловные права по матрице (docs/REQUIREMENTS.md). Записано независимо от кода.
 const UNCONDITIONAL: Record<Role, Action[]> = {
-  OWNER: ["sales.create", "shift.manage", "catalog.view", "catalog.edit", "stock.manage", "cost.view", "revenue.view", "profit.view", "users.manage", "audit.view", "notifications.receive", "notifications.manage", "sales.refund", "sales.priceOverride", "sales.debt", "printer.manage", "customers.use", "customers.edit"],
-  ADMIN: ["sales.create", "shift.manage", "catalog.view", "catalog.edit", "stock.manage", "cost.view", "revenue.view", "audit.view", "notifications.receive", "notifications.manage", "sales.refund", "sales.priceOverride", "sales.debt", "printer.manage", "customers.use", "customers.edit"],
+  OWNER: ["sales.create", "shift.manage", "catalog.view", "catalog.edit", "stock.manage", "stock.stocktakePost", "cost.view", "revenue.view", "profit.view", "users.manage", "audit.view", "notifications.receive", "notifications.manage", "sales.refund", "sales.priceOverride", "sales.debt", "printer.manage", "customers.use", "customers.edit"],
+  ADMIN: ["sales.create", "shift.manage", "catalog.view", "catalog.edit", "stock.manage", "stock.stocktakePost", "cost.view", "revenue.view", "audit.view", "notifications.receive", "notifications.manage", "sales.refund", "sales.priceOverride", "sales.debt", "printer.manage", "customers.use", "customers.edit"],
   STOREKEEPER: ["catalog.view", "stock.manage", "cost.view"],
   CASHIER: ["sales.create", "shift.manage", "catalog.view", "customers.use"],
 };
@@ -149,7 +149,7 @@ describe("permissionsFor()", () => {
   it("отдаёт действия роли (с условными: своя смена, кассиры/кладовщики)", () => {
     expect(permissionsFor(actor("CASHIER"))).toEqual(["sales.create", "shift.manage", "catalog.view", "revenue.view", "customers.use"]);
     expect(permissionsFor(actor("ADMIN"))).toEqual([
-      "sales.create", "shift.manage", "catalog.view", "catalog.edit", "stock.manage",
+      "sales.create", "shift.manage", "catalog.view", "catalog.edit", "stock.manage", "stock.stocktakePost",
       "cost.view", "revenue.view", "users.manage", "audit.view", "notifications.receive", "notifications.manage", "sales.refund", "sales.priceOverride", "sales.debt", "printer.manage", "customers.use", "customers.edit",
     ]);
     expect(permissionsFor(actor("OWNER"))).toEqual([...ACTIONS]);

@@ -12,6 +12,7 @@ export const ACTIONS = [
   "catalog.view", // товары и цены продажи: просмотр
   "catalog.edit", // товары и цены продажи: изменение
   "stock.manage", // приход и склад
+  "stock.stocktakePost", // ревизия (H2): провести или отменить — владелец и администратор; считать может кладовщик (stock.manage)
   "cost.view", // закупочные цены
   "revenue.view", // выручка (кассир — только своя смена)
   "profit.view", // прибыль (админ — по настройке владельца)
@@ -71,6 +72,7 @@ export function can(actor: Actor, action: Action, resource: PermissionResource =
       if (role === "OWNER" || role === "ADMIN") return true;
       return role === "STOREKEEPER" && resource.notificationsGranted === true;
     case "notifications.manage":
+    case "stock.stocktakePost":
     case "printer.manage":
     case "customers.edit":
       return role === "OWNER" || role === "ADMIN";

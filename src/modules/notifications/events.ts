@@ -21,7 +21,18 @@ export type EventPayload =
   | { event: "shift_open"; cashier: string; register: string; openingCash: string }
   | { event: "low_stock"; level: "low" | "out"; name: string; unitCode: string; qty: string; minStock: string }
   | { event: "price_change"; name: string; from: string; to: string; by: string }
-  | { event: "manual_price"; number: number; name: string; from: string; to: string; cashier: string };
+  | { event: "manual_price"; number: number; name: string; from: string; to: string; cashier: string }
+  | {
+      event: "stocktake";
+      number: number;
+      category: string | null;
+      lines: number;
+      shortageLines: number;
+      surplusLines: number;
+      shortageCost: string;
+      surplusCost: string;
+      by: string;
+    };
 
 export type EventSnapshot = EventPayload & { version: 1; storeName: string; at: string };
 
@@ -111,6 +122,18 @@ export function renderEvent({ snapshot, role, locale }: { snapshot: EventSnapsho
       return t("event.price", { ...common, name: snapshot.name, from: money(snapshot.from), to: money(snapshot.to), by: snapshot.by });
     case "manual_price":
       return t("event.manualPrice", { ...common, number: snapshot.number, name: snapshot.name, from: money(snapshot.from), to: money(snapshot.to), cashier: snapshot.cashier });
+    case "stocktake":
+      return t("event.stocktake", {
+        ...common,
+        number: snapshot.number,
+        scope: snapshot.category ? t("event.stocktake.category", { name: snapshot.category }) : t("event.stocktake.all"),
+        lines: snapshot.lines,
+        shortage: money(snapshot.shortageCost),
+        shortageLines: snapshot.shortageLines,
+        surplus: money(snapshot.surplusCost),
+        surplusLines: snapshot.surplusLines,
+        by: snapshot.by,
+      });
     default:
       return null;
   }
