@@ -424,6 +424,8 @@ const ru = {
   "pos.detail.empty": "Выберите товар",
   "pos.detail.noCategory": "Без категории",
   "pos.cart.qty": "Количество",
+  "pos.cart.packOf": "в упаковке {qty} {unit}",
+  "pos.cart.byPiece": "Поштучно — 1 шт за {price}",
 } as const;
 
 export type MessageKey = keyof typeof ru;
@@ -851,6 +853,8 @@ const uzLatn: Record<MessageKey, string> = {
   "pos.detail.empty": "Tovarni tanlang",
   "pos.detail.noCategory": "Kategoriyasiz",
   "pos.cart.qty": "Miqdor",
+  "pos.cart.packOf": "qadoqda {qty} {unit}",
+  "pos.cart.byPiece": "Donalab — 1 dona {price}",
 };
 
 export const messages: Record<Locale, Record<MessageKey, string>> = { ru, "uz-Latn": uzLatn };

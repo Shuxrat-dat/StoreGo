@@ -1,6 +1,8 @@
 // Чек в командах ESC/POS для термопринтеров (Xprinter XP-80T и совместимые). Чистые функции без обращения к системе:
 // проверяются тестами без принтера. Что реально напечатает конкретный принтер, проверяется только на самом принтере.
 
+import { qtyUnitLabel } from "@/lib/receipt-line";
+
 export type Codepage = 866 | 1251;
 export type PaperWidth = "58" | "80";
 
@@ -118,7 +120,7 @@ export type PrintableReceipt = {
   number: number;
   createdAt: string;
   total: string;
-  items: { name: string; unitCode: string; qty: string; unitPrice: string; lineTotal: string }[];
+  items: { name: string; unitCode: string; qty: string; unitPrice: string; lineTotal: string; packageName?: string | null; unitQty?: string }[];
   payments: { method: "CASH" | "CARD" | "COINS"; amount: string }[];
   // Клиент и его монеты (K2a); строки печатаются, только если переданы подписи в ReceiptLabels.
   customer?: { name: string } | null;
@@ -193,7 +195,7 @@ export function buildReceiptBytes(receipt: PrintableReceipt, opts: BuildOptions)
 
   for (const it of receipt.items) {
     lines(wrap(it.name, w));
-    lines(twoColumns(`${qtyText(it.qty)} ${opts.unitLabel(it.unitCode)} x ${moneyText(it.unitPrice)}`, moneyText(it.lineTotal), w));
+    lines(twoColumns(`${qtyText(it.qty)} ${qtyUnitLabel(it, opts.unitLabel)} x ${moneyText(it.unitPrice)}`, moneyText(it.lineTotal), w));
   }
   line(rule);
 

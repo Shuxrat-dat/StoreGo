@@ -8,6 +8,7 @@ import { Badge, Card, EmptyState } from "@/components/ui/page";
 import { formatMoney } from "@/lib/format";
 import type { Locale } from "@/lib/i18n/config";
 import { unitLabel } from "@/lib/i18n/messages";
+import { qtyUnitLabel } from "@/lib/receipt-line";
 import { refundTranslate, type RefundKey } from "@/lib/i18n/refund-messages";
 import { fetchRefundList, type RefundDoc, type RefundList, type SaleView } from "./refund-api";
 import { RefundDialog } from "./refund-dialog";
@@ -104,7 +105,7 @@ export function ReceiptsScreen({
                       {sale.items.map((i, idx) => (
                         <li key={idx} className="flex justify-between gap-3">
                           <span>
-                            {i.name} · {i.qty} {unitLabel(locale, i.unitCode)} × {money(i.unitPrice)}
+                            {i.name} · {i.qty} {qtyUnitLabel(i, (c) => unitLabel(locale, c))} × {money(i.unitPrice)}
                           </span>
                           <span>{money(i.lineTotal)}</span>
                         </li>

@@ -25,11 +25,13 @@ import { NumPadDialog } from "./numpad-dialog";
 import { ProductThumb } from "./product-thumb";
 import {
   formatQty,
+  lineKey,
   lineSom,
   money,
   parseQty,
   parseSom,
   stepMilli,
+  stockText,
   type CartLine,
 } from "./cart";
 
@@ -60,19 +62,24 @@ const som = (v: bigint) => `${v}.00`;
 // Поле количества в строке корзины: можно ввести вес вручную (1,25 кг). Неверный ввод откатывается.
 function QtyInput({
   line,
-  product,
+  name,
+  allowsFraction,
+  unitLabel,
   onSetQty,
 }: {
   line: CartLine;
-  product: PosProduct;
+  name: string;
+  // У строки упаковки — только целое число упаковок, подпись — название упаковки (F1b).
+  allowsFraction: boolean;
+  unitLabel: string;
   onSetQty: (qtyMilli: number) => void;
 }) {
-  const { t, unit } = useT();
+  const { t } = useT();
   const [text, setText] = useState(formatQty(line.qtyMilli));
   // Цифровая панель (сенсорный экран): касание пальцем открывает её вместо экранной клавиатуры Windows.
   const [padOpen, setPadOpen] = useState(false);
   function commit() {
-    const qty = parseQty(text, product.allowsFraction);
+    const qty = parseQty(text, allowsFraction);
     if (qty === null) setText(formatQty(line.qtyMilli));
     else if (qty !== line.qtyMilli) onSetQty(qty);
   }
@@ -82,7 +89,7 @@ function QtyInput({
         <input
           inputMode="decimal"
           value={text}
-          aria-label={`${t("pos.cart.qty")}: ${product.name}`}
+          aria-label={`${t("pos.cart.qty")}: ${name}`}
           onChange={(e) => setText(e.target.value)}
           onBlur={commit}
           onPointerDown={(e) => {
@@ -95,20 +102,20 @@ function QtyInput({
           }
           className="h-11 w-12 bg-transparent text-right text-[13px] font-semibold tabular-nums outline-none"
         />
-        <span className="text-[13px] font-medium text-pos-muted">
-          {unit(product.unitCode)}
+        <span className="max-w-16 truncate text-[13px] font-medium text-pos-muted">
+          {unitLabel}
         </span>
       </label>
       {padOpen && (
         <NumPadDialog
-          title={product.name}
+          title={name}
           initial={formatQty(line.qtyMilli).replace(",", ".")}
-          options={{ decimals: product.allowsFraction ? 3 : 0, maxInt: 7 }}
-          display={(raw) => `${raw.replace(".", ",")} ${unit(product.unitCode)}`}
+          options={{ decimals: allowsFraction ? 3 : 0, maxInt: 7 }}
+          display={(raw) => `${raw.replace(".", ",")} ${unitLabel}`}
           onCancel={() => setPadOpen(false)}
           onDone={(raw) => {
             setPadOpen(false);
-            const qty = parseQty(raw, product.allowsFraction);
+            const qty = parseQty(raw, allowsFraction);
             if (qty !== null && qty !== line.qtyMilli) onSetQty(qty);
           }}
         />
@@ -124,6 +131,7 @@ export function CartPanel({
   onQty,
   onSetQty,
   onRemove,
+  onToPiece,
   onClear,
   onPay,
   customerSlot,
@@ -133,9 +141,12 @@ export function CartPanel({
   lines: CartLine[];
   byId: Map<string, PosProduct>;
   paying: boolean;
-  onQty: (productId: string, deltaMilli: number, minMilli: number) => void;
-  onSetQty: (productId: string, qtyMilli: number) => void;
-  onRemove: (productId: string) => void;
+  // key — ключ строки (lineKey): товар или товар + упаковка.
+  onQty: (key: string, deltaMilli: number, minMilli: number) => void;
+  onSetQty: (key: string, qtyMilli: number) => void;
+  onRemove: (key: string) => void;
+  // «Поштучно» на строке упаковки (F1b).
+  onToPiece: (key: string) => void;
   onClear: () => void;
   onPay: (plan: PaymentPlan) => void;
   // Выбор клиента чека (K1); есть только на тарифе с клиентской базой.
@@ -155,11 +166,13 @@ export function CartPanel({
   const setCoinsInput = (text: string) => setCoinsState({ customerId: loyalty?.customerId ?? "", text });
   const cur = t("pos.currency");
 
+  // Строка упаковки берёт цену упаковки; упаковку удалили из каталога — строка не показывается и не продаётся.
   const rows = lines.flatMap((l) => {
     const p = byId.get(l.productId);
-    return p
-      ? [{ line: l, product: p, sum: lineSom(p.salePrice, l.qtyMilli) }]
-      : [];
+    const pkg = l.packageId ? (p?.packages.find((k) => k.id === l.packageId) ?? null) : null;
+    if (!p || (l.packageId && !pkg)) return [];
+    const price = pkg ? pkg.salePrice : p.salePrice;
+    return [{ key: lineKey(l), line: l, product: p, pkg, price, sum: lineSom(price, l.qtyMilli) }];
   });
   const total = rows.reduce((s, r) => s + r.sum, BigInt(0));
 
@@ -254,11 +267,13 @@ export function CartPanel({
             {t("pos.cart.empty")}
           </li>
         )}
-        {rows.map(({ line, product: p, sum }) => {
-          const step = stepMilli(p.allowsFraction);
+        {rows.map(({ key, line, product: p, pkg, price, sum }) => {
+          const allowsFraction = pkg ? false : p.allowsFraction;
+          const step = stepMilli(allowsFraction);
+          const unitLabel = pkg ? pkg.name : unit(p.unitCode);
           return (
             <li
-              key={p.id}
+              key={key}
               className={`flex items-center gap-3 py-2.5 ${SHORT}:py-2`}
             >
               <ProductThumb
@@ -281,7 +296,8 @@ export function CartPanel({
                 </div>
                 <div className="mt-1 flex items-center justify-between gap-2">
                   <span className="truncate text-xs text-pos-muted">
-                    {formatMoney(p.salePrice, cur)}/{unit(p.unitCode)}
+                    {formatMoney(price, cur)}/{unitLabel}
+                    {pkg && ` · ${t("pos.cart.packOf", { qty: stockText(pkg.qty), unit: unit(p.unitCode) })}`}
                   </span>
                   <div className="flex shrink-0 items-center gap-1.5">
                     <div className="flex items-center rounded-lg border border-pos-line">
@@ -289,7 +305,7 @@ export function CartPanel({
                         type="button"
                         aria-label={t("pos.cart.minus")}
                         disabled={paying}
-                        onClick={() => onQty(p.id, -step, step)}
+                        onClick={() => onQty(key, -step, step)}
                         className="flex size-11 items-center justify-center rounded-l-lg text-pos-muted hover:bg-pos-tint hover:text-pos-ink"
                       >
                         <Minus className="size-5" aria-hidden />
@@ -297,14 +313,16 @@ export function CartPanel({
                       <QtyInput
                         key={line.qtyMilli}
                         line={line}
-                        product={p}
-                        onSetQty={(q) => onSetQty(p.id, q)}
+                        name={p.name}
+                        allowsFraction={allowsFraction}
+                        unitLabel={unitLabel}
+                        onSetQty={(q) => onSetQty(key, q)}
                       />
                       <button
                         type="button"
                         aria-label={t("pos.cart.plus")}
                         disabled={paying}
-                        onClick={() => onQty(p.id, step, step)}
+                        onClick={() => onQty(key, step, step)}
                         className="flex size-11 items-center justify-center rounded-r-lg text-pos-muted hover:bg-pos-tint hover:text-pos-ink"
                       >
                         <Plus className="size-5" aria-hidden />
@@ -314,13 +332,23 @@ export function CartPanel({
                       type="button"
                       aria-label={`${t("pos.cart.remove")}: ${p.name}`}
                       disabled={paying}
-                      onClick={() => onRemove(p.id)}
+                      onClick={() => onRemove(key)}
                       className="flex size-11 items-center justify-center rounded-lg text-pos-muted hover:bg-pos-danger-soft hover:text-pos-danger"
                     >
                       <Trash2 className="size-5" aria-hidden />
                     </button>
                   </div>
                 </div>
+                {pkg && (
+                  <button
+                    type="button"
+                    disabled={paying}
+                    onClick={() => onToPiece(key)}
+                    className="mt-1.5 flex h-11 w-full items-center justify-center rounded-lg border border-pos-primary text-sm font-semibold text-pos-primary hover:bg-pos-primary-soft disabled:opacity-50"
+                  >
+                    {t("pos.cart.byPiece", { price: formatMoney(p.salePrice, cur) })}
+                  </button>
+                )}
               </div>
             </li>
           );

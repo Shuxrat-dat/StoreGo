@@ -2,6 +2,7 @@ import { formatMoney } from "@/lib/format";
 import type { Locale } from "@/lib/i18n/config";
 import { refundTranslate, type RefundKey } from "@/lib/i18n/refund-messages";
 import { unitLabel } from "@/lib/i18n/messages";
+import { qtyUnitLabel } from "@/lib/receipt-line";
 import type { RefundDoc } from "./refund-api";
 import { formatTashkent } from "./refund-math";
 
@@ -45,7 +46,7 @@ export function RefundPrint({ locale, storeName, saleNumber, doc }: { locale: Lo
             <div>{i.name}</div>
             <div className="row">
               <span>
-                {i.qty} {unitLabel(locale, i.unitCode)} × {money(i.unitPrice)}
+                {i.qty} {qtyUnitLabel(i, (c) => unitLabel(locale, c))} × {money(i.unitPrice)}
               </span>
               <span>{money(i.lineTotal)}</span>
             </div>

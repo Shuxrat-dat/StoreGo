@@ -2,7 +2,35 @@ import { groupThousands } from "@/lib/format";
 // Корзина кассы. Количество — тысячные доли (1,5 кг = 1500), суммы — в тийинах через BigInt (без float).
 // Итог и строки считаются так же, как на сервере (src/modules/sales/service.ts), сервер всё равно пересчитывает.
 
-export type CartLine = { productId: string; qtyMilli: number };
+// packageId — строка упаковки (F1b): qtyMilli — число упаковок в тысячных, цена — цена упаковки. Нет — базовая единица.
+export type CartLine = { productId: string; packageId?: string | null; qtyMilli: number };
+
+// Ключ строки: товар и упаковка. Штука и пачка одного товара — разные строки. Для штуки ключ — id товара.
+export function lineKey(line: { productId: string; packageId?: string | null }): string {
+  return line.packageId ? `${line.productId}:${line.packageId}` : line.productId;
+}
+
+type PackageLike = { id: string; name: string; qty: string; salePrice: string; barcodes: string[] };
+type ProductLike = { id: string; barcodes: string[]; packages?: PackageLike[] };
+
+// Скан: сначала штрихкод самого товара (штука), потом штрихкоды его упаковок.
+export function findByBarcode<P extends ProductLike>(products: P[], code: string): { product: P; pkg: PackageLike | null } | null {
+  for (const p of products) if (p.barcodes.includes(code)) return { product: p, pkg: null };
+  for (const p of products) {
+    const pkg = p.packages?.find((k) => k.barcodes.includes(code));
+    if (pkg) return { product: p, pkg };
+  }
+  return null;
+}
+
+// «Поштучно» (F1b, D87): одна упаковка из строки превращается в одну штуку того же товара по цене штуки.
+// Упаковок в строке не осталось — строка убирается.
+export function packageToPiece(lines: CartLine[], key: string): CartLine[] {
+  const line = lines.find((l) => lineKey(l) === key);
+  if (!line?.packageId) return lines;
+  const rest = line.qtyMilli > 1000 ? setQty(lines, key, line.qtyMilli - 1000) : lines.filter((l) => lineKey(l) !== key);
+  return addToCart(rest, line.productId);
+}
 
 // "16000.00" → BigInt(1600000) тийинов.
 export function toTiyin(amount: string): bigint {
@@ -22,18 +50,24 @@ export function stepMilli(allowsFraction: boolean): number {
   return allowsFraction ? 100 : 1000;
 }
 
-export function addToCart(lines: CartLine[], productId: string, qtyMilli = 1000): CartLine[] {
-  const existing = lines.find((l) => l.productId === productId);
-  if (!existing) return [...lines, { productId, qtyMilli }];
-  return lines.map((l) => (l.productId === productId ? { ...l, qtyMilli: l.qtyMilli + qtyMilli } : l));
+export function addToCart(lines: CartLine[], productId: string, qtyMilli = 1000, packageId: string | null = null): CartLine[] {
+  const key = lineKey({ productId, packageId });
+  const existing = lines.find((l) => lineKey(l) === key);
+  if (!existing) return [...lines, packageId ? { productId, packageId, qtyMilli } : { productId, qtyMilli }];
+  return lines.map((l) => (lineKey(l) === key ? { ...l, qtyMilli: l.qtyMilli + qtyMilli } : l));
 }
 
-export function changeQty(lines: CartLine[], productId: string, deltaMilli: number, minMilli: number): CartLine[] {
-  return lines.map((l) => (l.productId === productId ? { ...l, qtyMilli: Math.max(minMilli, l.qtyMilli + deltaMilli) } : l));
+// key — ключ строки (lineKey); у штуки совпадает с id товара.
+export function changeQty(lines: CartLine[], key: string, deltaMilli: number, minMilli: number): CartLine[] {
+  return lines.map((l) => (lineKey(l) === key ? { ...l, qtyMilli: Math.max(minMilli, l.qtyMilli + deltaMilli) } : l));
 }
 
-export function setQty(lines: CartLine[], productId: string, qtyMilli: number): CartLine[] {
-  return lines.map((l) => (l.productId === productId ? { ...l, qtyMilli } : l));
+export function setQty(lines: CartLine[], key: string, qtyMilli: number): CartLine[] {
+  return lines.map((l) => (lineKey(l) === key ? { ...l, qtyMilli } : l));
+}
+
+export function removeLine(lines: CartLine[], key: string): CartLine[] {
+  return lines.filter((l) => lineKey(l) !== key);
 }
 
 // "1,5" → 1500. null — неверный формат, ноль или дробь для штучного товара.

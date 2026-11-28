@@ -7,7 +7,7 @@ import { useT } from "@/lib/i18n/client";
 import type { WeightedProfile } from "@/lib/weighted-barcode";
 import type { PosCategory, PosProduct } from "@/modules/inventory/service";
 import { BottomStrip } from "./bottom-strip";
-import { addToCart, changeQty, qtyToApi, setQty, type CartLine } from "./cart";
+import { addToCart, changeQty, findByBarcode, packageToPiece, qtyToApi, removeLine, setQty, type CartLine } from "./cart";
 import { CartPanel, type LoyaltyView, type PaymentPlan } from "./cart-panel";
 import { Catalog, matchesQuery } from "./catalog";
 import { CustomerPicker, type CustomerChoice } from "./customer-picker";
@@ -94,8 +94,9 @@ export function KassaScreen({
     setLines(fn);
   }
 
-  function add(product: PosProduct) {
-    updateLines((cur) => addToCart(cur, product.id));
+  // packageId — скан штрихкода упаковки (F1b): в чек идёт упаковка по её цене.
+  function add(product: PosProduct, packageId: string | null = null) {
+    updateLines((cur) => addToCart(cur, product.id, 1000, packageId));
     setSelectedId(product.id);
     setNotice(undefined);
   }
@@ -118,12 +119,17 @@ export function KassaScreen({
   function onSearchEnter() {
     const code = query.trim();
     if (!code) return;
-    const byBarcode = products.find((p) => p.barcodes.includes(code));
-    if (!byBarcode && tryWeighted(code)) {
+    const byBarcode = findByBarcode(products, code);
+    if (byBarcode) {
+      add(byBarcode.product, byBarcode.pkg?.id ?? null);
       setQuery("");
       return;
     }
-    const matches = byBarcode ? [byBarcode] : products.filter((p) => matchesQuery(p, code));
+    if (tryWeighted(code)) {
+      setQuery("");
+      return;
+    }
+    const matches = products.filter((p) => matchesQuery(p, code));
     if (matches.length === 1) {
       add(matches[0]);
       setQuery("");
@@ -146,8 +152,8 @@ export function KassaScreen({
 
   // Скан вне поля поиска (курсор на кнопке или на странице): ищем только точное совпадение штрихкода.
   function onScanned(code: string) {
-    const product = products.find((p) => p.barcodes.includes(code));
-    if (product) add(product);
+    const found = findByBarcode(products, code);
+    if (found) add(found.product, found.pkg?.id ?? null);
     else if (!tryWeighted(code)) void reportNotFound(code);
   }
   // Актуальные значения для слушателя клавиатуры, который подписан один раз.
@@ -167,9 +173,13 @@ export function KassaScreen({
       clientUuid,
       shiftId: shift.id,
       customerId: customer?.id ?? null,
+      // Строка упаковки — packageId и цена упаковки; упаковку удалили из каталога — строка не отправляется (её не видно и в корзине).
       items: lines.flatMap((l) => {
         const p = byId.get(l.productId);
-        return p ? [{ productId: p.id, qty: qtyToApi(l.qtyMilli), unitPrice: p.salePrice }] : [];
+        if (!p) return [];
+        if (!l.packageId) return [{ productId: p.id, qty: qtyToApi(l.qtyMilli), unitPrice: p.salePrice }];
+        const pkg = p.packages.find((k) => k.id === l.packageId);
+        return pkg ? [{ productId: p.id, packageId: pkg.id, qty: qtyToApi(l.qtyMilli), unitPrice: pkg.salePrice }] : [];
       }),
       payments: plan.payments,
     });
@@ -270,9 +280,10 @@ export function KassaScreen({
             lines={lines}
             byId={byId}
             paying={paying}
-            onQty={(id, delta, min) => updateLines((cur) => changeQty(cur, id, delta, min))}
-            onSetQty={(id, qty) => updateLines((cur) => setQty(cur, id, qty))}
-            onRemove={(id) => updateLines((cur) => cur.filter((l) => l.productId !== id))}
+            onQty={(key, delta, min) => updateLines((cur) => changeQty(cur, key, delta, min))}
+            onSetQty={(key, qty) => updateLines((cur) => setQty(cur, key, qty))}
+            onRemove={(key) => updateLines((cur) => removeLine(cur, key))}
+            onToPiece={(key) => updateLines((cur) => packageToPiece(cur, key))}
             onClear={() => updateLines(() => [])}
             onPay={pay}
             loyalty={loyalty}

@@ -6,6 +6,9 @@ export type RefundItemState = {
   productId: string;
   name: string;
   unitCode: string;
+  // Упаковка (F1b): возвращается только целыми упаковками.
+  packageName?: string | null;
+  unitQty?: string;
   qty: string;
   refundedQty: string;
   remainingQty: string;
@@ -62,7 +65,7 @@ export function checkQty(input: string, item: RefundItemState): QtyCheck | "empt
   if (input.trim() === "") return "empty";
   const milli = parseQtyMilli(input);
   if (milli === null || milli <= BigInt(0)) return { ok: false };
-  if (item.unitCode === "pcs" && milli % BigInt(1000) !== BigInt(0)) return { ok: false };
+  if ((item.unitCode === "pcs" || item.packageName) && milli % BigInt(1000) !== BigInt(0)) return { ok: false };
   if (milli > (parseQtyMilli(item.remainingQty) ?? BigInt(0))) return { ok: false };
   return { ok: true, milli };
 }

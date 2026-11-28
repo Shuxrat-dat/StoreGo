@@ -13,7 +13,7 @@ export type RefundDoc = {
   total: string;
   reason: string;
   fiscalStatus: string;
-  items: { saleItemId: string; productId: string; name: string; unitCode: string; qty: string; unitPrice: string; lineTotal: string }[];
+  items: { saleItemId: string; productId: string; name: string; unitCode: string; qty: string; unitPrice: string; lineTotal: string; packageName?: string | null; unitQty?: string }[];
   payments: { method: PaidMethod; amount: string; manual: boolean }[];
 };
 
@@ -25,7 +25,7 @@ export type SaleView = {
   number: number;
   createdAt: string;
   total: string;
-  items: { name: string; unitCode: string; qty: string; unitPrice: string; lineTotal: string }[];
+  items: { name: string; unitCode: string; qty: string; unitPrice: string; lineTotal: string; packageName?: string | null; unitQty?: string }[];
   payments: { method: PaidMethod; amount: string }[];
 };
 

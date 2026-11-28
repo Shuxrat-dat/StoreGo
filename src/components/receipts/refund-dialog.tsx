@@ -7,6 +7,7 @@ import { MoneyInput } from "@/components/ui/money-input";
 import { formatMoney } from "@/lib/format";
 import type { Locale } from "@/lib/i18n/config";
 import { unitLabel } from "@/lib/i18n/messages";
+import { qtyUnitLabel } from "@/lib/receipt-line";
 import { coinsBackFor } from "@/modules/loyalty/math";
 import { refundTranslate, type RefundKey } from "@/lib/i18n/refund-messages";
 import { newClientUuid, postRefund, type RefundDoc, type RefundList, type SaleView } from "./refund-api";
@@ -116,7 +117,7 @@ export function RefundDialog({
                 <div className="min-w-0 flex-1">
                   <div className="truncate font-medium">{item.name}</div>
                   <div className="text-xs text-neutral-500">
-                    {formatMoney(item.unitPrice, t("currency"))} · {t("dialog.left", { qty: `${item.remainingQty} ${unitLabel(locale, item.unitCode)}` })}
+                    {formatMoney(item.unitPrice, t("currency"))} · {t("dialog.left", { qty: `${item.remainingQty} ${qtyUnitLabel(item, (c) => unitLabel(locale, c))}` })}
                   </div>
                 </div>
                 <Input

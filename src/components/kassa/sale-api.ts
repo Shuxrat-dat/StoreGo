@@ -19,7 +19,7 @@ export type SalePayload = {
   clientUuid: string;
   shiftId: string;
   customerId?: string | null;
-  items: { productId: string; qty: string; unitPrice: string }[];
+  items: { productId: string; packageId?: string; qty: string; unitPrice: string }[];
   payments: { method: "CASH" | "CARD" | "COINS"; amount: string }[];
 };
 
