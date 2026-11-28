@@ -9,14 +9,14 @@ import { createCustomerSchema, customerIdSchema, searchCustomersSchema, updateCu
 // Клиентская база (K1, D68), доступна с тарифа BUSINESS. Клиент: имя и телефон +998XXXXXXXXX, телефон уникален в магазине.
 // Касса (customers.use) ищет, создаёт и привязывает клиента; кабинет (customers.edit) видит список, карточку и историю.
 // Сумма покупок — чеки минус возвраты по ним.
-const select = { id: true, name: true, phone: true, coinsBalance: true } as const;
-type Row = { id: string; name: string; phone: string; coinsBalance: number };
+const select = { id: true, name: true, phone: true, coinsBalance: true, debtBalance: true } as const;
+type Row = { id: string; name: string; phone: string; coinsBalance: number; debtBalance: Prisma.Decimal };
 
 const isUniqueViolation = (e: unknown) =>
   (typeof e === "object" && e !== null && (e as { code?: string }).code === "P2002") || String(e).includes("customers_tenant_id_phone_key");
 
-// coins — баланс монет клиента (K2a).
-export const toCustomerDto = (r: Row) => ({ id: r.id, name: r.name, phone: r.phone, coins: r.coinsBalance });
+// coins — баланс монет клиента (K2a); debt — остаток долга (насия, H1).
+export const toCustomerDto = (r: Row) => ({ id: r.id, name: r.name, phone: r.phone, coins: r.coinsBalance, debt: r.debtBalance.toFixed(2) });
 export type CustomerDto = ReturnType<typeof toCustomerDto>;
 
 // Условие поиска: цифры в запросе — по телефону, иначе по имени (без учёта регистра).

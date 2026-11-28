@@ -20,7 +20,8 @@ export type RefundItemState = {
 
 export type PayMethod = "CASH" | "CARD";
 // Способы, которыми был оплачен чек: к деньгам добавлены монеты клиента (K2a).
-export type PaidMethod = PayMethod | "COINS";
+// DEBT — часть чека в долг (насия, H1): при возврате сначала уменьшает долг клиента.
+export type PaidMethod = PayMethod | "COINS" | "DEBT";
 
 // "1,5" / "1.500" -> BigInt(1500); не больше трёх знаков после запятой.
 export function parseQtyMilli(input: string): bigint | null {

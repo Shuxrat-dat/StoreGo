@@ -9,7 +9,7 @@ export type ReceiptView = {
   fiscalStatus: string;
   // packageName и unitQty — упаковка (F1b): qty и unitPrice за упаковку; catalogPrice — каталожная цена при ручной цене (G3).
   items: { productId: string; name: string; unitCode: string; qty: string; unitPrice: string; lineTotal: string; packageName?: string | null; unitQty?: string; catalogPrice?: string | null }[];
-  payments: { method: "CASH" | "CARD" | "COINS"; amount: string }[];
+  payments: { method: "CASH" | "CARD" | "COINS" | "DEBT"; amount: string }[];
   negativeStock?: string[];
   // Клиент чека и его монеты (K2a); loyalty есть только в ответе на оплату.
   customer?: { id: string; name: string } | null;
@@ -21,7 +21,7 @@ export type SalePayload = {
   shiftId: string;
   customerId?: string | null;
   items: { productId: string; packageId?: string; qty: string; unitPrice: string; manualPrice?: boolean }[];
-  payments: { method: "CASH" | "CARD" | "COINS"; amount: string }[];
+  payments: { method: "CASH" | "CARD" | "COINS" | "DEBT"; amount: string }[];
 };
 
 // retryable — можно повторить с тем же clientUuid (сеть, истёкшая сессия: чек не создавался); refresh — данные кассы устарели,

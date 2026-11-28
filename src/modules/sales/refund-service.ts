@@ -5,6 +5,7 @@ import { withTenant, type TenantTx } from "@/lib/tenant-context";
 import type { CurrentUser } from "@/modules/auth/service";
 import { recordAudit } from "@/modules/audit/service";
 import { isQuantityAllowed } from "@/modules/catalog/schema";
+import { applyRefundDebt, debtBackFor, lockDebt } from "@/modules/customers/debt-service";
 import { applyMovement, lockNumbering } from "@/modules/inventory/queries";
 import { coinsBackFor } from "@/modules/loyalty/math";
 import { applyRefundLoyalty } from "@/modules/loyalty/service";
@@ -127,18 +128,9 @@ export async function createRefund(actor: CurrentUser, rawSaleId: string, raw: u
       const total = lines.reduce((sum, l) => sum.plus(l.lineTotal), ZERO);
       if (total.lte(ZERO)) throw new AppError("VALIDATION_ERROR", "Refund total must be positive");
 
-      // Возврат исходным способом оплаты: по каждому способу не больше, чем было оплачено и ещё не возвращено.
       const paid = new Map<string, Prisma.Decimal>();
       for (const p of sale.payments) paid.set(p.method, (paid.get(p.method) ?? ZERO).plus(p.amount));
       const refunded = new Map(donePayments.map((d) => [d.method as string, d._sum.amount ?? ZERO]));
-      let payTotal = ZERO;
-      for (const p of input.payments) {
-        const amount = new Prisma.Decimal(p.amount);
-        if (amount.lte(ZERO)) throw new AppError("VALIDATION_ERROR", "Payment amount must be positive");
-        const cap = (paid.get(p.method) ?? ZERO).minus(refunded.get(p.method) ?? ZERO);
-        if (amount.gt(cap)) throw new AppError("VALIDATION_ERROR", "Refund exceeds the amount paid by this method");
-        payTotal = payTotal.plus(amount);
-      }
       // Потраченные в чеке монеты возвращаются клиенту пропорционально возврату (K2a); остальное выплачивается деньгами.
       const coinsBack = new Prisma.Decimal(
         coinsBackFor({
@@ -149,8 +141,31 @@ export async function createRefund(actor: CurrentUser, rawSaleId: string, raw: u
           alreadyCoinsBack: (refunded.get("COINS") ?? ZERO).toNumber(),
         }),
       );
-      if (!payTotal.equals(total.minus(coinsBack))) {
-        throw new AppError("VALIDATION_ERROR", "Payments do not match the refund total", { reason: "PAYMENTS_MISMATCH", coinsBack: coinsBack.toNumber() });
+      // Чек в долг (H1, D91): возврат сначала уменьшает долг клиента — не больше долговой части чека и текущего долга.
+      // Если клиент долг уже погасил, эта часть возвращается деньгами (наличными).
+      const debtPaid = paid.get("DEBT") ?? ZERO;
+      const debtLeft = debtPaid.minus(refunded.get("DEBT") ?? ZERO);
+      const debtBack =
+        sale.customerId && debtLeft.gt(ZERO)
+          ? debtBackFor({ refundLeft: total.minus(coinsBack), saleDebtLeft: debtLeft, balance: await lockDebt(tx, sale.customerId) })
+          : ZERO;
+      // Возврат исходным способом оплаты: по каждому способу не больше, чем было оплачено и ещё не возвращено.
+      // Погашенная часть долга чека выплачивается наличными: она добавляется к пределу наличных.
+      let payTotal = ZERO;
+      for (const p of input.payments) {
+        const amount = new Prisma.Decimal(p.amount);
+        if (amount.lte(ZERO)) throw new AppError("VALIDATION_ERROR", "Payment amount must be positive");
+        let cap = (paid.get(p.method) ?? ZERO).minus(refunded.get(p.method) ?? ZERO);
+        if (p.method === "CASH") cap = cap.plus(debtLeft).minus(debtBack);
+        if (amount.gt(cap)) throw new AppError("VALIDATION_ERROR", "Refund exceeds the amount paid by this method");
+        payTotal = payTotal.plus(amount);
+      }
+      if (!payTotal.equals(total.minus(coinsBack).minus(debtBack))) {
+        throw new AppError("VALIDATION_ERROR", "Payments do not match the refund total", {
+          reason: "PAYMENTS_MISMATCH",
+          coinsBack: coinsBack.toNumber(),
+          debtBack: debtBack.toNumber(),
+        });
       }
 
       await lockNumbering(tx, actor.tenantId, "refund");
@@ -185,6 +200,7 @@ export async function createRefund(actor: CurrentUser, rawSaleId: string, raw: u
         data: [
           ...input.payments.map((p) => ({ tenantId: actor.tenantId, refundId: refund.id, method: p.method, amount: p.amount })),
           ...(coinsBack.gt(ZERO) ? [{ tenantId: actor.tenantId, refundId: refund.id, method: "COINS" as const, amount: coinsBack }] : []),
+          ...(debtBack.gt(ZERO) ? [{ tenantId: actor.tenantId, refundId: refund.id, method: "DEBT" as const, amount: debtBack }] : []),
         ],
       });
       // Монеты клиента: вернуть потраченные и снять начисленные за этот чек соразмерно возврату.
@@ -200,6 +216,7 @@ export async function createRefund(actor: CurrentUser, rawSaleId: string, raw: u
             coinsBack: coinsBack.toNumber(),
           })
         : null;
+      if (debtBack.gt(ZERO)) await applyRefundDebt(tx, { actor, refundId: refund.id, customerId: sale.customerId!, amount: debtBack });
       // Товар возвращается на склад по себестоимости исходной продажи; средняя себестоимость не пересчитывается.
       for (const l of lines) {
         await applyMovement(tx, {
@@ -316,6 +333,28 @@ export async function setPriceOverridePermission(actor: CurrentUser, rawUserId: 
   });
 }
 
+// Разрешение кассиру продавать в долг (насия, H1, D91) выдаёт и отзывает только владелец.
+export async function setDebtPermission(actor: CurrentUser, rawUserId: string, raw: unknown) {
+  const userId = saleIdSchema.parse(rawUserId);
+  const { allowed } = refundPermissionSchema.parse(raw);
+  if (actor.role !== "OWNER") throw new AppError("FORBIDDEN", "Forbidden");
+  return withTenant(actor.tenantId, async (tx) => {
+    const target = await tx.user.findUnique({ where: { id: userId }, select: { id: true, role: true, storeId: true } });
+    if (!target || target.storeId !== actor.storeId) throw new AppError("NOT_FOUND", "User not found");
+    if (target.role !== "CASHIER") throw new AppError("VALIDATION_ERROR", "Only cashiers need this permission");
+    await tx.user.update({ where: { id: userId }, data: { debtAllowed: allowed } });
+    return { userId, debtAllowed: allowed };
+  });
+}
+
+// Может ли пользователь продавать в долг (для кассы; сервер проверяет право при каждой продаже).
+export async function getDebtAccess(actor: CurrentUser): Promise<boolean> {
+  if (can(actor, "sales.debt")) return true;
+  if (actor.role !== "CASHIER") return false;
+  const me = await withTenant(actor.tenantId, (tx) => tx.user.findUnique({ where: { id: actor.id }, select: { debtAllowed: true } }));
+  return me?.debtAllowed === true;
+}
+
 // Может ли пользователь менять цену в чеке (для кассы; сервер проверяет право при каждой продаже).
 export async function getPriceOverrideAccess(actor: CurrentUser): Promise<boolean> {
   if (can(actor, "sales.priceOverride")) return true;
@@ -350,10 +389,17 @@ export async function listRefundCashiers(actor: CurrentUser) {
     tx.user.findMany({
       where: { storeId, role: "CASHIER", isActive: true },
       orderBy: { fullName: "asc" },
-      select: { id: true, fullName: true, login: true, refundAllowed: true, priceOverrideAllowed: true },
+      select: { id: true, fullName: true, login: true, refundAllowed: true, priceOverrideAllowed: true, debtAllowed: true },
     }),
   );
   return {
-    items: rows.map((r) => ({ userId: r.id, fullName: r.fullName, login: r.login, refundAllowed: r.refundAllowed, priceOverrideAllowed: r.priceOverrideAllowed })),
+    items: rows.map((r) => ({
+      userId: r.id,
+      fullName: r.fullName,
+      login: r.login,
+      refundAllowed: r.refundAllowed,
+      priceOverrideAllowed: r.priceOverrideAllowed,
+      debtAllowed: r.debtAllowed,
+    })),
   };
 }

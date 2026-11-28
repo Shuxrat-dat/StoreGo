@@ -38,7 +38,7 @@ import {
 export type PayMethod = "cash" | "card" | "mixed";
 // Готовый к отправке набор оплат и сдача (сдача только для наличных, на сервер не отправляется).
 export type PaymentPlan = {
-  payments: { method: "CASH" | "CARD" | "COINS"; amount: string }[];
+  payments: { method: "CASH" | "CARD" | "COINS" | "DEBT"; amount: string }[];
   change: bigint;
 };
 

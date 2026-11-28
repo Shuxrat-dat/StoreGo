@@ -31,6 +31,7 @@ const ru = {
   "action.sale.create": "Продажа",
   "action.sale.price_override": "Ручная цена в чеке",
   "action.refund.create": "Возврат",
+  "action.debt.payment": "Погашение долга",
   "action.receipt.copy": "Копия чека",
   "line.auth.login": "Вход в программу",
   "line.product.price": "«{name}»: цена {from} → {to}",
@@ -44,6 +45,7 @@ const ru = {
   "line.sale.create": "Чек №{number} на сумму {total}",
   "line.sale.price_override": "Чек №{number}, «{name}»: цена {from} → {to}",
   "line.refund.create": "Возврат №{number} на сумму {total}. Причина: {reason}",
+  "line.debt.payment": "Погашение долга {amount}, остаток долга {balance}",
   "line.receipt.copy": "Копия чека №{number}",
   "line.unknown": "Запись без описания",
 };
@@ -80,6 +82,7 @@ const uzLatn: Record<AuditKey, string> = {
   "action.sale.create": "Sotuv",
   "action.sale.price_override": "Chekda qo‘lda narx",
   "action.refund.create": "Qaytarish",
+  "action.debt.payment": "Qarzni to‘lash",
   "action.receipt.copy": "Chek nusxasi",
   "line.auth.login": "Dasturga kirish",
   "line.product.price": "«{name}»: narx {from} → {to}",
@@ -93,6 +96,7 @@ const uzLatn: Record<AuditKey, string> = {
   "line.sale.create": "Chek №{number}, summa {total}",
   "line.sale.price_override": "Chek №{number}, «{name}»: narx {from} → {to}",
   "line.refund.create": "Qaytarish №{number}, summa {total}. Sabab: {reason}",
+  "line.debt.payment": "Qarz to‘landi: {amount}, qarz qoldig‘i {balance}",
   "line.receipt.copy": "Chek nusxasi №{number}",
   "line.unknown": "Tavsifsiz yozuv",
 };

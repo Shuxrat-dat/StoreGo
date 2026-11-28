@@ -121,7 +121,7 @@ export type PrintableReceipt = {
   createdAt: string;
   total: string;
   items: { name: string; unitCode: string; qty: string; unitPrice: string; lineTotal: string; packageName?: string | null; unitQty?: string }[];
-  payments: { method: "CASH" | "CARD" | "COINS"; amount: string }[];
+  payments: { method: "CASH" | "CARD" | "COINS" | "DEBT"; amount: string }[];
   // Клиент и его монеты (K2a); строки печатаются, только если переданы подписи в ReceiptLabels.
   customer?: { name: string } | null;
   loyalty?: { accrued: number; welcome: number; balance: number } | null;
@@ -136,6 +136,7 @@ export type ReceiptLabels = {
   cash: string;
   card: string;
   coins: string;
+  debt: string;
   customer?: string;
   earned?: string;
   welcome?: string;
@@ -202,7 +203,7 @@ export function buildReceiptBytes(receipt: PrintableReceipt, opts: BuildOptions)
   bytes.push(...bold(true));
   lines(twoColumns(`${L.total.toUpperCase()}:`, money(receipt.total), w));
   bytes.push(...bold(false));
-  for (const p of receipt.payments) lines(twoColumns(`${p.method === "CASH" ? L.cash : p.method === "COINS" ? L.coins : L.card}:`, money(p.amount), w));
+  for (const p of receipt.payments) lines(twoColumns(`${p.method === "CASH" ? L.cash : p.method === "COINS" ? L.coins : p.method === "DEBT" ? L.debt : L.card}:`, money(p.amount), w));
 
   const cash = receipt.payments.find((p) => p.method === "CASH");
   if (cash && !opts.copy) {

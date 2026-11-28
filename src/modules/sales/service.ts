@@ -5,6 +5,7 @@ import { withTenant, type TenantTx } from "@/lib/tenant-context";
 import type { CurrentUser } from "@/modules/auth/service";
 import { recordAudit } from "@/modules/audit/service";
 import { isQuantityAllowed } from "@/modules/catalog/schema";
+import { applySaleDebt, debtBalanceOf } from "@/modules/customers/debt-service";
 import { applyMovement, lockNumbering } from "@/modules/inventory/queries";
 import { applySaleLoyalty, loyaltyOfSale, type SaleLoyalty } from "@/modules/loyalty/service";
 import { detectLowStock, tryEnqueueEvent, type EventPayload } from "@/modules/notifications/events";
@@ -49,7 +50,8 @@ type SaleRow = Prisma.SaleGetPayload<{ include: typeof saleInclude }>;
 
 // Чек для кассы и истории. Себестоимость (costAtSale) в чек не попадает.
 // loyalty — монеты чека (списано, начислено, баланс); есть только в ответе на создание чека и его повтор.
-function toReceipt(row: SaleRow, loyalty: SaleLoyalty | null = null) {
+// debt — остаток долга клиента после чека в долг (H1); тоже только в ответе на создание и повтор.
+function toReceipt(row: SaleRow, loyalty: SaleLoyalty | null = null, debt: { balance: string } | null = null) {
   return {
     id: row.id,
     number: row.number,
@@ -76,6 +78,7 @@ function toReceipt(row: SaleRow, loyalty: SaleLoyalty | null = null) {
     payments: row.payments.map((p) => ({ method: p.method, amount: p.amount.toFixed(2) })),
     customer: row.customer ? { id: row.customer.id, name: row.customer.name } : null,
     loyalty,
+    debt,
   };
 }
 
@@ -92,7 +95,8 @@ async function findByClientUuid(tx: TenantTx, tenantId: string, clientUuid: stri
 async function existingResult(tx: TenantTx, actor: CurrentUser, row: SaleRow) {
   if (row.createdBy !== actor.id) throw new AppError("CONFLICT", "clientUuid already used");
   const loyalty = row.customerId ? await loyaltyOfSale(tx, row.id, row.customerId) : null;
-  return { receipt: toReceipt(row, loyalty), created: false, negativeStock: [] as string[] };
+  const debt = row.customerId && row.payments.some((p) => p.method === "DEBT") ? { balance: (await debtBalanceOf(tx, row.customerId)).toFixed(2) } : null;
+  return { receipt: toReceipt(row, loyalty, debt), created: false, negativeStock: [] as string[] };
 }
 
 // Продажа — одна транзакция: чек + позиции + оплаты + движения + остатки (ARCHITECTURE.md).
@@ -189,6 +193,14 @@ export async function createSale(actor: CurrentUser, raw: unknown) {
       if (coinsPaid.gt(ZERO) && (!coinsPaid.isInteger() || !input.customerId)) {
         throw new AppError("VALIDATION_ERROR", "Coins need a customer and a whole amount", { reason: "COINS_INVALID" });
       }
+      // В долг (насия, H1, D91): только с клиентом в чеке; кассиру нужно разрешение владельца. Лимита долга нет.
+      const debtPayment = input.payments.find((p) => p.method === "DEBT");
+      const debtPaid = debtPayment ? new Prisma.Decimal(debtPayment.amount) : ZERO;
+      if (debtPaid.gt(ZERO)) {
+        if (!input.customerId) throw new AppError("VALIDATION_ERROR", "Debt needs a customer", { reason: "DEBT_NO_CUSTOMER" });
+        const me = await tx.user.findUnique({ where: { id: actor.id }, select: { debtAllowed: true } });
+        assertCan(actor, "sales.debt", { debtGranted: me?.debtAllowed === true });
+      }
 
       await lockNumbering(tx, actor.tenantId, "sale");
       const last = await tx.sale.aggregate({ _max: { number: true } });
@@ -230,8 +242,9 @@ export async function createSale(actor: CurrentUser, raw: unknown) {
         data: input.payments.map((p) => ({ tenantId: actor.tenantId, saleId: sale.id, method: p.method, amount: p.amount })),
       });
       const loyalty = input.customerId
-        ? await applySaleLoyalty(tx, { actor, saleId: sale.id, customerId: input.customerId, total, coinsPaid: coinsPaid.toNumber(), lines: lines.map((l) => ({ productId: l.productId, lineTotal: l.lineTotal })) })
+        ? await applySaleLoyalty(tx, { actor, saleId: sale.id, customerId: input.customerId, total, coinsPaid: coinsPaid.toNumber(), debtPaid: debtPaid.toNumber(), lines: lines.map((l) => ({ productId: l.productId, lineTotal: l.lineTotal })) })
         : null;
+      const debtBalance = debtPaid.gt(ZERO) ? await applySaleDebt(tx, { actor, saleId: sale.id, customerId: input.customerId!, amount: debtPaid }) : null;
       for (const l of lines) {
         await applyMovement(tx, {
           tenantId: actor.tenantId,
@@ -259,10 +272,10 @@ export async function createSale(actor: CurrentUser, raw: unknown) {
         action: "sale.create",
         entity: "sale",
         entityId: sale.id,
-        details: { number: sale.number, total: total.toFixed(2), itemsCount: lines.length, shiftId: input.shiftId },
+        details: { number: sale.number, total: total.toFixed(2), itemsCount: lines.length, shiftId: input.shiftId, ...(debtPaid.gt(ZERO) ? { debt: debtPaid.toFixed(2) } : {}) },
       });
       const row = await tx.sale.findUniqueOrThrow({ where: { id: sale.id }, include: saleInclude });
-      return { receipt: toReceipt(row, loyalty), created: true, negativeStock: negative.map((n) => n.productId) };
+      return { receipt: toReceipt(row, loyalty, debtBalance ? { balance: debtBalance.toFixed(2) } : null), created: true, negativeStock: negative.map((n) => n.productId) };
     });
     if (result.created) for (const event of pending) await tryEnqueueEvent(actor.tenantId, storeId, event);
     return result;

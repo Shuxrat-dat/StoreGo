@@ -3,7 +3,7 @@ import { AppError } from "@/lib/errors";
 import { assertCan } from "@/lib/permissions";
 import { withTenant, type TenantTx } from "@/lib/tenant-context";
 import type { CurrentUser } from "@/modules/auth/service";
-import { cashRefundsTotal, cashSalesTotal, findOpenShiftOfUser, findRegister, findShift, listRegisters, openShiftsOfStore, shiftSelect } from "./queries";
+import { cashDebtPaymentsTotal, cashRefundsTotal, cashSalesTotal, findOpenShiftOfUser, findRegister, findShift, listRegisters, openShiftsOfStore, shiftSelect } from "./queries";
 import { recordAudit } from "@/modules/audit/service";
 import { tryEnqueueDailyReport } from "@/modules/notifications/enqueue";
 import { tryEnqueueEvent } from "@/modules/notifications/events";
@@ -118,7 +118,8 @@ export async function openShift(actor: CurrentUser, raw: unknown) {
   }
 }
 
-// Закрытие: ожидаемая сумма = открытие + наличные продажи смены; расхождение показывается в ответе.
+// Закрытие: ожидаемая сумма = открытие + наличные продажи − наличные возвраты + наличные погашения долга смены;
+// расхождение показывается в ответе.
 export async function closeShift(actor: CurrentUser, rawId: string, raw: unknown) {
   assertCan(actor, "shift.manage");
   const id = shiftIdSchema.parse(rawId);
@@ -132,7 +133,10 @@ export async function closeShift(actor: CurrentUser, rawId: string, raw: unknown
     if (actor.role === "CASHIER" && shift.userId !== actor.id) throw new AppError("FORBIDDEN", "Forbidden");
     if (shift.closedAt) throw new AppError("CONFLICT", "Shift already closed");
 
-    const expected = shift.openingCash.plus(await cashSalesTotal(tx, shift.id)).minus(await cashRefundsTotal(tx, shift.id));
+    const expected = shift.openingCash
+      .plus(await cashSalesTotal(tx, shift.id))
+      .minus(await cashRefundsTotal(tx, shift.id))
+      .plus(await cashDebtPaymentsTotal(tx, shift.id));
     const { count } = await tx.shift.updateMany({
       where: { id, closedAt: null },
       data: { closedAt: new Date(), expectedCash: expected, countedCash: input.countedCash },

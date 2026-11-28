@@ -13,13 +13,14 @@ const METHOD_STYLE = {
   cash: "bg-pos-success-soft text-pos-success",
   card: "bg-pos-primary-soft text-pos-primary",
   coins: "bg-pos-warning-soft text-pos-warning",
+  debt: "bg-pos-danger-soft text-pos-danger",
   mixed: "bg-pos-tint text-pos-ink",
 } as const;
 
 function methodOf(sale: ReceiptView): keyof typeof METHOD_STYLE {
   const methods = new Set(sale.payments.map((p) => p.method));
   if (methods.size > 1) return "mixed";
-  return methods.has("CARD") ? "card" : methods.has("COINS") ? "coins" : "cash";
+  return methods.has("CARD") ? "card" : methods.has("COINS") ? "coins" : methods.has("DEBT") ? "debt" : "cash";
 }
 
 function RecentSales({ sales, onOpenReceipt }: { sales: ReceiptView[]; onOpenReceipt: (sale: ReceiptView) => void }) {
@@ -83,7 +84,9 @@ function RecentSales({ sales, onOpenReceipt }: { sales: ReceiptView[]; onOpenRec
                             ? "pos.pay.card"
                             : m === "coins"
                               ? "pos.pay.coins"
-                              : "pos.pay.mixed",
+                              : m === "debt"
+                                ? "pos.pay.debt"
+                                : "pos.pay.mixed",
                       )}
                     </span>
                   </td>

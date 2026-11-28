@@ -80,6 +80,7 @@ const options = (locale: Locale, over: Partial<BuildOptions> = {}): BuildOptions
     cash: translate(locale, "pos.pay.cash"),
     card: translate(locale, "pos.pay.card"),
     coins: translate(locale, "pos.pay.coins"),
+    debt: translate(locale, "pos.pay.debt"),
     received: translate(locale, "pos.received"),
     change: translate(locale, "pos.change"),
     thanks: translate(locale, "pos.receipt.thanks"),

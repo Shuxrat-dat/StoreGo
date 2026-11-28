@@ -21,6 +21,7 @@ export const ACTIONS = [
   "notifications.manage", // смотреть получателей и историю отправок, повторять отправку (выдаёт разрешения только владелец)
   "sales.refund", // возврат по чеку: владелец и администратор; кассир — только с отдельным разрешением владельца
   "sales.priceOverride", // ручная цена в чеке (G3): владелец и администратор; кассир — только с отдельным разрешением владельца
+  "sales.debt", // продажа в долг (насия, H1): владелец и администратор; кассир — только с отдельным разрешением владельца
   "printer.manage", // принтер чеков: состояние, тестовая печать, открытие денежного ящика (владелец и администратор)
   "customers.use", // клиенты: поиск, создание и привязка к чеку на кассе (владелец, администратор, кассир)
   "customers.edit", // клиенты: список, карточка, история покупок, правка имени и телефона (владелец и администратор)
@@ -38,6 +39,7 @@ export type PermissionResource = {
   notificationsGranted?: boolean; // notifications.receive: владелец разрешил кладовщику получать отчёты
   refundGranted?: boolean; // sales.refund: владелец разрешил кассиру оформлять возвраты
   priceOverrideGranted?: boolean; // sales.priceOverride: владелец разрешил кассиру менять цену в чеке
+  debtGranted?: boolean; // sales.debt: владелец разрешил кассиру продавать в долг
 };
 
 const MANAGED_BY_ADMIN: readonly Role[] = ["CASHIER", "STOREKEEPER"];
@@ -80,6 +82,9 @@ export function can(actor: Actor, action: Action, resource: PermissionResource =
     case "sales.priceOverride":
       if (role === "OWNER" || role === "ADMIN") return true;
       return role === "CASHIER" && resource.priceOverrideGranted === true;
+    case "sales.debt":
+      if (role === "OWNER" || role === "ADMIN") return true;
+      return role === "CASHIER" && resource.debtGranted === true;
     default:
       return false;
   }

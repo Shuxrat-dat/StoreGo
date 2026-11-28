@@ -76,7 +76,7 @@ export type SaleLoyalty = { redeemed: number; accrued: number; welcome: number; 
 // coinsPaid — часть чека, оплаченная монетами. Начисление считается с суммы, оплаченной деньгами.
 export async function applySaleLoyalty(
   tx: TenantTx,
-  a: { actor: CurrentUser; saleId: string; customerId: string; total: Prisma.Decimal; coinsPaid: number; lines: { productId: string; lineTotal: Prisma.Decimal }[] },
+  a: { actor: CurrentUser; saleId: string; customerId: string; total: Prisma.Decimal; coinsPaid: number; debtPaid?: number; lines: { productId: string; lineTotal: Prisma.Decimal }[] },
 ): Promise<SaleLoyalty> {
   const { actor, saleId, customerId, coinsPaid } = a;
   const total = a.total.toNumber();
@@ -91,7 +91,8 @@ export async function applySaleLoyalty(
     balance = await post(tx, { ...base, type: "REDEEM", amount: -coinsPaid }, balance);
   }
 
-  const moneyPaid = total - coinsPaid;
+  // Монеты начисляются только на деньги, полученные сразу: часть чека в долг (H1) не в счёт (D91).
+  const moneyPaid = total - coinsPaid - (a.debtPaid ?? 0);
   // Ускорители (K2b): у строк с товарами-ускорителями процент умножается на множитель. Без ускорителей расчёт прежний.
   const boosters = await activeBoosters(tx, [...new Set(a.lines.map((l) => l.productId))]);
   const accrued = accrualForLines({

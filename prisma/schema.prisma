@@ -53,6 +53,8 @@ model Tenant {
   customers              Customer[]
   loyaltySettings        LoyaltySettings?
   coinLedger             CoinLedger[]
+  debtPayments           DebtPayment[]
+  debtLedger             CustomerDebtLedger[]
   coinBoosters           CoinBooster[]
   coinBoosterProducts    CoinBoosterProduct[]
   deviceSettings         DeviceSetting[]
@@ -79,6 +81,7 @@ model Store {
   sales          Sale[]
   dailyReports DailyReport[]
   refunds Refund[]
+  debtPayments DebtPayment[]
 
   // Нужен для составного FK User -> Store (магазин пользователя из того же tenant).
   @@unique([id, tenantId])
@@ -99,6 +102,8 @@ model User {
   refundAllowed Boolean @default(false) @map("refund_allowed")
   // Кассир может менять цену в чеке (G3, D90); владелец и администратор могут всегда.
   priceOverrideAllowed Boolean @default(false) @map("price_override_allowed")
+  // Кассир может продавать в долг (насия, H1, D91); владелец и администратор могут всегда.
+  debtAllowed  Boolean  @default(false) @map("debt_allowed")
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -115,6 +120,7 @@ model User {
   notificationOutbox     NotificationOutbox[]
   refunds                Refund[]
   auditLog               AuditLog[]
+  debtPayments           DebtPayment[]
 
   // Нужен для составного FK Session -> User (сессия того же tenant, что и пользователь).
   @@unique([id, tenantId])
@@ -309,6 +315,7 @@ model Shift {
   sales    Sale[]
 
   refunds  Refund[]
+  debtPayments DebtPayment[]
   @@unique([id, tenantId])
   @@index([tenantId, openedAt])
   @@map("shifts")
@@ -431,6 +438,8 @@ enum PaymentMethod {
   CARD
   // Монеты клиента (K2a): 1 монета = 1 сум, нужен клиент в чеке.
   COINS
+  // Долг клиента (насия, H1): нужен клиент в чеке; остаток долга — customers.debt_balance.
+  DEBT
 
   @@map("payment_method")
 }
@@ -457,6 +466,7 @@ model Sale {
   creator  User       @relation(fields: [createdBy, tenantId], references: [id, tenantId], onDelete: Restrict)
   customer Customer?  @relation(fields: [customerId, tenantId], references: [id, tenantId], onDelete: Restrict)
   coinLedger CoinLedger[]
+  debtLedger CustomerDebtLedger[]
   items    SaleItem[]
   payments Payment[]
 
@@ -726,6 +736,7 @@ model Refund {
   items    RefundItem[]
   payments RefundPayment[]
   coinLedger CoinLedger[]
+  debtLedger CustomerDebtLedger[]
 
   @@unique([tenantId, clientUuid])
   @@unique([tenantId, number])
@@ -803,12 +814,16 @@ model Customer {
   phone     String
   // Баланс монет (K2a): меняется только вместе со строкой coin_ledger; CHECK в БД не даёт уйти в минус.
   coinsBalance Int    @default(0) @map("coins_balance")
+  // Долг клиента (H1): меняется только вместе со строкой customer_debt_ledger; CHECK в БД не даёт уйти в минус.
+  debtBalance  Decimal @default(0) @map("debt_balance") @db.Decimal(14, 2)
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   tenant Tenant @relation(fields: [tenantId], references: [id])
   sales  Sale[]
   coinLedger CoinLedger[]
+  debtPayments DebtPayment[]
+  debtLedger CustomerDebtLedger[]
 
   @@unique([id, tenantId])
   @@unique([tenantId, phone])
@@ -959,4 +974,56 @@ model CatalogDirectory {
 
   @@index([status])
   @@map("catalog_directory")
+}
+
+// Погашение долга клиента (H1, D91): на кассе в открытой смене; наличные входят в ожидаемую сумму смены.
+model DebtPayment {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  storeId    String   @map("store_id") @db.Uuid
+  shiftId    String   @map("shift_id") @db.Uuid
+  customerId String   @map("customer_id") @db.Uuid
+  clientUuid String   @map("client_uuid") @db.Uuid
+  // CASH или CARD (CHECK в БД).
+  method     String
+  amount     Decimal  @db.Decimal(14, 2)
+  createdBy  String   @map("created_by") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  tenant   Tenant   @relation(fields: [tenantId], references: [id])
+  store    Store    @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  shift    Shift    @relation(fields: [shiftId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  customer Customer @relation(fields: [customerId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  creator  User     @relation(fields: [createdBy, tenantId], references: [id, tenantId], onDelete: Restrict)
+  ledger   CustomerDebtLedger[]
+
+  @@unique([id, tenantId])
+  @@unique([tenantId, clientUuid])
+  @@index([shiftId])
+  @@index([customerId, createdAt])
+  @@map("debt_payments")
+}
+
+// Журнал долга клиента (H1): только добавление. + SALE (покупка в долг), - PAYMENT (погашение), - REFUND (возврат из чека в долг).
+model CustomerDebtLedger {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId      String   @map("tenant_id") @db.Uuid
+  customerId    String   @map("customer_id") @db.Uuid
+  type          String
+  amount        Decimal  @db.Decimal(14, 2)
+  saleId        String?  @map("sale_id") @db.Uuid
+  refundId      String?  @map("refund_id") @db.Uuid
+  debtPaymentId String?  @map("debt_payment_id") @db.Uuid
+  createdBy     String?  @map("created_by") @db.Uuid
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  tenant      Tenant       @relation(fields: [tenantId], references: [id])
+  customer    Customer     @relation(fields: [customerId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  sale        Sale?        @relation(fields: [saleId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  refund      Refund?      @relation(fields: [refundId], references: [id], onDelete: Restrict)
+  debtPayment DebtPayment? @relation(fields: [debtPaymentId, tenantId], references: [id, tenantId], onDelete: Restrict)
+
+  @@index([customerId, createdAt])
+  @@index([saleId])
+  @@map("customer_debt_ledger")
 }

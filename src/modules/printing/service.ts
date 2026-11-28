@@ -42,6 +42,7 @@ function labels(locale: Locale, number?: number): ReceiptLabels {
     cash: t("pos.pay.cash"),
     card: t("pos.pay.card"),
     coins: t("pos.pay.coins"),
+    debt: t("pos.pay.debt"),
     customer: t("pos.receipt.customer"),
     earned: t("pos.receipt.earned"),
     welcome: t("pos.receipt.welcome"),

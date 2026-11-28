@@ -56,6 +56,7 @@ describe("чек на принтере: монеты клиента", () => {
     cash: translate(locale, "pos.pay.cash"),
     card: translate(locale, "pos.pay.card"),
     coins: translate(locale, "pos.pay.coins"),
+    debt: translate(locale, "pos.pay.debt"),
     ...(withLoyalty
       ? {
           customer: translate(locale, "pos.receipt.customer"),
