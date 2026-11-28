@@ -302,6 +302,28 @@ export async function setRefundPermission(actor: CurrentUser, rawUserId: string,
   });
 }
 
+// Разрешение кассиру менять цену в чеке (G3, D90) выдаёт и отзывает только владелец.
+export async function setPriceOverridePermission(actor: CurrentUser, rawUserId: string, raw: unknown) {
+  const userId = saleIdSchema.parse(rawUserId);
+  const { allowed } = refundPermissionSchema.parse(raw);
+  if (actor.role !== "OWNER") throw new AppError("FORBIDDEN", "Forbidden");
+  return withTenant(actor.tenantId, async (tx) => {
+    const target = await tx.user.findUnique({ where: { id: userId }, select: { id: true, role: true, storeId: true } });
+    if (!target || target.storeId !== actor.storeId) throw new AppError("NOT_FOUND", "User not found");
+    if (target.role !== "CASHIER") throw new AppError("VALIDATION_ERROR", "Only cashiers need this permission");
+    await tx.user.update({ where: { id: userId }, data: { priceOverrideAllowed: allowed } });
+    return { userId, priceOverrideAllowed: allowed };
+  });
+}
+
+// Может ли пользователь менять цену в чеке (для кассы; сервер проверяет право при каждой продаже).
+export async function getPriceOverrideAccess(actor: CurrentUser): Promise<boolean> {
+  if (can(actor, "sales.priceOverride")) return true;
+  if (actor.role !== "CASHIER") return false;
+  const me = await withTenant(actor.tenantId, (tx) => tx.user.findUnique({ where: { id: actor.id }, select: { priceOverrideAllowed: true } }));
+  return me?.priceOverrideAllowed === true;
+}
+
 // Может ли пользователь оформлять возвраты (для показа кнопки; сервер проверяет право при каждом возврате).
 export async function getRefundAccess(actor: CurrentUser): Promise<boolean> {
   if (can(actor, "sales.refund")) return true;
@@ -328,8 +350,10 @@ export async function listRefundCashiers(actor: CurrentUser) {
     tx.user.findMany({
       where: { storeId, role: "CASHIER", isActive: true },
       orderBy: { fullName: "asc" },
-      select: { id: true, fullName: true, login: true, refundAllowed: true },
+      select: { id: true, fullName: true, login: true, refundAllowed: true, priceOverrideAllowed: true },
     }),
   );
-  return { items: rows.map((r) => ({ userId: r.id, fullName: r.fullName, login: r.login, refundAllowed: r.refundAllowed })) };
+  return {
+    items: rows.map((r) => ({ userId: r.id, fullName: r.fullName, login: r.login, refundAllowed: r.refundAllowed, priceOverrideAllowed: r.priceOverrideAllowed })),
+  };
 }

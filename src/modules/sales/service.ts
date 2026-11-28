@@ -17,6 +17,9 @@ const ONE = new Prisma.Decimal(1);
 
 type SaleLine = {
   productId: string;
+  name: string;
+  // Ручная цена (G3): каталожная цена на момент продажи; null — цена не менялась.
+  catalogPrice: Prisma.Decimal | null;
   packageId: string | null;
   packageName: string | null;
   unitQty: Prisma.Decimal;
@@ -64,6 +67,8 @@ function toReceipt(row: SaleRow, loyalty: SaleLoyalty | null = null) {
       packageId: i.packageId,
       packageName: i.packageName,
       unitQty: i.unitQty.toFixed(3),
+      // Ручная цена (G3): каталожная цена, если цену меняли на кассе; иначе null.
+      catalogPrice: i.catalogPrice?.toFixed(2) ?? null,
       qty: i.qty.toFixed(3),
       unitPrice: i.unitPrice.toFixed(2),
       lineTotal: i.lineTotal.toFixed(2),
@@ -118,11 +123,19 @@ export async function createSale(actor: CurrentUser, raw: unknown) {
         }
       }
 
+      // Право на ручную цену проверяется один раз на чек: кассиру его выдаёт владелец (users.price_override_allowed).
+      let overrideChecked = false;
+      const assertPriceOverride = async () => {
+        if (overrideChecked) return;
+        const me = await tx.user.findUnique({ where: { id: actor.id }, select: { priceOverrideAllowed: true } });
+        assertCan(actor, "sales.priceOverride", { priceOverrideGranted: me?.priceOverrideAllowed === true });
+        overrideChecked = true;
+      };
       const lines: SaleLine[] = [];
       for (const item of input.items) {
         const product = await tx.product.findUnique({
           where: { id: item.productId },
-          select: { id: true, salePrice: true, avgCost: true, isActive: true, unit: { select: { allowsFraction: true } } },
+          select: { id: true, name: true, salePrice: true, avgCost: true, isActive: true, unit: { select: { allowsFraction: true } } },
         });
         if (!product) throw new AppError("NOT_FOUND", "Product not found");
         if (!product.isActive) throw new AppError("VALIDATION_ERROR", "Product is inactive");
@@ -131,10 +144,15 @@ export async function createSale(actor: CurrentUser, raw: unknown) {
           ? await tx.productPackage.findFirst({ where: { id: item.packageId, productId: product.id }, select: { id: true, name: true, qty: true, salePrice: true } })
           : null;
         if (item.packageId && !pkg) throw new AppError("NOT_FOUND", "Package not found");
-        const price = pkg ? pkg.salePrice : product.salePrice;
+        const catalog = pkg ? pkg.salePrice : product.salePrice;
         const unitQty = pkg ? pkg.qty : ONE;
+        // Ручная цена (G3, D90): право проверяется на сервере, ограничение одно — цена больше нуля.
+        const manual = item.manualPrice === true;
+        if (manual) await assertPriceOverride();
+        const price = manual ? new Prisma.Decimal(item.unitPrice) : catalog;
+        if (manual && price.lte(ZERO)) throw new AppError("VALIDATION_ERROR", "Manual price must be positive", { reason: "PRICE_INVALID" });
         // Цена 0 значит «цена не указана» (товар из готовой базы, B4): не продаётся, пока владелец не задаст цену.
-        if (price.lte(ZERO)) {
+        if (!manual && price.lte(ZERO)) {
           throw new AppError("VALIDATION_ERROR", "Product has no price", { reason: "PRICE_NOT_SET", productId: product.id });
         }
         const qty = new Prisma.Decimal(item.qty);
@@ -142,11 +160,13 @@ export async function createSale(actor: CurrentUser, raw: unknown) {
           throw new AppError("VALIDATION_ERROR", "Quantity is not allowed for the product unit");
         }
         // Цену задаёт сервер: если цена изменилась, касса должна обновить каталог.
-        if (!price.equals(new Prisma.Decimal(item.unitPrice))) {
+        if (!manual && !price.equals(new Prisma.Decimal(item.unitPrice))) {
           throw new AppError("VALIDATION_ERROR", "Price has changed");
         }
         lines.push({
           productId: product.id,
+          name: pkg ? `${product.name} (${pkg.name})` : product.name,
+          catalogPrice: manual && !price.equals(catalog) ? catalog : null,
           packageId: pkg?.id ?? null,
           packageName: pkg?.name ?? null,
           unitQty,
@@ -192,12 +212,20 @@ export async function createSale(actor: CurrentUser, raw: unknown) {
           packageId: l.packageId,
           packageName: l.packageName,
           unitQty: l.unitQty,
+          catalogPrice: l.catalogPrice,
           qty: l.qty,
           unitPrice: l.unitPrice,
           costAtSale: l.costAtSale,
           lineTotal: l.lineTotal,
         })),
       });
+      // Ручная цена (G3): каждая изменённая строка — в журнал и в мгновенное уведомление (после транзакции).
+      for (const l of lines) {
+        if (!l.catalogPrice) continue;
+        const change = { number: sale.number, name: l.name, from: l.catalogPrice.toFixed(2), to: l.unitPrice.toFixed(2) };
+        await recordAudit(tx, actor, { action: "sale.price_override", entity: "sale", entityId: sale.id, details: change });
+        pending.push({ event: "manual_price", ...change, cashier: actor.fullName });
+      }
       await tx.payment.createMany({
         data: input.payments.map((p) => ({ tenantId: actor.tenantId, saleId: sale.id, method: p.method, amount: p.amount })),
       });

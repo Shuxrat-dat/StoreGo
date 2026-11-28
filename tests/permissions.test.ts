@@ -13,8 +13,8 @@ const actor = (role: Role, id = `${role}-1`): Actor => ({ id, role });
 
 // Безусловные права по матрице (docs/REQUIREMENTS.md). Записано независимо от кода.
 const UNCONDITIONAL: Record<Role, Action[]> = {
-  OWNER: ["sales.create", "shift.manage", "catalog.view", "catalog.edit", "stock.manage", "cost.view", "revenue.view", "profit.view", "users.manage", "audit.view", "notifications.receive", "notifications.manage", "sales.refund", "printer.manage", "customers.use", "customers.edit"],
-  ADMIN: ["sales.create", "shift.manage", "catalog.view", "catalog.edit", "stock.manage", "cost.view", "revenue.view", "audit.view", "notifications.receive", "notifications.manage", "sales.refund", "printer.manage", "customers.use", "customers.edit"],
+  OWNER: ["sales.create", "shift.manage", "catalog.view", "catalog.edit", "stock.manage", "cost.view", "revenue.view", "profit.view", "users.manage", "audit.view", "notifications.receive", "notifications.manage", "sales.refund", "sales.priceOverride", "printer.manage", "customers.use", "customers.edit"],
+  ADMIN: ["sales.create", "shift.manage", "catalog.view", "catalog.edit", "stock.manage", "cost.view", "revenue.view", "audit.view", "notifications.receive", "notifications.manage", "sales.refund", "sales.priceOverride", "printer.manage", "customers.use", "customers.edit"],
   STOREKEEPER: ["catalog.view", "stock.manage", "cost.view"],
   CASHIER: ["sales.create", "shift.manage", "catalog.view", "customers.use"],
 };
@@ -111,6 +111,17 @@ describe("sales.refund: кассиру нужно разрешение влад�
   });
 });
 
+describe("sales.priceOverride: ручная цена, кассиру нужно разрешение владельца (G3)", () => {
+  it("владелец и администратор меняют цену всегда; кассир — только с разрешением; кладовщик — никогда", () => {
+    expect(can(actor("OWNER"), "sales.priceOverride")).toBe(true);
+    expect(can(actor("ADMIN"), "sales.priceOverride")).toBe(true);
+    expect(can(actor("CASHIER"), "sales.priceOverride")).toBe(false);
+    expect(can(actor("CASHIER"), "sales.priceOverride", { priceOverrideGranted: true })).toBe(true);
+    expect(can(actor("CASHIER"), "sales.priceOverride", { refundGranted: true })).toBe(false);
+    expect(can(actor("STOREKEEPER"), "sales.priceOverride", { priceOverrideGranted: true })).toBe(false);
+  });
+});
+
 describe("assertCan()", () => {
   it("бросает FORBIDDEN для запрещённого действия", () => {
     expect(() => assertCan(actor("CASHIER"), "stock.manage")).toThrow(
@@ -128,7 +139,7 @@ describe("permissionsFor()", () => {
     expect(permissionsFor(actor("CASHIER"))).toEqual(["sales.create", "shift.manage", "catalog.view", "revenue.view", "customers.use"]);
     expect(permissionsFor(actor("ADMIN"))).toEqual([
       "sales.create", "shift.manage", "catalog.view", "catalog.edit", "stock.manage",
-      "cost.view", "revenue.view", "users.manage", "audit.view", "notifications.receive", "notifications.manage", "sales.refund", "printer.manage", "customers.use", "customers.edit",
+      "cost.view", "revenue.view", "users.manage", "audit.view", "notifications.receive", "notifications.manage", "sales.refund", "sales.priceOverride", "printer.manage", "customers.use", "customers.edit",
     ]);
     expect(permissionsFor(actor("OWNER"))).toEqual([...ACTIONS]);
     expect(permissionsFor(actor("STOREKEEPER"))).toEqual(["catalog.view", "stock.manage", "cost.view"]);

@@ -25,6 +25,7 @@ GET/POST /users · PATCH /users/:id · DELETE /users/:id (деактивация
 | POST/PATCH | /products, /products/:id | OWNER, ADMIN |
 | POST | /products/:id/barcodes | OWNER, ADMIN |
 | DELETE, POST | /products/:id, /products/:id/restore | OWNER, ADMIN — удаление товара (G2, D90): без истории — полностью (`{productId, result: "deleted"}`), с продажами, приходами, движениями или ускорителями — в архив с остатком (`result: "archived"`); `restore` возвращает из архива, ответ — карточка. Список `GET /products` по умолчанию без архивных, `?archived=true` — только архивные; у товара поле `archivedAt`. Приход и PATCH архивного товара — 422 `PRODUCT_ARCHIVED` |
+| PATCH | /users/:id/price-permission | OWNER — разрешение кассиру менять цену в чеке (G3): `{allowed}` → `{userId, priceOverrideAllowed}`; не кассир — 422 |
 | DELETE | /products/:id/barcodes/:code | OWNER, ADMIN — удаление штрихкода товара (G1); штрихкод упаковки или чужого товара — 404; запись в журнал `product.barcode.delete` |
 | POST, PATCH/DELETE | /products/:id/packages, /products/:id/packages/:packageId | OWNER, ADMIN — упаковки товара (F1, D88): `{name, qty, salePrice, barcodes[]}` (в PATCH любые поля, `barcodes` — список целиком); ответ — карточка товара. Ошибки 422 `details.reason`: `PACKAGE_QTY` (количество ≤ 1 или дробное у штучной единицы), `PACKAGE_WEIGHED`; 409 — штрихкод другого товара |
 | — | поля `salePriceAuto`, `packages` в карточке товара | `salePriceAuto: true` в PATCH /products/:id — цена штуки от самой маленькой упаковки (цена / количество, вверх до целого сума); ручная `salePrice` выключает расчёт. 422 `PRICE_AUTO_NO_PACKAGE`, `PRICE_AUTO_CONFLICT`. `barcodes` товара — без штрихкодов упаковок; `?barcode=` ищет только штрихкоды товара |
@@ -65,6 +66,8 @@ POST /sales — необязательное поле `customerId` (K1): кли�
 `unitPrice` сверяется с текущей ценой товара: при расхождении `VALIDATION_ERROR` «Price has changed». Сумма строки округляется до целого сума. `qty` для штучного товара — целое. Повтор `clientUuid` другим пользователем — `CONFLICT`.
 
 Упаковка (F1b, D89): у позиции необязательный `packageId` — тогда `qty` — целое число упаковок, `unitPrice` — цена упаковки; упаковка чужого товара — 404. В чеке и возвратах у позиции `packageId`, `packageName`, `unitQty` (базовых единиц в упаковке; у штуки `null`, `null`, `"1.000"`). Склад списывает и возвращает `qty × unitQty`; возврат упаковки — только целыми упаковками.
+
+Ручная цена (G3, D90): у позиции необязательный `manualPrice: true` — тогда `unitPrice` — цена, введённая на кассе (больше нуля, иначе 422 `PRICE_INVALID`), сверка с каталогом не делается; нужно право `sales.priceOverride` (владелец, администратор; кассир — с разрешением владельца), иначе 403. В чеке у позиции `catalogPrice` — каталожная цена, если она отличалась; каждая такая строка пишется в журнал `sale.price_override` и шлёт уведомление `manual_price`.
 Повторный запрос с тем же `clientUuid` возвращает 200 с уже созданным чеком (идемпотентность).
 Ошибки: `VALIDATION_ERROR` (сумма платежей ≠ итогу, закрытая смена), `FORBIDDEN`.
 Остаток НЕ блокирует продажу.

@@ -359,7 +359,7 @@ describe("список кассиров для выдачи разрешения
     const other = await registerOwner("other@example.com");
     await staff(other.tenantId, "CASHIER");
     const before = await (await list(owner.cookie)).json();
-    expect(before.items).toEqual([{ userId: cashier.id, fullName: "CASHIER", login: expect.any(String), refundAllowed: false }]);
+    expect(before.items).toEqual([{ userId: cashier.id, fullName: "CASHIER", login: expect.any(String), refundAllowed: false, priceOverrideAllowed: false }]);
     const patch = await permissionPatch(
       req("PATCH", `/api/v1/users/${cashier.id}/refund-permission`, owner.cookie, { allowed: true }),
       { params: Promise.resolve({ id: cashier.id }) },

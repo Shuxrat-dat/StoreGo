@@ -12,6 +12,7 @@ export const AUDIT_ACTIONS = [
   "shift.open",
   "shift.close",
   "sale.create",
+  "sale.price_override",
   "refund.create",
   "receipt.copy",
 ] as const;

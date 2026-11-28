@@ -7,6 +7,7 @@ import { hasFeature } from "@/lib/plans";
 import { getSessionUser } from "@/lib/session";
 import { getPosCatalog } from "@/modules/inventory/service";
 import { getEffectivePrinter } from "@/modules/printing/settings";
+import { getPriceOverrideAccess } from "@/modules/sales/refund-service";
 import { listSales } from "@/modules/sales/service";
 import { listBoosters } from "@/modules/loyalty/boosters";
 import { getLoyaltySettings } from "@/modules/loyalty/service";
@@ -60,6 +61,7 @@ export default async function KassaPage() {
       customersEnabled={customersEnabled}
       loyaltySettings={loyaltySettings}
       boosters={boosters}
+      canOverridePrice={await getPriceOverrideAccess(user)}
     />
   );
 }

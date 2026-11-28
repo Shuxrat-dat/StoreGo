@@ -140,7 +140,8 @@ export function ReceiptDialog({
               <span className="min-w-0">
                 <span className="block truncate font-medium">{i.name}</span>
                 <span className="text-xs text-pos-muted">
-                  {stockText(i.qty)} {qtyUnitLabel(i, unit)} × {formatMoney(i.unitPrice, cur)}
+                  {stockText(i.qty)} {qtyUnitLabel(i, unit)} × {i.catalogPrice && <s className="mr-1">{formatMoney(i.catalogPrice, cur)}</s>}
+                  {formatMoney(i.unitPrice, cur)}
                 </span>
               </span>
               <span className="shrink-0 font-semibold tabular-nums">{formatMoney(i.lineTotal, cur)}</span>
@@ -264,7 +265,8 @@ export function ReceiptDialog({
               <div style={{ fontWeight: "600", wordBreak: "break-word" }}>{i.name}</div>
               <div style={{ display: "flex", justifyContent: "space-between", gap: "4px" }}>
                 <span>
-                  {stockText(i.qty)} {qtyUnitLabel(i, unit)} × {formatMoney(i.unitPrice, cur)}
+                  {stockText(i.qty)} {qtyUnitLabel(i, unit)} × {i.catalogPrice && <s style={{ marginRight: "4px" }}>{formatMoney(i.catalogPrice, cur)}</s>}
+                  {formatMoney(i.unitPrice, cur)}
                 </span>
                 <span style={{ fontWeight: "bold", whiteSpace: "nowrap" }}>{formatMoney(i.lineTotal, cur)}</span>
               </div>

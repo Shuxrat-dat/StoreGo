@@ -3,7 +3,8 @@ import { groupThousands } from "@/lib/format";
 // Итог и строки считаются так же, как на сервере (src/modules/sales/service.ts), сервер всё равно пересчитывает.
 
 // packageId — строка упаковки (F1b): qtyMilli — число упаковок в тысячных, цена — цена упаковки. Нет — базовая единица.
-export type CartLine = { productId: string; packageId?: string | null; qtyMilli: number };
+// price — ручная цена строки (G3), "15000.00"; нет — цена из каталога.
+export type CartLine = { productId: string; packageId?: string | null; qtyMilli: number; price?: string };
 
 // Ключ строки: товар и упаковка. Штука и пачка одного товара — разные строки. Для штуки ключ — id товара.
 export function lineKey(line: { productId: string; packageId?: string | null }): string {
@@ -64,6 +65,17 @@ export function changeQty(lines: CartLine[], key: string, deltaMilli: number, mi
 
 export function setQty(lines: CartLine[], key: string, qtyMilli: number): CartLine[] {
   return lines.map((l) => (lineKey(l) === key ? { ...l, qtyMilli } : l));
+}
+
+// Ручная цена строки (G3): null — вернуть цену из каталога.
+export function setLinePrice(lines: CartLine[], key: string, price: string | null): CartLine[] {
+  return lines.map((l) => {
+    if (lineKey(l) !== key) return l;
+    if (price !== null) return { ...l, price };
+    const rest = { ...l };
+    delete rest.price;
+    return rest;
+  });
 }
 
 export function removeLine(lines: CartLine[], key: string): CartLine[] {

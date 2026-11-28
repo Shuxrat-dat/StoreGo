@@ -7,7 +7,7 @@ import { useT } from "@/lib/i18n/client";
 import type { WeightedProfile } from "@/lib/weighted-barcode";
 import type { PosCategory, PosProduct } from "@/modules/inventory/service";
 import { BottomStrip } from "./bottom-strip";
-import { addToCart, changeQty, findByBarcode, packageToPiece, qtyToApi, removeLine, setQty, type CartLine } from "./cart";
+import { addToCart, changeQty, findByBarcode, packageToPiece, qtyToApi, removeLine, setLinePrice, setQty, type CartLine } from "./cart";
 import { CartPanel, type LoyaltyView, type PaymentPlan } from "./cart-panel";
 import { Catalog, matchesQuery } from "./catalog";
 import { CustomerPicker, type CustomerChoice } from "./customer-picker";
@@ -38,6 +38,7 @@ export function KassaScreen({
   customersEnabled,
   loyaltySettings,
   boosters,
+  canOverridePrice,
 }: {
   storeName: string;
   userId: string;
@@ -58,6 +59,8 @@ export function KassaScreen({
   loyaltySettings: { maxRedeemPercent: string; accrualPercent: string } | null;
   // Ускорители монет на сегодня (K2b): товар -> множитель в десятых.
   boosters: Record<string, number>;
+  // Ручная цена в чеке (G3): владелец и администратор — всегда, кассир — с разрешением владельца. Сервер проверяет ещё раз.
+  canOverridePrice: boolean;
 }) {
   const { t } = useT();
   const router = useRouter();
@@ -177,9 +180,11 @@ export function KassaScreen({
       items: lines.flatMap((l) => {
         const p = byId.get(l.productId);
         if (!p) return [];
-        if (!l.packageId) return [{ productId: p.id, qty: qtyToApi(l.qtyMilli), unitPrice: p.salePrice }];
+        // Ручная цена (G3): цена строки и признак manualPrice; иначе цена каталога.
+        const manual = l.price ? { unitPrice: l.price, manualPrice: true } : null;
+        if (!l.packageId) return [{ productId: p.id, qty: qtyToApi(l.qtyMilli), ...(manual ?? { unitPrice: p.salePrice }) }];
         const pkg = p.packages.find((k) => k.id === l.packageId);
-        return pkg ? [{ productId: p.id, packageId: pkg.id, qty: qtyToApi(l.qtyMilli), unitPrice: pkg.salePrice }] : [];
+        return pkg ? [{ productId: p.id, packageId: pkg.id, qty: qtyToApi(l.qtyMilli), ...(manual ?? { unitPrice: pkg.salePrice }) }] : [];
       }),
       payments: plan.payments,
     });
@@ -284,6 +289,8 @@ export function KassaScreen({
             onSetQty={(key, qty) => updateLines((cur) => setQty(cur, key, qty))}
             onRemove={(key) => updateLines((cur) => removeLine(cur, key))}
             onToPiece={(key) => updateLines((cur) => packageToPiece(cur, key))}
+            canOverridePrice={canOverridePrice}
+            onSetPrice={(key, price) => updateLines((cur) => setLinePrice(cur, key, price))}
             onClear={() => updateLines(() => [])}
             onPay={pay}
             loyalty={loyalty}

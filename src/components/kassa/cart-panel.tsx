@@ -132,6 +132,8 @@ export function CartPanel({
   onSetQty,
   onRemove,
   onToPiece,
+  canOverridePrice = false,
+  onSetPrice,
   onClear,
   onPay,
   customerSlot,
@@ -147,6 +149,9 @@ export function CartPanel({
   onRemove: (key: string) => void;
   // «Поштучно» на строке упаковки (F1b).
   onToPiece: (key: string) => void;
+  // Ручная цена строки (G3); null — вернуть цену каталога.
+  canOverridePrice?: boolean;
+  onSetPrice?: (key: string, price: string | null) => void;
   onClear: () => void;
   onPay: (plan: PaymentPlan) => void;
   // Выбор клиента чека (K1); есть только на тарифе с клиентской базой.
@@ -165,14 +170,17 @@ export function CartPanel({
   const coinsInput = coinsState.customerId === (loyalty?.customerId ?? "") ? coinsState.text : "";
   const setCoinsInput = (text: string) => setCoinsState({ customerId: loyalty?.customerId ?? "", text });
   const cur = t("pos.currency");
+  // Строка, для которой открыта цифровая панель «Введите цену» (G3).
+  const [priceFor, setPriceFor] = useState<{ key: string; name: string; price: string } | null>(null);
 
   // Строка упаковки берёт цену упаковки; упаковку удалили из каталога — строка не показывается и не продаётся.
   const rows = lines.flatMap((l) => {
     const p = byId.get(l.productId);
     const pkg = l.packageId ? (p?.packages.find((k) => k.id === l.packageId) ?? null) : null;
     if (!p || (l.packageId && !pkg)) return [];
-    const price = pkg ? pkg.salePrice : p.salePrice;
-    return [{ key: lineKey(l), line: l, product: p, pkg, price, sum: lineSom(price, l.qtyMilli) }];
+    const catalog = pkg ? pkg.salePrice : p.salePrice;
+    const price = l.price ?? catalog;
+    return [{ key: lineKey(l), line: l, product: p, pkg, price, catalog, sum: lineSom(price, l.qtyMilli) }];
   });
   const total = rows.reduce((s, r) => s + r.sum, BigInt(0));
 
@@ -261,13 +269,28 @@ export function CartPanel({
       </div>
       {customerSlot}
 
+      {priceFor && onSetPrice && (
+        <NumPadDialog
+          title={t("pos.cart.priceTitle", { name: priceFor.name })}
+          hint={t("pos.cart.priceHint")}
+          initial={priceFor.price.split(".")[0]}
+          options={{ decimals: 0, maxInt: 12 }}
+          display={(raw) => `${money(BigInt(raw || "0"))} ${cur}`}
+          onCancel={() => setPriceFor(null)}
+          onDone={(raw) => {
+            const value = parseSom(raw);
+            setPriceFor(null);
+            if (value !== null && value > BigInt(0)) onSetPrice(priceFor.key, `${value}.00`);
+          }}
+        />
+      )}
       <ul className="min-h-[96px] flex-1 divide-y divide-pos-line overflow-y-auto px-4">
         {rows.length === 0 && (
           <li className="py-10 text-center text-sm text-pos-muted">
             {t("pos.cart.empty")}
           </li>
         )}
-        {rows.map(({ key, line, product: p, pkg, price, sum }) => {
+        {rows.map(({ key, line, product: p, pkg, price, catalog, sum }) => {
           const allowsFraction = pkg ? false : p.allowsFraction;
           const step = stepMilli(allowsFraction);
           const unitLabel = pkg ? pkg.name : unit(p.unitCode);
@@ -295,8 +318,22 @@ export function CartPanel({
                   </span>
                 </div>
                 <div className="mt-1 flex items-center justify-between gap-2">
-                  <span className="truncate text-xs text-pos-muted">
-                    {formatMoney(price, cur)}/{unitLabel}
+                  <span className="min-w-0 truncate text-xs text-pos-muted">
+                    {line.price && <s className="mr-1">{formatMoney(catalog, cur)}</s>}
+                    {canOverridePrice && onSetPrice ? (
+                      <button
+                        type="button"
+                        disabled={paying}
+                        onClick={() => setPriceFor({ key, name: p.name, price })}
+                        aria-label={t("pos.cart.priceEdit", { name: p.name })}
+                        className={`min-h-8 rounded px-1 font-semibold underline decoration-dotted underline-offset-2 ${line.price ? "text-pos-primary" : "text-pos-ink"}`}
+                      >
+                        {formatMoney(price, cur)}
+                      </button>
+                    ) : (
+                      formatMoney(price, cur)
+                    )}
+                    /{unitLabel}
                     {pkg && ` · ${t("pos.cart.packOf", { qty: stockText(pkg.qty), unit: unit(p.unitCode) })}`}
                   </span>
                   <div className="flex shrink-0 items-center gap-1.5">
@@ -339,6 +376,16 @@ export function CartPanel({
                     </button>
                   </div>
                 </div>
+                {line.price && onSetPrice && (
+                  <button
+                    type="button"
+                    disabled={paying}
+                    onClick={() => onSetPrice(key, null)}
+                    className="mt-1.5 flex h-11 w-full items-center justify-center rounded-lg border border-pos-line text-sm font-semibold text-pos-muted hover:bg-pos-tint"
+                  >
+                    {t("pos.cart.priceReset", { price: formatMoney(catalog, cur) })}
+                  </button>
+                )}
                 {pkg && (
                   <button
                     type="button"

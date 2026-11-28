@@ -437,6 +437,10 @@ const ru = {
   "pos.detail.noCategory": "Без категории",
   "pos.cart.qty": "Количество",
   "pos.cart.packOf": "в упаковке {qty} {unit}",
+  "pos.cart.priceEdit": "Изменить цену: {name}",
+  "pos.cart.priceTitle": "Введите цену: {name}",
+  "pos.cart.priceHint": "Цена за одну единицу в этом чеке. Изменение видно владельцу в журнале и в Telegram.",
+  "pos.cart.priceReset": "Вернуть цену {price}",
   "pos.cart.byPiece": "Поштучно — 1 шт за {price}",
 } as const;
 
@@ -878,6 +882,10 @@ const uzLatn: Record<MessageKey, string> = {
   "pos.detail.noCategory": "Kategoriyasiz",
   "pos.cart.qty": "Miqdor",
   "pos.cart.packOf": "qadoqda {qty} {unit}",
+  "pos.cart.priceEdit": "Narxni o‘zgartirish: {name}",
+  "pos.cart.priceTitle": "Narxni kiriting: {name}",
+  "pos.cart.priceHint": "Ushbu chekdagi bir birlik narxi. O‘zgarish egaga jurnalda va Telegramda ko‘rinadi.",
+  "pos.cart.priceReset": "{price} narxini qaytarish",
   "pos.cart.byPiece": "Donalab — 1 dona {price}",
 };
 

@@ -12,6 +12,8 @@ export const createSaleSchema = z.object({
         productId: z.uuid(),
         // Упаковка товара (F1b): qty — число упаковок, unitPrice — цена упаковки. Нет — продаётся базовая единица.
         packageId: z.uuid().nullish(),
+        // Ручная цена (G3, D90): unitPrice — цена, введённая на кассе; нужно право sales.priceOverride.
+        manualPrice: z.boolean().optional(),
         qty: quantitySchema,
         // Цена, которую видел кассир; сервер сверяет её с текущей ценой товара.
         unitPrice: moneySchema,

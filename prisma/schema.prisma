@@ -97,6 +97,8 @@ model User {
   isActive     Boolean  @default(true) @map("is_active")
   // Кассиру возвраты разрешает владелец; владелец и администратор оформляют возвраты всегда.
   refundAllowed Boolean @default(false) @map("refund_allowed")
+  // Кассир может менять цену в чеке (G3, D90); владелец и администратор могут всегда.
+  priceOverrideAllowed Boolean @default(false) @map("price_override_allowed")
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -483,6 +485,8 @@ model SaleItem {
   packageId   String?  @map("package_id") @db.Uuid
   packageName String?  @map("package_name")
   unitQty     Decimal  @default(1) @map("unit_qty") @db.Decimal(14, 3)
+  // Ручная цена (G3): каталожная цена на момент продажи; unitPrice — фактическая. null — цена не менялась.
+  catalogPrice Decimal? @map("catalog_price") @db.Decimal(14, 2)
 
   tenant  Tenant  @relation(fields: [tenantId], references: [id])
   sale    Sale    @relation(fields: [saleId, tenantId], references: [id, tenantId], onDelete: Restrict)
@@ -611,7 +615,7 @@ model NotificationRecipient {
   // Утренняя сводка за вчера в 09:00 (Ташкент), не зависит от режима вечернего отчёта. По умолчанию включена.
   morningEnabled Boolean @default(true) @map("morning_enabled")
   // Мгновенные уведомления (этап 4): включённые виды (refund, shift_open, low_stock, price_change), по умолчанию все.
-  eventTypes String[] @default(["refund", "shift_open", "low_stock", "price_change"]) @map("event_types")
+  eventTypes String[] @default(["refund", "shift_open", "low_stock", "price_change", "manual_price"]) @map("event_types")
   linkedAt  DateTime? @map("linked_at") @db.Timestamptz(3)
   createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
