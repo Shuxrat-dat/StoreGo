@@ -117,6 +117,11 @@ GET /printer — состояние (режим, адрес, кодировка,
 `PUT /stocktakes/:id/items` — `{productId, countedQty}`: запоминается учётный остаток в момент подсчёта (`bookQty`); повторный подсчёт заменяет строку. Товар не из категории ревизии — `422 STOCKTAKE_SCOPE`; дробное для штучного — 422; закрытая ревизия — `409 STOCKTAKE_CLOSED`. `DELETE /stocktakes/:id/items/:productId` — убрать строку черновика.
 `POST /stocktakes/:id/post` — провести: остаток каждого посчитанного товара меняется на `countedQty − bookQty` (движение `ADJUST`, `refType: "stocktake"`, по средней себестоимости), непосчитанные не меняются; ответ `{id, status: "POSTED", number, lines, shortageLines, surplusLines, shortageCost, surplusCost}`; пустая — `422 STOCKTAKE_EMPTY`; уведомление «итог ревизии». `POST /stocktakes/:id/cancel` — отменить черновик (остатки не меняются).
 
+### Списание (H3, D94; OWNER, ADMIN, STOREKEEPER)
+`GET /write-offs` — последние 50 списаний магазина: `{items: [{id, number, productId, name, unitCode, qty, reason, note, createdAt, createdBy, unitCost?, totalCost?}]}` (суммы — при праве `cost.view`).
+`POST /write-offs` — `{clientUuid, productId, qty > 0, reason: EXPIRED|DAMAGED|OWN_USE|THEFT|OTHER, note?}` → 201 документ; повтор `clientUuid` — 200 с тем же списанием, чужой — 409. Для `THEFT` и `OTHER` нужен `note` (от 3 символов), иначе 422; дробное для штучного — 422; архивный или чужой товар — 404. Остаток уменьшается движением `WRITE_OFF` (`refType: "write_off"`) по средней себестоимости; журнал `stock.write_off`; уведомление `write_off` владельцу и администратору.
+Отчёт `GET /reports/summary` (тем, кто видит прибыль) — ещё `losses` (списания + недостача − излишек ревизий за период, по себестоимости) и `netProfit` (= `profit − losses`).
+
 ### Насия — долг клиента (H1, D91, тариф BUSINESS и выше)
 `POST /sales` — оплата `DEBT` (не больше одной строки, всего оплат до 4): часть чека или весь чек в долг; нужен `customerId` (иначе `422 DEBT_NO_CUSTOMER`) и право `sales.debt` (кассиру — разрешение владельца, иначе 403). Лимита нет. В ответе `debt: {balance}` — остаток долга клиента после чека (null без долга). Монеты начисляются только на часть, оплаченную деньгами.
 Клиент везде отдаётся с `debt` — остаток долга (`"0.00"`, если долга нет).

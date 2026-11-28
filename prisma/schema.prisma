@@ -57,6 +57,7 @@ model Tenant {
   debtLedger             CustomerDebtLedger[]
   stocktakes             Stocktake[]
   stocktakeItems         StocktakeItem[]
+  writeOffs              WriteOff[]
   coinBoosters           CoinBooster[]
   coinBoosterProducts    CoinBoosterProduct[]
   deviceSettings         DeviceSetting[]
@@ -81,6 +82,7 @@ model Store {
   stockMovements StockMovement[]
   stockBalances  StockBalance[]
   stocktakes     Stocktake[]
+  writeOffs      WriteOff[]
   sales          Sale[]
   dailyReports DailyReport[]
   refunds Refund[]
@@ -230,6 +232,7 @@ model Product {
   stockMovements StockMovement[]
   stockBalances  StockBalance[]
   stocktakeItems StocktakeItem[]
+  writeOffs      WriteOff[]
   saleItems      SaleItem[]
 
   refundItems    RefundItem[]
@@ -1077,4 +1080,31 @@ model StocktakeItem {
 
   @@unique([stocktakeId, productId])
   @@map("stocktake_items")
+}
+
+// Списание товара (H3, D94): один документ — один товар; остаток уменьшается движением WRITE_OFF по средней себестоимости.
+// Причина: EXPIRED, DAMAGED, OWN_USE, THEFT, OTHER (для THEFT и OTHER комментарий обязателен). Документ не правится.
+model WriteOff {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  storeId    String   @map("store_id") @db.Uuid
+  number     Int
+  clientUuid String   @map("client_uuid") @db.Uuid
+  productId  String   @map("product_id") @db.Uuid
+  qty        Decimal  @db.Decimal(14, 3)
+  reason     String
+  note       String?
+  unitCost   Decimal  @map("unit_cost") @db.Decimal(14, 2)
+  totalCost  Decimal  @map("total_cost") @db.Decimal(14, 2)
+  createdBy  String   @map("created_by") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id])
+  store   Store   @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  product Product @relation(fields: [productId, tenantId], references: [id, tenantId], onDelete: Restrict)
+
+  @@unique([tenantId, number])
+  @@unique([tenantId, clientUuid])
+  @@index([storeId, createdAt])
+  @@map("write_offs")
 }

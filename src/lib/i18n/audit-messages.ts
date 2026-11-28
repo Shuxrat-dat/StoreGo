@@ -34,6 +34,7 @@ const ru = {
   "action.debt.payment": "Погашение долга",
   "action.stocktake.post": "Ревизия проведена",
   "action.stocktake.cancel": "Ревизия отменена",
+  "action.stock.write_off": "Списание товара",
   "action.receipt.copy": "Копия чека",
   "line.auth.login": "Вход в программу",
   "line.product.price": "«{name}»: цена {from} → {to}",
@@ -50,6 +51,7 @@ const ru = {
   "line.debt.payment": "Погашение долга {amount}, остаток долга {balance}",
   "line.stocktake.post": "Ревизия №{number}: позиций {lines}, недостача {shortageCost}, излишек {surplusCost}",
   "line.stocktake.cancel": "Ревизия №{number} отменена",
+  "line.stock.write_off": "Списание №{number}: «{name}», {qty}, сумма {totalCost}",
   "line.receipt.copy": "Копия чека №{number}",
   "line.unknown": "Запись без описания",
 };
@@ -89,6 +91,7 @@ const uzLatn: Record<AuditKey, string> = {
   "action.debt.payment": "Qarzni to‘lash",
   "action.stocktake.post": "Inventarizatsiya o‘tkazildi",
   "action.stocktake.cancel": "Inventarizatsiya bekor qilindi",
+  "action.stock.write_off": "Tovarni hisobdan chiqarish",
   "action.receipt.copy": "Chek nusxasi",
   "line.auth.login": "Dasturga kirish",
   "line.product.price": "«{name}»: narx {from} → {to}",
@@ -105,6 +108,7 @@ const uzLatn: Record<AuditKey, string> = {
   "line.debt.payment": "Qarz to‘landi: {amount}, qarz qoldig‘i {balance}",
   "line.stocktake.post": "Inventarizatsiya №{number}: pozitsiyalar {lines}, kamomad {shortageCost}, ortiqcha {surplusCost}",
   "line.stocktake.cancel": "Inventarizatsiya №{number} bekor qilindi",
+  "line.stock.write_off": "Hisobdan chiqarish №{number}: «{name}», {qty}, summa {totalCost}",
   "line.receipt.copy": "Chek nusxasi №{number}",
   "line.unknown": "Tavsifsiz yozuv",
 };

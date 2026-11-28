@@ -1390,17 +1390,17 @@ describe("настройки отчётов (этап 2): API", () => {
   const myState = async (cookie: string) => (await (await call(stateGet, "GET", "/api/v1/notifications", cookie)).json()).me;
 
   it("по умолчанию: основные блоки и топ товаров, ежедневно в 22:00, воскресенье", async () => {
-    expect((await myState(owner.cookie)).settings).toEqual({ types: ["sales", "payments", "refunds", "top_products", "low_stock"], mode: "DAILY", minutes: 1320, weeklyDay: 7, morning: true, events: ["refund", "shift_open", "low_stock", "price_change", "manual_price", "stocktake"] });
+    expect((await myState(owner.cookie)).settings).toEqual({ types: ["sales", "payments", "refunds", "top_products", "low_stock"], mode: "DAILY", minutes: 1320, weeklyDay: 7, morning: true, events: ["refund", "shift_open", "low_stock", "price_change", "manual_price", "stocktake", "write_off"] });
   });
 
   it("владелец меняет свои настройки; значения сохраняются в БД и возвращаются", async () => {
     const res = await patch(owner.cookie, owner.userId, { settings: { types: ["payments", "sales"], mode: "WEEKLY", minutes: 570, weeklyDay: 1 } });
     expect(res.status).toBe(200);
-    expect((await res.json()).settings).toEqual({ types: ["sales", "payments"], mode: "WEEKLY", minutes: 570, weeklyDay: 1, morning: true, events: ["refund", "shift_open", "low_stock", "price_change", "manual_price", "stocktake"] });
+    expect((await res.json()).settings).toEqual({ types: ["sales", "payments"], mode: "WEEKLY", minutes: 570, weeklyDay: 1, morning: true, events: ["refund", "shift_open", "low_stock", "price_change", "manual_price", "stocktake", "write_off"] });
     const row = (await db.query("SELECT report_types, schedule_mode, send_minutes, weekly_day FROM notification_recipients WHERE user_id = $1", [owner.userId])).rows[0];
     expect(row).toEqual({ report_types: ["sales", "payments"], schedule_mode: "WEEKLY", send_minutes: 570, weekly_day: 1 });
     // Частичное изменение не сбрасывает остальное.
-    expect((await (await patch(owner.cookie, owner.userId, { settings: { minutes: 600 } })).json()).settings).toEqual({ types: ["sales", "payments"], mode: "WEEKLY", minutes: 600, weeklyDay: 1, morning: true, events: ["refund", "shift_open", "low_stock", "price_change", "manual_price", "stocktake"] });
+    expect((await (await patch(owner.cookie, owner.userId, { settings: { minutes: 600 } })).json()).settings).toEqual({ types: ["sales", "payments"], mode: "WEEKLY", minutes: 600, weeklyDay: 1, morning: true, events: ["refund", "shift_open", "low_stock", "price_change", "manual_price", "stocktake", "write_off"] });
     expect((await myState(owner.cookie)).settings.minutes).toBe(600);
   });
 
@@ -2134,7 +2134,7 @@ describe("настройки отчётов (этап 2): бот", () => {
 });
 
 describe("мгновенные уведомления (этап 4)", () => {
-  const ALL = ["refund", "shift_open", "low_stock", "price_change", "manual_price", "stocktake"];
+  const ALL = ["refund", "shift_open", "low_stock", "price_change", "manual_price", "stocktake", "write_off"];
   const msg = (text: string, chatId: string): TelegramUpdate => ({ updateId: 1, chatId, chatType: "private", text });
   const press = (data: string, chatId: string): TelegramUpdate => ({ updateId: 1, chatId, chatType: "private", text: null, callback: { id: "cb", data, messageId: 77 } });
   const kinds = async () => (await db.query("SELECT kind FROM daily_reports ORDER BY created_at")).rows.map((r) => r.kind as string);
@@ -2263,7 +2263,7 @@ describe("мгновенные уведомления (этап 4)", () => {
     expect((fake.sent[0].buttons ?? []).flat().map((b) => b.data)).toEqual(expect.arrayContaining(ALL.map((e) => `set:e:${e}:${owner.userId}`)));
 
     await handleUpdate(fake, press(`set:e:refund:${owner.userId}`, "9061"));
-    expect(await eventTypes(owner.userId)).toEqual(["shift_open", "low_stock", "price_change", "manual_price", "stocktake"]);
+    expect(await eventTypes(owner.userId)).toEqual(["shift_open", "low_stock", "price_change", "manual_price", "stocktake", "write_off"]);
     expect(fake.edited[fake.edited.length - 1].text).toContain("Мгновенные: Открытие смены, Остатки, Смена цены");
     await handleUpdate(fake, press(`set:e:refund:${owner.userId}`, "9061"));
     expect(await eventTypes(owner.userId)).toEqual(ALL);
@@ -2312,7 +2312,7 @@ describe("мгновенные уведомления (этап 4)", () => {
 });
 
 describe("страница подключения и переключатели (этап 5)", () => {
-  const ALL = ["refund", "shift_open", "low_stock", "price_change", "manual_price", "stocktake"];
+  const ALL = ["refund", "shift_open", "low_stock", "price_change", "manual_price", "stocktake", "write_off"];
   const patch = (cookie: string, userId: string, body: unknown) =>
     recipientPatch(req("PATCH", `/api/v1/notifications/recipients/${userId}`, cookie, body), { params: Promise.resolve({ userId }) });
   const myState = async (cookie: string) => (await (await call(stateGet, "GET", "/api/v1/notifications", cookie)).json()).me;

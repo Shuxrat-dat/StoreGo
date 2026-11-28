@@ -32,7 +32,8 @@ export type EventPayload =
       shortageCost: string;
       surplusCost: string;
       by: string;
-    };
+    }
+  | { event: "write_off"; number: number; name: string; qty: string; unitCode: string; reason: string; note: string | null; totalCost: string; by: string };
 
 export type EventSnapshot = EventPayload & { version: 1; storeName: string; at: string };
 
@@ -132,6 +133,17 @@ export function renderEvent({ snapshot, role, locale }: { snapshot: EventSnapsho
         shortageLines: snapshot.shortageLines,
         surplus: money(snapshot.surplusCost),
         surplusLines: snapshot.surplusLines,
+        by: snapshot.by,
+      });
+    case "write_off":
+      return t("event.writeOff", {
+        ...common,
+        number: snapshot.number,
+        name: snapshot.name,
+        qty: formatQty(snapshot.qty),
+        unit: unitLabel(locale, snapshot.unitCode),
+        reason: t(`writeOff.reason.${snapshot.reason}` as NotifyKey) + (snapshot.note ? ` (${snapshot.note})` : ""),
+        amount: money(snapshot.totalCost),
         by: snapshot.by,
       });
     default:

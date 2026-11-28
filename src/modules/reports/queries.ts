@@ -11,6 +11,15 @@ export type ProductRow = Sums & { pid: string; name: string; unit_code: string; 
 const saleDay = Prisma.sql`(s.created_at AT TIME ZONE 'Asia/Tashkent')::date`;
 const refundDay = Prisma.sql`(r.created_at AT TIME ZONE 'Asia/Tashkent')::date`;
 
+// Потери за период по себестоимости (H3, D94): списания и разница ревизий (недостача минус излишек). Положительное число — потеря.
+export const lossesInRange = (tx: TenantTx, storeId: string, from: string, to: string) =>
+  tx.$queryRaw<{ losses: Prisma.Decimal | null }[]>`
+    SELECT sum(-m.qty * coalesce(m.unit_cost, 0)) AS losses
+    FROM stock_movements m
+    WHERE m.store_id = ${storeId}::uuid
+      AND ((m.type = 'WRITE_OFF' AND m.ref_type = 'write_off') OR (m.type = 'ADJUST' AND m.ref_type = 'stocktake'))
+      AND (m.created_at AT TIME ZONE 'Asia/Tashkent')::date BETWEEN ${from}::date AND ${to}::date`;
+
 export const salesByDay = (tx: TenantTx, storeId: string, from: string, to: string) =>
   tx.$queryRaw<DayRow[]>`
     SELECT ${saleDay}::text AS day, count(DISTINCT s.id) AS docs,

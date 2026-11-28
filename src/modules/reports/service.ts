@@ -3,7 +3,7 @@ import { AppError } from "@/lib/errors";
 import { assertCan, can } from "@/lib/permissions";
 import { withTenant, type TenantTx } from "@/lib/tenant-context";
 import type { CurrentUser } from "@/modules/auth/service";
-import { refundsByDay, refundsByProduct, salesByDay, salesByProduct } from "./queries";
+import { lossesInRange, refundsByDay, refundsByProduct, salesByDay, salesByProduct } from "./queries";
 import { DEFAULT_REPORT_DAYS, MAX_REPORT_DAYS, productsQuerySchema, profitSettingsSchema, reportRangeSchema } from "./schema";
 
 const ZERO = new Prisma.Decimal(0);
@@ -55,6 +55,8 @@ export async function getOverview(actor: CurrentUser, raw: unknown) {
     const withProfit = await canSeeProfit(tx, actor);
     const sales = await salesByDay(tx, storeId, range.from, range.to);
     const refunds = await refundsByDay(tx, storeId, range.from, range.to);
+    // Потери (списания и ревизии) — только тем, кто видит прибыль: это суммы по себестоимости.
+    const losses = withProfit ? new Prisma.Decimal((await lossesInRange(tx, storeId, range.from, range.to))[0]?.losses ?? 0) : ZERO;
 
     const days = new Map<string, { sold: Acc; back: Acc }>();
     const slot = (day: string) => days.get(day) ?? days.set(day, { sold: emptyAcc(), back: emptyAcc() }).get(day)!;
@@ -89,7 +91,16 @@ export async function getOverview(actor: CurrentUser, raw: unknown) {
         salesCount: total.salesCount,
         refundsCount: total.refundsCount,
         refundsTotal: money(total.refundsTotal),
-        ...(withProfit ? { cost: money(total.cost), profit: money(total.rev.minus(total.cost)), unknownCostLines: total.unknown } : {}),
+        ...(withProfit
+          ? {
+              cost: money(total.cost),
+              profit: money(total.rev.minus(total.cost)),
+              unknownCostLines: total.unknown,
+              // H3: потери (списания и разница ревизий) и прибыль с их учётом.
+              losses: money(losses),
+              netProfit: money(total.rev.minus(total.cost).minus(losses)),
+            }
+          : {}),
       },
       days: rows,
     };
