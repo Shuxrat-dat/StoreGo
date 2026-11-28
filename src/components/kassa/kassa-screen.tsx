@@ -2,7 +2,7 @@
 
 import { X } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useT } from "@/lib/i18n/client";
 import type { WeightedProfile } from "@/lib/weighted-barcode";
 import type { PosCategory, PosProduct } from "@/modules/inventory/service";
@@ -12,6 +12,8 @@ import { CartPanel, type LoyaltyView, type PaymentPlan } from "./cart-panel";
 import { Catalog, matchesQuery } from "./catalog";
 import { CustomerPicker, type CustomerChoice } from "./customer-picker";
 import { DebtPayDialog } from "./debt-pay-dialog";
+import { HeldCartsDialog } from "./held-carts-dialog";
+import { heldKey, holdCart, MAX_HELD, parseHeld, readHeldRaw, removeHeld, subscribeHeld, takeCart, writeHeld, type HeldCart } from "./held-carts";
 import { ReceiptDialog } from "./receipt-dialog";
 import { newClientUuid, postSale, type ReceiptView } from "./sale-api";
 import { EMPTY_CAPTURE, feedKey, isEditableTarget } from "./scan-capture";
@@ -88,6 +90,32 @@ export function KassaScreen({
   const [receiptsOpen, setReceiptsOpen] = useState(false);
   // Окно «Погасить долг» для выбранного клиента (H1).
   const [debtPayOpen, setDebtPayOpen] = useState(false);
+  // Отложенные чеки (H5, D96): только на этой кассе (localStorage), до MAX_HELD, отдельно для смены и кассира.
+  const [heldOpen, setHeldOpen] = useState(false);
+  const storageKey = shift ? heldKey(userId, shift.id) : null;
+  // Внешнее хранилище браузера: на сервере списка нет (null), в браузере — строка из localStorage этой смены.
+  const heldRaw = useSyncExternalStore(subscribeHeld, () => readHeldRaw(storageKey), () => null);
+  const held = useMemo(() => parseHeld<CustomerChoice>(heldRaw), [heldRaw]);
+  function saveHeld(next: HeldCart<CustomerChoice>[]) {
+    if (storageKey) writeHeld(storageKey, next);
+  }
+  function holdCurrent() {
+    const next = holdCart(held, { lines, customer }, new Date(), newClientUuid());
+    if (!next) return setNotice(t("pos.held.limit", { n: MAX_HELD }));
+    saveHeld(next);
+    updateLines(() => []);
+    setCustomer(null);
+    setNotice(undefined);
+    setInfo(t("pos.held.done"));
+  }
+  function restoreHeld(id: string) {
+    const result = takeCart(held, id, { lines, customer }, new Date(), newClientUuid());
+    if (!result) return;
+    saveHeld(result.list);
+    updateLines(() => result.restored.lines);
+    setCustomer(result.restored.customer);
+    setHeldOpen(false);
+  }
 
   const loyalty: LoyaltyView | null =
     customer && loyaltySettings
@@ -302,6 +330,7 @@ export function KassaScreen({
             loyalty={loyalty}
             boosters={boosters}
             debt={canDebt && customer ? { customerId: customer.id } : null}
+            held={shift ? { count: held.length, max: MAX_HELD, onHold: holdCurrent, onShow: () => setHeldOpen(true) } : null}
             customerSlot={
               customersEnabled && (
                 <CustomerPicker
@@ -320,7 +349,24 @@ export function KassaScreen({
         </div>
         {/* Без открытой смены продавать нельзя: рабочая область закрыта окном открытия смены. */}
         {!shift && <OpenShiftDialog registers={registers} onSessionExpired={() => setExpired(true)} />}
-        {shift && closing && <CloseShiftDialog shift={shift} onCancel={() => setClosing(false)} onSessionExpired={() => setExpired(true)} />}
+        {shift && closing && (
+          <CloseShiftDialog
+            shift={shift}
+            onCancel={() => setClosing(false)}
+            onSessionExpired={() => setExpired(true)}
+            heldCount={held.length}
+            onClosed={() => saveHeld([])}
+          />
+        )}
+        {heldOpen && (
+          <HeldCartsDialog
+            held={held}
+            byId={byId}
+            onRestore={restoreHeld}
+            onRemove={(id) => saveHeld(removeHeld(held, id))}
+            onClose={() => setHeldOpen(false)}
+          />
+        )}
         {expired && (
           <SessionExpiredDialog
             userId={userId}

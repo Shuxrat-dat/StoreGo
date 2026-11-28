@@ -11,6 +11,7 @@ import {
   HandCoins,
   Layers,
   Minus,
+  PauseCircle,
   Plus,
   ShoppingBasket,
   Trash2,
@@ -141,6 +142,7 @@ export function CartPanel({
   loyalty = null,
   boosters = {},
   debt = null,
+  held = null,
 }: {
   lines: CartLine[];
   byId: Map<string, PosProduct>;
@@ -163,6 +165,8 @@ export function CartPanel({
   boosters?: Record<string, number>;
   // В долг (насия, H1): есть, когда в чеке клиент и у пользователя есть право продавать в долг.
   debt?: { customerId: string } | null;
+  // Отложенный чек (H5): сколько отложено, лимит и действия; null — нет смены.
+  held?: { count: number; max: number; onHold: () => void; onShow: () => void } | null;
 }) {
   const { t, unit } = useT();
   const [method, setMethod] = useState<PayMethod>("cash");
@@ -283,6 +287,28 @@ export function CartPanel({
           {t("pos.cart.clear")}
         </button>
       </div>
+      {held && (
+        <div className="mx-4 mt-1 grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            onClick={held.onHold}
+            disabled={paying || rows.length === 0 || held.count >= held.max}
+            title={held.count >= held.max ? t("pos.held.limit", { n: held.max }) : undefined}
+            className="flex h-11 items-center justify-center gap-1.5 rounded-lg border border-pos-line text-sm font-semibold hover:bg-pos-tint disabled:opacity-50"
+          >
+            <PauseCircle className="size-4" aria-hidden />
+            {t("pos.held.hold")}
+          </button>
+          <button
+            type="button"
+            onClick={held.onShow}
+            disabled={paying || held.count === 0}
+            className={`flex h-11 items-center justify-center rounded-lg border text-sm font-semibold disabled:opacity-50 ${held.count > 0 ? "border-pos-primary text-pos-primary hover:bg-pos-primary-soft" : "border-pos-line"}`}
+          >
+            {t("pos.held.list", { n: held.count })}
+          </button>
+        </div>
+      )}
       {customerSlot}
 
       {priceFor && onSetPrice && (

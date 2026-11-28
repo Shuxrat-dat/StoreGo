@@ -125,7 +125,20 @@ export function OpenShiftDialog({ registers, onSessionExpired }: { registers: Re
   );
 }
 
-export function CloseShiftDialog({ shift, onCancel, onSessionExpired }: { shift: ShiftView; onCancel: () => void; onSessionExpired?: () => void }) {
+// heldCount — отложенные чеки этой смены (H5): предупреждаем, после закрытия они удаляются (onClosed).
+export function CloseShiftDialog({
+  shift,
+  onCancel,
+  onSessionExpired,
+  heldCount = 0,
+  onClosed,
+}: {
+  shift: ShiftView;
+  onCancel: () => void;
+  onSessionExpired?: () => void;
+  heldCount?: number;
+  onClosed?: () => void;
+}) {
   const { t } = useT();
   const router = useRouter();
   const [counted, setCounted] = useState("");
@@ -142,7 +155,10 @@ export function CloseShiftDialog({ shift, onCancel, onSessionExpired }: { shift:
     setPending(true);
     const result = await closeShiftRequest(shift.id, amount);
     setPending(false);
-    if (result.ok) return setClosed(result.shift);
+    if (result.ok) {
+      onClosed?.();
+      return setClosed(result.shift);
+    }
     if (result.sessionExpired) return onSessionExpired?.();
     setError(t(result.messageKey));
   }
@@ -184,6 +200,11 @@ export function CloseShiftDialog({ shift, onCancel, onSessionExpired }: { shift:
           {t("pos.shift.countedCash")}
           <MoneyInput bare value={counted} onValueChange={setCounted} disabled={pending} autoFocus className={inputCls} />
         </label>
+        {heldCount > 0 && (
+          <p role="alert" className="rounded-lg bg-pos-warning-soft px-3 py-2 text-sm font-semibold text-pos-warning">
+            {t("pos.shift.heldWarning", { n: heldCount })}
+          </p>
+        )}
         {error && (
           <p role="alert" className="text-sm font-medium text-pos-danger">
             {error}
