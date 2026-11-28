@@ -95,6 +95,19 @@ export default async function ReportsPage({ searchParams }: PageProps<"/app/repo
                 <p className="mt-1 text-lg font-semibold">{money(overview.summary.cost)}</p>
               </Card>
             )}
+            {overview.summary.losses !== undefined && overview.summary.netProfit !== undefined && (
+              <>
+                <Card>
+                  <p className="text-sm text-pos-muted">{t("card.losses")}</p>
+                  <p className={`mt-1 text-lg font-semibold ${Number(overview.summary.losses) > 0 ? "text-pos-danger" : ""}`}>{money(overview.summary.losses)}</p>
+                  <p className="mt-1 text-xs text-pos-muted">{t("card.lossesHint")}</p>
+                </Card>
+                <Card>
+                  <p className="text-sm text-pos-muted">{t("card.netProfit")}</p>
+                  <p className={`mt-1 text-lg font-semibold ${Number(overview.summary.netProfit) < 0 ? "text-pos-danger" : "text-pos-success"}`}>{money(overview.summary.netProfit)}</p>
+                </Card>
+              </>
+            )}
             <Card>
               <p className="text-sm text-pos-muted">{t("card.sales")}</p>
               <p className="mt-1 text-lg font-semibold">{overview.summary.salesCount}</p>

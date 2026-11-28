@@ -2,17 +2,21 @@ import { CheckCircle2, ClipboardCheck, ClipboardList, Warehouse } from "lucide-r
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { PurchaseForm } from "@/components/stock/purchase-form";
+import { WriteOffForm } from "@/components/stock/writeoff-form";
+import { formatTashkent } from "@/components/receipts/refund-math";
 import { Badge, Card, EmptyState, PageBody, PageHeader } from "@/components/ui/page";
 import { formatMoney } from "@/lib/format";
 import { getT } from "@/lib/i18n/server";
 import { getStockAlertT } from "@/lib/i18n/stockalert-server";
 import { getStocktakeT } from "@/lib/i18n/stocktake-server";
+import { writeOffTranslate, type WriteOffKey } from "@/lib/i18n/writeoff-messages";
 import { can } from "@/lib/permissions";
 import { getSessionUser } from "@/lib/session";
 import { getCategories, getUnits } from "@/modules/catalog/service";
 import { formatLowStockDigest } from "@/modules/notifications/digest";
 import { listLowStock, listStock } from "@/modules/inventory/service";
 import { listStocktakes } from "@/modules/inventory/stocktake-service";
+import { listWriteOffs } from "@/modules/inventory/writeoff-service";
 import { getSuppliers, listPurchases } from "@/modules/purchasing/service";
 
 // "20.000" → "20", "1.500" → "1,5" (количество из API всегда с тремя знаками).
@@ -27,9 +31,10 @@ export default async function StockPage() {
   const { t, unit, locale } = await getT();
   const { t: ta } = await getStockAlertT();
   const { t: ts } = await getStocktakeT();
+  const tw = (key: WriteOffKey, vars?: Record<string, string | number>) => writeOffTranslate(locale, key, vars);
   // Создавать товары из прихода могут только те, у кого есть catalog.edit (владелец, администратор).
   const canCreate = can(user, "catalog.edit");
-  const [stock, low, suppliers, purchases, units, categories, stocktakes] = await Promise.all([
+  const [stock, low, suppliers, purchases, units, categories, stocktakes, writeOffs] = await Promise.all([
     listStock(user, {}),
     listLowStock(user),
     getSuppliers(user),
@@ -37,6 +42,7 @@ export default async function StockPage() {
     canCreate ? getUnits(user) : Promise.resolve(null),
     canCreate ? getCategories(user) : Promise.resolve([]),
     listStocktakes(user),
+    listWriteOffs(user),
   ]);
   const openStocktake = stocktakes.items.find((s) => s.status === "DRAFT");
   const suffix = t("money.suffix");
@@ -69,6 +75,35 @@ export default async function StockPage() {
           categories={categories}
         />
       </Card>
+
+      <div className="grid items-start gap-6 lg:grid-cols-2">
+        <Card title={tw("title")}>
+          <WriteOffForm products={stock.items.map((s) => ({ id: s.productId, name: s.name, unitCode: s.unitCode, qty: s.qty }))} />
+        </Card>
+        <Card title={tw("recent.title")}>
+          {writeOffs.items.length === 0 ? (
+            <EmptyState icon={ClipboardList} title={tw("recent.empty")} />
+          ) : (
+            <ul className="flex flex-col divide-y divide-pos-line">
+              {writeOffs.items.slice(0, 10).map((w) => (
+                <li key={w.id} className="flex items-center justify-between gap-3 py-3">
+                  <span className="min-w-0">
+                    <span className="block truncate font-medium">
+                      {w.name} — {qtyText(w.qty)} {unit(w.unitCode)}
+                    </span>
+                    <span className="block text-sm text-pos-muted">
+                      {tw(`reason.${w.reason}`)}
+                      {w.note ? ` · ${w.note}` : ""}
+                    </span>
+                    <span className="block text-xs text-pos-muted">{tw("recent.item", { number: w.number, date: formatTashkent(w.createdAt), who: w.createdBy })}</span>
+                  </span>
+                  {w.totalCost !== undefined && <span className="shrink-0 font-semibold tabular-nums text-pos-danger">{formatMoney(w.totalCost, suffix)}</span>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      </div>
 
       <div className="grid items-start gap-6 lg:grid-cols-2">
         <Card title={t("stock.balances")}>
