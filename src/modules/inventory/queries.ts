@@ -40,8 +40,8 @@ export async function applyMovement(tx: TenantTx, m: MovementInput): Promise<voi
 
 // Блокирует строку товара до конца транзакции (средняя себестоимость меняется последовательно).
 export async function lockProduct(tx: TenantTx, productId: string) {
-  const rows = await tx.$queryRaw<{ id: string; avg_cost: Prisma.Decimal; allows_fraction: boolean; is_active: boolean }[]>`
-    SELECT p.id, p.avg_cost, u.allows_fraction, p.is_active
+  const rows = await tx.$queryRaw<{ id: string; avg_cost: Prisma.Decimal; allows_fraction: boolean; is_active: boolean; archived_at: Date | null }[]>`
+    SELECT p.id, p.avg_cost, u.allows_fraction, p.is_active, p.archived_at
     FROM products p JOIN units u ON u.id = p.unit_id
     WHERE p.id = ${productId}::uuid
     FOR UPDATE OF p`;

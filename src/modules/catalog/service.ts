@@ -34,6 +34,7 @@ type ProductRow = {
   minStock: Money;
   avgCost?: Money;
   isActive: boolean;
+  archivedAt: Date | null;
   imageUrl: string | null;
   unit: { code: string; allowsFraction: boolean };
   barcodes: { code: string }[];
@@ -56,6 +57,7 @@ function toProductDto(row: ProductRow) {
     minStock: row.minStock.toFixed(3),
     ...(row.avgCost ? { avgCost: row.avgCost.toFixed(2) } : {}),
     isActive: row.isActive,
+    archivedAt: row.archivedAt?.toISOString() ?? null,
     imageUrl: row.imageUrl,
     barcodes: row.barcodes.map((b) => b.code),
     packages: row.packages.map((p) => ({
@@ -133,6 +135,8 @@ export async function listProducts(actor: CurrentUser, raw: unknown) {
     ...(q.barcode ? { barcodes: { some: { code: q.barcode, packageId: null } } } : {}),
     // Товары без цены (цена 0, готовая база B4).
     ...(q.noPrice ? { salePrice: { lte: 0 } } : {}),
+    // Архивные товары (G2) — только по фильтру «Архив».
+    archivedAt: q.archived ? { not: null } : null,
   };
   const includeCost = can(actor, "cost.view");
   const [total, rows] = await withTenant(actor.tenantId, (tx) =>
@@ -222,6 +226,8 @@ export async function updateProduct(actor: CurrentUser, rawId: unknown, raw: unk
   const row = await withTenant(actor.tenantId, async (tx) => {
     const existing = await findProduct(tx, id);
     if (!existing) throw new AppError("NOT_FOUND", "Product not found");
+    // Архивный товар (G2) сначала возвращают из архива, потом правят.
+    if (existing.archivedAt) throw new AppError("VALIDATION_ERROR", "Product is archived", { reason: "PRODUCT_ARCHIVED" });
 
     const unit = await findUnit(tx, input.unitId ?? existing.unitId);
     if (!unit) throw new AppError("VALIDATION_ERROR", "Unknown unit");
@@ -305,6 +311,54 @@ export async function removeBarcode(actor: CurrentUser, rawId: unknown, rawCode:
     await recordAudit(tx, actor, { action: "product.barcode.delete", entity: "product", entityId: id, details: { name: product.name, code } });
   });
   return { productId: id, code };
+}
+
+// Удаление товара (G2, D90). Без истории (продаж, приходов, движений склада, ускорителей монет) — удаляется полностью
+// вместе со штрихкодами, упаковками и фото (каскад в БД). С историей — в архив вместе с остатком: чеки и отчёты не меняются.
+export async function deleteProduct(actor: CurrentUser, rawId: unknown): Promise<{ productId: string; result: "deleted" | "archived" }> {
+  assertCan(actor, "catalog.edit");
+  const id = idParamSchema.parse(rawId);
+  return withTenant(actor.tenantId, async (tx) => {
+    const product = await tx.product.findUnique({ where: { id }, select: { name: true, archivedAt: true } });
+    if (!product) throw new AppError("NOT_FOUND", "Product not found");
+    const where = { productId: id };
+    const history =
+      (await tx.saleItem.count({ where })) + (await tx.purchaseItem.count({ where })) + (await tx.stockMovement.count({ where })) + (await tx.coinBoosterProduct.count({ where }));
+    if (history === 0) {
+      await tx.stockBalance.deleteMany({ where });
+      await tx.product.delete({ where: { id } });
+      await recordAudit(tx, actor, { action: "product.delete", entity: "product", entityId: id, details: { name: product.name } });
+      return { productId: id, result: "deleted" };
+    }
+    if (!product.archivedAt) {
+      const stock = await tx.stockBalance.aggregate({ where, _sum: { qty: true } });
+      await tx.product.update({ where: { id }, data: { archivedAt: new Date(), isActive: false } });
+      await recordAudit(tx, actor, {
+        action: "product.archive",
+        entity: "product",
+        entityId: id,
+        details: { name: product.name, qty: (stock._sum.qty ?? 0).toString() },
+      });
+    }
+    return { productId: id, result: "archived" };
+  });
+}
+
+// Возврат из архива (G2): товар снова активен и виден на кассе, остаток прежний.
+export async function restoreProduct(actor: CurrentUser, rawId: unknown) {
+  assertCan(actor, "catalog.edit");
+  const id = idParamSchema.parse(rawId);
+  const includeCost = can(actor, "cost.view");
+  const row = await withTenant(actor.tenantId, async (tx) => {
+    const product = await tx.product.findUnique({ where: { id }, select: { name: true, archivedAt: true } });
+    if (!product) throw new AppError("NOT_FOUND", "Product not found");
+    if (product.archivedAt) {
+      await tx.product.update({ where: { id }, data: { archivedAt: null, isActive: true } });
+      await recordAudit(tx, actor, { action: "product.restore", entity: "product", entityId: id, details: { name: product.name } });
+    }
+    return tx.product.findUniqueOrThrow({ where: { id }, select: productSelect(includeCost) });
+  });
+  return toProductDto(row as ProductRow);
 }
 
 // --- Импорт каталога (CSV/XLSX) ---

@@ -203,6 +203,8 @@ model Product {
   // Минимальный остаток: когда остаток не больше него, товар попадает в список «мало на складе». 0 — не контролировать.
   minStock   Decimal  @default(0) @map("min_stock") @db.Decimal(14, 3)
   isActive   Boolean  @default(true) @map("is_active")
+  // Архив (G2, D90): товар с историей вместо удаления. Архивный товар неактивен, скрыт из списка и кассы, остаток сохраняется.
+  archivedAt DateTime? @map("archived_at") @db.Timestamptz(3)
   // Демо-файл из public/products или загруженное фото /api/v1/product-images/<id> (CHECK в БД, миграции product_image, product_images).
   imageUrl   String?  @map("image_url")
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)

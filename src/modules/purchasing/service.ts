@@ -78,6 +78,8 @@ export async function createPurchase(actor: CurrentUser, raw: unknown) {
     for (const item of input.items) {
       const product = await lockProduct(tx, item.productId);
       if (!product) throw new AppError("NOT_FOUND", "Product not found");
+      // Архивный товар (G2) не принимается: сначала вернуть из архива.
+      if (product.archived_at) throw new AppError("VALIDATION_ERROR", "Product is archived", { reason: "PRODUCT_ARCHIVED" });
       const qty = new Prisma.Decimal(item.qty);
       if (qty.lte(ZERO) || !isQuantityAllowed(product.allows_fraction, item.qty)) {
         throw new AppError("VALIDATION_ERROR", "Quantity is not allowed for the product unit");

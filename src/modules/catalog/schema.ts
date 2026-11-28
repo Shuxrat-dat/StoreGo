@@ -86,6 +86,8 @@ export const listProductsSchema = z.object({
   search: z.string().trim().max(100).optional(),
   barcode: z.string().trim().max(32).optional(),
   noPrice: z.enum(["true"]).optional(),
+  // Архив (G2): true — только архивные товары; по умолчанию архивные не показываются.
+  archived: z.enum(["true"]).optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(50),
 });

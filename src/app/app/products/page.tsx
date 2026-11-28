@@ -10,6 +10,7 @@ import { quickaddTranslate } from "@/lib/i18n/quickadd-messages";
 import { can } from "@/lib/permissions";
 import { getSessionUser } from "@/lib/session";
 import { BaseLoader } from "@/components/products/base-loader";
+import { ProductRemove } from "@/components/catalog/product-remove";
 import { getBaseInfo } from "@/modules/catalog/base-import";
 import { listProducts } from "@/modules/catalog/service";
 
@@ -21,12 +22,14 @@ export default async function ProductsPage({ searchParams }: PageProps<"/app/pro
   const sp = await searchParams;
   const search = typeof sp.search === "string" ? sp.search : "";
   const page = Math.max(1, Number(typeof sp.page === "string" ? sp.page : "1") || 1);
-  const noPrice = sp.noPrice === "true";
-  const result = await listProducts(user, { search: search || undefined, page, noPrice: noPrice ? "true" : undefined });
+  // Фильтры «Без цены» и «Архив» (G2) взаимоисключающие.
+  const archived = sp.archived === "true";
+  const noPrice = !archived && sp.noPrice === "true";
+  const result = await listProducts(user, { search: search || undefined, page, noPrice: noPrice ? "true" : undefined, archived: archived ? "true" : undefined });
   const pages = Math.max(1, Math.ceil(result.total / result.pageSize));
   const canEdit = can(user, "catalog.edit");
   const baseAvailable = canEdit ? (await getBaseInfo(user)).available : 0;
-  const href = (p: number) => `/app/products?${new URLSearchParams({ ...(search ? { search } : {}), ...(noPrice ? { noPrice: "true" } : {}), page: String(p) })}`;
+  const href = (p: number) => `/app/products?${new URLSearchParams({ ...(search ? { search } : {}), ...(noPrice ? { noPrice: "true" } : {}), ...(archived ? { archived: "true" } : {}), page: String(p) })}`;
   const outline = buttonVariants({ size: "lg", variant: "outline", className: "h-11" });
 
   return (
@@ -68,17 +71,23 @@ export default async function ProductsPage({ searchParams }: PageProps<"/app/pro
       )}
 
       <div className="flex flex-wrap gap-2">
-        <Link href={`/app/products${search ? `?${new URLSearchParams({ search })}` : ""}`} className={buttonVariants({ variant: noPrice ? "outline" : "default", className: "h-10" })}>
+        <Link href={`/app/products${search ? `?${new URLSearchParams({ search })}` : ""}`} className={buttonVariants({ variant: noPrice || archived ? "outline" : "default", className: "h-10" })}>
           {t("products.filter.all")}
         </Link>
         <Link href={`/app/products?${new URLSearchParams({ ...(search ? { search } : {}), noPrice: "true" })}`} className={buttonVariants({ variant: noPrice ? "default" : "outline", className: "h-10" })}>
           {t("products.filter.noPrice")}
         </Link>
+        {canEdit && (
+          <Link href={`/app/products?${new URLSearchParams({ ...(search ? { search } : {}), archived: "true" })}`} className={buttonVariants({ variant: archived ? "default" : "outline", className: "h-10" })}>
+            {t("products.filter.archive")}
+          </Link>
+        )}
       </div>
 
       <Card>
         <form className="flex flex-col gap-2 sm:flex-row" action="/app/products">
           {noPrice && <input type="hidden" name="noPrice" value="true" />}
+          {archived && <input type="hidden" name="archived" value="true" />}
           <div className="relative flex-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-pos-muted" aria-hidden />
             <input
@@ -110,7 +119,7 @@ export default async function ProductsPage({ searchParams }: PageProps<"/app/pro
                   <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                     <Badge>{unit(p.unitCode)}</Badge>
                     {p.isWeighed && <Badge tone="info">{t("products.weighed")}</Badge>}
-                    {!p.isActive && <Badge tone="danger">{t("products.inactive")}</Badge>}
+                    {p.archivedAt ? <Badge tone="warning">{t("products.archived")}</Badge> : !p.isActive && <Badge tone="danger">{t("products.inactive")}</Badge>}
                   </div>
                 </div>
                 <div className="shrink-0 text-right">
@@ -128,9 +137,14 @@ export default async function ProductsPage({ searchParams }: PageProps<"/app/pro
               </div>
               {p.barcodes.length > 0 && <p className="break-all font-mono text-xs text-pos-muted">{p.barcodes.join(", ")}</p>}
               {canEdit && (
-                <Link href={`/app/products/${p.id}`} className={`${outline} self-start`}>
-                  {t("products.edit")}
-                </Link>
+                <div className="flex flex-wrap items-start gap-2">
+                  {!p.archivedAt && (
+                    <Link href={`/app/products/${p.id}`} className={outline}>
+                      {t("products.edit")}
+                    </Link>
+                  )}
+                  <ProductRemove productId={p.id} name={p.name} archived={!!p.archivedAt} />
+                </div>
               )}
             </li>
           ))}

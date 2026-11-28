@@ -2,8 +2,10 @@ import { notFound, redirect } from "next/navigation";
 import { ProductForm } from "@/components/catalog/product-form";
 import { ProductPackages } from "@/components/catalog/product-packages";
 import { ProductPhoto } from "@/components/catalog/product-photo";
+import { ProductRemove } from "@/components/catalog/product-remove";
 import { Card, PageBody } from "@/components/ui/page";
 import { AppError } from "@/lib/errors";
+import { getT } from "@/lib/i18n/server";
 import { getStockAlertT } from "@/lib/i18n/stockalert-server";
 import { can } from "@/lib/permissions";
 import { getSessionUser } from "@/lib/session";
@@ -21,6 +23,20 @@ export default async function EditProductPage({ params }: PageProps<"/app/produc
     throw e;
   });
   if (!product) notFound();
+
+  const { t } = await getT();
+  // Архивный товар (G2) не правится: только пояснение и возврат из архива.
+  if (product.archivedAt) {
+    return (
+      <PageBody width="sm">
+        <Card>
+          <h1 className="mb-2 text-2xl font-semibold">{product.name}</h1>
+          <p className="mb-4 text-base text-pos-muted">{t("products.archivedNote")}</p>
+          <ProductRemove productId={product.id} name={product.name} archived />
+        </Card>
+      </PageBody>
+    );
+  }
 
   const [units, categories] = await Promise.all([getUnits(user), getCategories(user)]);
   const { t: ta } = await getStockAlertT();
@@ -49,6 +65,9 @@ export default async function EditProductPage({ params }: PageProps<"/app/produc
       </Card>
       <Card>
         <ProductPhoto productId={product.id} name={product.name} imageUrl={product.imageUrl} />
+      </Card>
+      <Card>
+        <ProductRemove productId={product.id} name={product.name} archived={false} afterDelete="/app/products" />
       </Card>
     </PageBody>
   );

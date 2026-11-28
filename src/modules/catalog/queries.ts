@@ -23,6 +23,7 @@ export function productSelect(includeCost: boolean) {
     minStock: true,
     avgCost: includeCost,
     isActive: true,
+    archivedAt: true,
     imageUrl: true,
     unit: { select: { code: true, allowsFraction: true } },
     // Штрихкоды самого товара (штуки); штрихкоды упаковок — в packages (F1).
