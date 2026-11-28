@@ -87,6 +87,26 @@ export function payoutCaps(
   return { CASH: sum(paid, "CASH") - sum(refunded, "CASH"), CARD: sum(paid, "CARD") - sum(refunded, "CARD") };
 }
 
+// Чек в долг (насия, H1), как на сервере: возврат сначала уменьшает долг клиента — не больше суммы возврата, долговой части
+// чека, ещё не возвращённой в долг, и текущего долга клиента. Остаток долговой части (клиент её уже погасил) выплачивается
+// наличными: cashExtra добавляется к пределу наличных.
+export function debtRefund(a: {
+  refundCents: bigint;
+  paid: { method: PaidMethod; amount: string }[];
+  refunded: { method: PaidMethod; amount: string }[];
+  customerDebt: string | null;
+}): { debtBack: bigint; cashExtra: bigint } {
+  const sum = (rows: { method: PaidMethod; amount: string }[]) =>
+    rows.filter((r) => r.method === "DEBT").reduce((acc, r) => acc + (parseCents(r.amount) ?? BigInt(0)), BigInt(0));
+  const left = sum(a.paid) - sum(a.refunded);
+  if (left <= BigInt(0)) return { debtBack: BigInt(0), cashExtra: BigInt(0) };
+  const balance = a.customerDebt === null ? BigInt(0) : (parseCents(a.customerDebt) ?? BigInt(0));
+  let debtBack = a.refundCents < left ? a.refundCents : left;
+  if (balance < debtBack) debtBack = balance;
+  if (debtBack < BigInt(0)) debtBack = BigInt(0);
+  return { debtBack, cashExtra: left - debtBack };
+}
+
 export type PayoutCheck = "ok" | "sum" | "cap";
 
 export function checkPayout(totalCents: bigint, payout: Record<PayMethod, bigint>, caps: Record<PayMethod, bigint>): PayoutCheck {

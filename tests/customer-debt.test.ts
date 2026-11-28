@@ -17,7 +17,10 @@ import { POST as openPost } from "@/app/api/v1/shifts/open/route";
 import { PATCH as debtPermissionPatch } from "@/app/api/v1/users/[id]/debt-permission/route";
 import { prisma } from "@/lib/db";
 import { hashToken } from "@/modules/auth/service";
+import { debtRefund } from "@/components/receipts/refund-math";
 import { debtBackFor } from "@/modules/customers/debt-service";
+import { translate } from "@/lib/i18n/messages";
+import { buildReceiptBytes, encodeText, type PrintableReceipt } from "@/modules/printing/escpos";
 import { Prisma } from "@/generated/prisma/client";
 import { getTestUrls } from "./test-env.cjs";
 
@@ -215,11 +218,75 @@ describe("возврат из чека в долг", () => {
     expect((await refund(owner.cookie, shiftId, sale.id, "1", [{ method: "CARD", amount: "5000" }])).status).toBe(422);
   });
 
+  it("окно возврата получает текущий долг клиента и считает ту же долю, что сервер", async () => {
+    const shiftId = await openShift(owner.cookie);
+    const sale = await (await sell(owner.cookie, shiftId, "4", [{ method: "CASH", amount: "5000" }, { method: "DEBT", amount: "15000" }])).json();
+    const list = await (await refundsGet(req("GET", `/api/v1/sales/${sale.id}/refunds`, owner.cookie), params(sale.id))).json();
+    expect(list.customerDebt).toBe("15000.00");
+    const plain = await (await sell(owner.cookie, shiftId, "1", [{ method: "CASH", amount: "5000" }])).json();
+    expect((await (await refundsGet(req("GET", `/api/v1/sales/${plain.id}/refunds`, owner.cookie), params(plain.id))).json()).customerDebt).toBeNull();
+
+    const paid = [{ method: "CASH" as const, amount: "5000.00" }, { method: "DEBT" as const, amount: "15000.00" }];
+    // Возврат 2 шт (10 000): весь — в счёт долга.
+    expect(debtRefund({ refundCents: BigInt(1000000), paid, refunded: [], customerDebt: "15000.00" })).toEqual({ debtBack: BigInt(1000000), cashExtra: BigInt(500000) });
+    // Клиент погасил долг до 3 000: долг уменьшится на 3 000, остальное наличными (предел наличных вырос на 12 000).
+    expect(debtRefund({ refundCents: BigInt(1000000), paid, refunded: [], customerDebt: "3000.00" })).toEqual({ debtBack: BigInt(300000), cashExtra: BigInt(1200000) });
+    // Чек без долга — ничего не меняется.
+    expect(debtRefund({ refundCents: BigInt(500000), paid: [paid[0]], refunded: [], customerDebt: null })).toEqual({ debtBack: BigInt(0), cashExtra: BigInt(0) });
+  });
+
   it("debtBackFor: меньшее из суммы возврата, долговой части чека и текущего долга", () => {
     const d = (v: string) => new Prisma.Decimal(v);
     expect(debtBackFor({ refundLeft: d("5000"), saleDebtLeft: d("20000"), balance: d("30000") }).toFixed(2)).toBe("5000.00");
     expect(debtBackFor({ refundLeft: d("5000"), saleDebtLeft: d("3000"), balance: d("30000") }).toFixed(2)).toBe("3000.00");
     expect(debtBackFor({ refundLeft: d("5000"), saleDebtLeft: d("20000"), balance: d("0") }).toFixed(2)).toBe("0.00");
+  });
+});
+
+describe("печать чека в долг", () => {
+  const has = (bytes: Uint8Array, text: string) => {
+    const needle = encodeText(text, 866);
+    outer: for (let i = 0; i <= bytes.length - needle.length; i++) {
+      for (let j = 0; j < needle.length; j++) if (bytes[i + j] !== needle[j]) continue outer;
+      return true;
+    }
+    return false;
+  };
+  const receipt: PrintableReceipt = {
+    number: 3,
+    createdAt: "2026-12-02T08:00:00.000Z",
+    total: "20000.00",
+    items: [{ name: "Сок", unitCode: "pcs", qty: "4.000", unitPrice: "5000.00", lineTotal: "20000.00" }],
+    payments: [
+      { method: "CASH", amount: "5000.00" },
+      { method: "DEBT", amount: "15000.00" },
+    ],
+    customer: { name: "Ali" },
+    debt: { balance: "15000.00" },
+  };
+  const t = (key: Parameters<typeof translate>[1]) => translate("ru", key);
+  const labels = {
+    brand: "StoreGo",
+    notFiscal: t("pos.receipt.notFiscal"),
+    copy: t("pos.receipt.copy"),
+    title: "Чек №3",
+    total: t("pos.total"),
+    cash: t("pos.pay.cash"),
+    card: t("pos.pay.card"),
+    coins: t("pos.pay.coins"),
+    debt: t("pos.pay.debt"),
+    customer: t("pos.receipt.customer"),
+    debtBalance: t("pos.receipt.debtBalance"),
+    received: t("pos.received"),
+    change: t("pos.change"),
+    thanks: t("pos.receipt.thanks"),
+    currency: t("pos.currency"),
+  };
+
+  it("строка «В долг» и остаток долга клиента печатаются; чек остаётся «НЕ ФИСКАЛЬНЫЙ»", () => {
+    const bytes = buildReceiptBytes(receipt, { width: "80", codepage: 866, storeName: "Магазин", unitLabel: () => "шт", labels });
+    for (const text of ["В долг", "15 000", "Долг клиента", "НЕ ФИСКАЛЬНЫЙ"]) expect(has(bytes, text)).toBe(true);
+    expect(has(buildReceiptBytes({ ...receipt, debt: null }, { width: "80", codepage: 866, storeName: "Магазин", unitLabel: () => "шт", labels }), "Долг клиента")).toBe(false);
   });
 });
 

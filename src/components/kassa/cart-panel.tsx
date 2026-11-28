@@ -8,6 +8,7 @@ import {
   Calculator,
   Check,
   CreditCard,
+  HandCoins,
   Layers,
   Minus,
   Plus,
@@ -139,6 +140,7 @@ export function CartPanel({
   customerSlot,
   loyalty = null,
   boosters = {},
+  debt = null,
 }: {
   lines: CartLine[];
   byId: Map<string, PosProduct>;
@@ -159,6 +161,8 @@ export function CartPanel({
   loyalty?: LoyaltyView | null;
   // Ускорители на сегодня (K2b): товар -> множитель в десятых; нужны для подсказки «Будет начислено».
   boosters?: Record<string, number>;
+  // В долг (насия, H1): есть, когда в чеке клиент и у пользователя есть право продавать в долг.
+  debt?: { customerId: string } | null;
 }) {
   const { t, unit } = useT();
   const [method, setMethod] = useState<PayMethod>("cash");
@@ -169,6 +173,10 @@ export function CartPanel({
   const [coinsState, setCoinsState] = useState({ customerId: "", text: "" });
   const coinsInput = coinsState.customerId === (loyalty?.customerId ?? "") ? coinsState.text : "";
   const setCoinsInput = (text: string) => setCoinsState({ customerId: loyalty?.customerId ?? "", text });
+  // Часть чека в долг. Ввод привязан к клиенту: другой клиент — поле пустое.
+  const [debtState, setDebtState] = useState({ customerId: "", text: "" });
+  const debtInput = debt && debtState.customerId === debt.customerId ? debtState.text : "";
+  const setDebtInput = (text: string) => setDebtState({ customerId: debt?.customerId ?? "", text });
   const cur = t("pos.currency");
   // Строка, для которой открыта цифровая панель «Введите цену» (G3).
   const [priceFor, setPriceFor] = useState<{ key: string; name: string; price: string } | null>(null);
@@ -189,14 +197,22 @@ export function CartPanel({
   const coinsParsed = coinsInput.trim() === "" ? BigInt(0) : parseSom(coinsInput);
   const coinsInvalid = coinsParsed === null || coinsParsed > BigInt(limit);
   const coinsUsed = coinsInvalid ? BigInt(0) : coinsParsed;
-  const due = total - coinsUsed;
+  // В долг (H1): не больше того, что осталось после монет; остальное — деньгами сейчас. Лимита долга нет (D91).
+  const debtMax = total - coinsUsed;
+  const debtParsed = debtInput.trim() === "" ? BigInt(0) : parseSom(debtInput);
+  const debtInvalid = debtParsed === null || debtParsed > debtMax;
+  const debtUsed = debtInvalid ? BigInt(0) : debtParsed;
+  const due = total - coinsUsed - debtUsed;
 
   // План оплаты: наличные — «Принято» не меньше суммы к оплате деньгами (пусто = без сдачи); смешанная — часть картой, остаток
   // наличными. Если монеты покрывают весь чек, оплата только монетами.
   let plan: PaymentPlan | null = null;
   let shortage = false;
-  const coinsPayment = coinsUsed > BigInt(0) ? [{ method: "COINS" as const, amount: som(coinsUsed) }] : [];
-  if (total > BigInt(0) && !coinsInvalid) {
+  const coinsPayment = [
+    ...(coinsUsed > BigInt(0) ? [{ method: "COINS" as const, amount: som(coinsUsed) }] : []),
+    ...(debtUsed > BigInt(0) ? [{ method: "DEBT" as const, amount: som(debtUsed) }] : []),
+  ];
+  if (total > BigInt(0) && !coinsInvalid && !debtInvalid) {
     if (due === BigInt(0)) {
       plan = { payments: coinsPayment, change: BigInt(0) };
     } else if (method === "card") {
@@ -463,6 +479,51 @@ export function CartPanel({
               </div>
             )}
             {earn > 0 && <p className="text-xs text-pos-success">{t(boosted ? "pos.coins.earnBoost" : "pos.coins.earn", { n: money(BigInt(earn)) })}</p>}
+          </div>
+        )}
+
+        {debt && total > BigInt(0) && (
+          <div className="flex flex-col gap-1.5 rounded-xl border border-pos-line p-3 text-sm">
+            <div className="flex items-center justify-between gap-3">
+              <label htmlFor="pos-debt" className="flex items-center gap-1.5 font-medium">
+                <HandCoins className="size-4 text-pos-danger" aria-hidden />
+                {t("pos.debt.part")}
+              </label>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={paying || debtMax <= BigInt(0)}
+                  onClick={() => setDebtInput(String(debtMax))}
+                  className="h-11 rounded-lg border border-pos-line px-3 text-xs font-semibold hover:border-pos-primary/40 disabled:opacity-50"
+                >
+                  {t("pos.debt.all")}
+                </button>
+                <div className={`flex h-11 w-[130px] items-center rounded-lg border px-3 focus-within:border-pos-primary ${debtInvalid ? "border-pos-danger" : "border-pos-line"}`}>
+                  <MoneyInput
+                    bare
+                    decimals={0}
+                    id="pos-debt"
+                    value={debtInput}
+                    disabled={paying}
+                    onValueChange={setDebtInput}
+                    className="min-w-0 flex-1 bg-transparent text-right text-sm font-semibold tabular-nums outline-none"
+                  />
+                </div>
+              </div>
+            </div>
+            {debtInvalid && (
+              <p role="alert" className="text-xs font-semibold text-pos-danger">
+                {t("pos.debt.tooMuch", { n: money(debtMax) })}
+              </p>
+            )}
+            {debtUsed > BigInt(0) && (
+              <div className="flex justify-between font-semibold">
+                <span>{t("pos.debt.dueMoney")}</span>
+                <span className="tabular-nums">
+                  {money(due)} {cur}
+                </span>
+              </div>
+            )}
           </div>
         )}
 

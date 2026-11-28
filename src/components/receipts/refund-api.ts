@@ -17,7 +17,8 @@ export type RefundDoc = {
   payments: { method: PaidMethod; amount: string; manual: boolean }[];
 };
 
-export type RefundList = { saleId: string; items: RefundItemState[]; refunds: RefundDoc[] };
+// customerDebt — текущий долг клиента, если чек был в долг (H1); иначе null.
+export type RefundList = { saleId: string; items: RefundItemState[]; refunds: RefundDoc[]; customerDebt?: string | null };
 
 // Чек в том виде, в котором его отдаёт listSales (без себестоимости).
 export type SaleView = {

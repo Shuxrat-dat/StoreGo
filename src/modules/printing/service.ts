@@ -6,6 +6,7 @@ import { assertCan } from "@/lib/permissions";
 import { withTenant } from "@/lib/tenant-context";
 import type { CurrentUser } from "@/modules/auth/service";
 import { recordAuditSafe } from "@/modules/audit/service";
+import { debtBalanceOf } from "@/modules/customers/debt-service";
 import { loyaltyOfSale } from "@/modules/loyalty/service";
 import { getSale } from "@/modules/sales/service";
 import { PrinterError, sendRaw, type PrinterConfig } from "./device";
@@ -47,6 +48,7 @@ function labels(locale: Locale, number?: number): ReceiptLabels {
     earned: t("pos.receipt.earned"),
     welcome: t("pos.receipt.welcome"),
     coinsBalance: t("pos.receipt.coinsBalance"),
+    debtBalance: t("pos.receipt.debtBalance"),
     received: t("pos.received"),
     change: t("pos.change"),
     thanks: t("pos.receipt.thanks"),
@@ -95,7 +97,12 @@ export async function printSale(actor: CurrentUser, saleId: string, raw: unknown
   const hasCash = sale.payments.some((p) => p.method === "CASH");
   // Монеты клиента печатаются на чеке (и на копии: баланс — текущий).
   const loyalty = sale.customer ? await withTenant(actor.tenantId, (tx) => loyaltyOfSale(tx, sale.id, sale.customer!.id)) : null;
-  const bytes = buildReceiptBytes({ ...sale, loyalty }, {
+  // Чек в долг (H1): печатается текущий долг клиента (на копии — на момент печати).
+  const debt =
+    sale.customer && sale.payments.some((p) => p.method === "DEBT")
+      ? { balance: (await withTenant(actor.tenantId, (tx) => debtBalanceOf(tx, sale.customer!.id))).toFixed(2) }
+      : null;
+  const bytes = buildReceiptBytes({ ...sale, loyalty, debt }, {
     width: input.width,
     codepage: config.codepage,
     labels: labels(input.locale, sale.number),

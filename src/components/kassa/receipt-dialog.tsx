@@ -200,6 +200,12 @@ export function ReceiptDialog({
               <dd className="font-semibold tabular-nums">{money(BigInt(receipt.loyalty.balance))}</dd>
             </div>
           )}
+          {receipt.debt && (
+            <div className="flex justify-between">
+              <dt className="text-pos-muted">{t("pos.receipt.debtBalance")}</dt>
+              <dd className="font-semibold tabular-nums text-pos-danger">{money(BigInt(receipt.debt.balance.split(".")[0]))}</dd>
+            </div>
+          )}
         </dl>
 
         {negativeNames && (
@@ -334,6 +340,12 @@ export function ReceiptDialog({
             <div style={{ display: "flex", justifyContent: "space-between" }}>
               <span>{t("pos.receipt.coinsBalance")}:</span>
               <span>{money(BigInt(receipt.loyalty.balance))}</span>
+            </div>
+          )}
+          {receipt.debt && (
+            <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <span>{t("pos.receipt.debtBalance")}:</span>
+              <span>{money(BigInt(receipt.debt.balance.split(".")[0]))}</span>
             </div>
           )}
         </div>

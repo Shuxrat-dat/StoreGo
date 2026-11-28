@@ -265,6 +265,8 @@ export async function listRefunds(actor: CurrentUser, rawSaleId: string) {
         shift: { select: { userId: true } },
         items: { include: { product: { select: { name: true, unit: { select: { code: true } } } } } },
         refunds: { orderBy: { number: "asc" }, include: refundInclude },
+        customer: { select: { debtBalance: true } },
+        payments: { select: { method: true } },
       },
     });
     return sale;
@@ -302,6 +304,8 @@ export async function listRefunds(actor: CurrentUser, rawSaleId: string) {
       };
     }),
     refunds: data.refunds.map(toRefundDto),
+    // Чек в долг (H1): текущий долг клиента; возврат сначала уменьшает его. null — в чеке не было долга.
+    customerDebt: data.customer && data.payments.some((p) => p.method === "DEBT") ? data.customer.debtBalance.toFixed(2) : null,
   };
 }
 

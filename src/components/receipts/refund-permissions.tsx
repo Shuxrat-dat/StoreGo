@@ -6,12 +6,19 @@ import { Badge } from "@/components/ui/page";
 import type { Locale } from "@/lib/i18n/config";
 import { refundTranslate, type RefundKey } from "@/lib/i18n/refund-messages";
 
-export type CashierRow = { userId: string; fullName: string; login: string; refundAllowed: boolean; priceOverrideAllowed: boolean };
+export type CashierRow = { userId: string; fullName: string; login: string; refundAllowed: boolean; priceOverrideAllowed: boolean; debtAllowed: boolean };
 
-// Два разрешения кассира, которые выдаёт только владелец: возвраты и ручная цена в чеке (G3, D90).
-type Kind = "refund" | "price";
-const FIELD: Record<Kind, "refundAllowed" | "priceOverrideAllowed"> = { refund: "refundAllowed", price: "priceOverrideAllowed" };
-const PATH: Record<Kind, string> = { refund: "refund-permission", price: "price-permission" };
+// Разрешения кассира, которые выдаёт только владелец: возвраты, ручная цена в чеке (G3, D90) и продажа в долг (H1, D91).
+type Kind = "refund" | "price" | "debt";
+const KINDS: Kind[] = ["refund", "price", "debt"];
+const FIELD: Record<Kind, "refundAllowed" | "priceOverrideAllowed" | "debtAllowed"> = { refund: "refundAllowed", price: "priceOverrideAllowed", debt: "debtAllowed" };
+const PATH: Record<Kind, string> = { refund: "refund-permission", price: "price-permission", debt: "debt-permission" };
+const TITLE: Record<Kind, RefundKey> = { refund: "perm.refunds", price: "perm.price", debt: "perm.debt" };
+const STATE: Record<Kind, [RefundKey, RefundKey]> = {
+  refund: ["perm.allowed", "perm.denied"],
+  price: ["perm.price.allowed", "perm.price.denied"],
+  debt: ["perm.debt.allowed", "perm.debt.denied"],
+};
 
 export function RefundPermissions({ locale, cashiers }: { locale: Locale; cashiers: CashierRow[] }) {
   const t = (key: RefundKey, vars?: Record<string, string | number>) => refundTranslate(locale, key, vars);
@@ -51,13 +58,13 @@ export function RefundPermissions({ locale, cashiers }: { locale: Locale; cashie
               <span className="block font-medium">{r.fullName}</span>
               <span className="text-sm text-pos-muted">{r.login}</span>
             </span>
-            {(["refund", "price"] as const).map((kind) => {
+            {KINDS.map((kind) => {
               const on = r[FIELD[kind]];
-              const label: RefundKey = kind === "refund" ? (on ? "perm.allowed" : "perm.denied") : on ? "perm.price.allowed" : "perm.price.denied";
+              const label = STATE[kind][on ? 0 : 1];
               return (
                 <div key={kind} className="flex flex-wrap items-center justify-between gap-3 border-t border-pos-line pt-3">
                   <span className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-medium">{t(kind === "refund" ? "perm.refunds" : "perm.price")}</span>
+                    <span className="text-sm font-medium">{t(TITLE[kind])}</span>
                     <Badge tone={on ? "success" : "neutral"}>{t(label)}</Badge>
                   </span>
                   <Button type="button" size="lg" variant={on ? "outline" : "default"} disabled={pending !== null} onClick={() => toggle(r, kind)}>

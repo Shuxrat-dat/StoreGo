@@ -1,17 +1,30 @@
 "use client";
 
-import { Search, UserPlus, UserRound, X } from "lucide-react";
+import { HandCoins, Search, UserPlus, UserRound, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useT } from "@/lib/i18n/client";
+import { money } from "./cart";
 import type { MessageKey } from "@/lib/i18n/messages";
 
-export type CustomerChoice = { id: string; name: string; phone: string; coins: number };
+// debt — остаток долга клиента (насия, H1), строка "15000.00".
+export type CustomerChoice = { id: string; name: string; phone: string; coins: number; debt: string };
 
 // Клиент чека (K1): кассир по желанию находит клиента по имени или телефону либо заводит нового. Без клиента продажа идёт как обычно.
 // Список показывается только после двух символов запроса: на кассе не выводим всю базу покупателей.
 const MIN_QUERY = 2;
 
-export function CustomerPicker({ customer, onChange, disabled }: { customer: CustomerChoice | null; onChange: (c: CustomerChoice | null) => void; disabled: boolean }) {
+// onPayDebt — кнопка «Погасить долг» у выбранного клиента с долгом (нужна открытая смена).
+export function CustomerPicker({
+  customer,
+  onChange,
+  disabled,
+  onPayDebt,
+}: {
+  customer: CustomerChoice | null;
+  onChange: (c: CustomerChoice | null) => void;
+  disabled: boolean;
+  onPayDebt?: () => void;
+}) {
   const { t } = useT();
   const [open, setOpen] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -80,8 +93,10 @@ export function CustomerPicker({ customer, onChange, disabled }: { customer: Cus
   }
 
   if (customer) {
+    const debtWhole = BigInt(customer.debt.split(".")[0] || "0");
     return (
-      <div className="mx-4 mt-2 flex items-center gap-2 rounded-xl bg-pos-primary-soft px-3 py-2 text-sm">
+      <div className="mx-4 mt-2 flex flex-col gap-1.5 rounded-xl bg-pos-primary-soft px-3 py-2 text-sm">
+      <div className="flex items-center gap-2">
         <UserRound className="size-4 shrink-0 text-pos-primary" aria-hidden />
         <span className="min-w-0 flex-1 truncate">
           <span className="font-semibold">{customer.name}</span> <span className="text-pos-muted">{customer.phone}</span>
@@ -97,6 +112,23 @@ export function CustomerPicker({ customer, onChange, disabled }: { customer: Cus
         >
           <X className="size-4" aria-hidden />
         </button>
+      </div>
+      {debtWhole > BigInt(0) && (
+        <div className="flex items-center justify-between gap-2">
+          <span className="font-semibold text-pos-danger">{t("pos.debt.current", { n: money(debtWhole) })}</span>
+          {onPayDebt && (
+            <button
+              type="button"
+              onClick={onPayDebt}
+              disabled={disabled}
+              className="flex h-11 items-center gap-1.5 rounded-lg border border-pos-danger/40 bg-white px-3 text-sm font-semibold text-pos-danger hover:bg-pos-danger-soft disabled:opacity-50"
+            >
+              <HandCoins className="size-4" aria-hidden />
+              {t("pos.debt.pay")}
+            </button>
+          )}
+        </div>
+      )}
       </div>
     );
   }

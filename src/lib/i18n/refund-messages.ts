@@ -37,6 +37,7 @@ const ru = {
   "dialog.payCap": "не больше {amount}",
   "dialog.sum": "Сумма возврата",
   "dialog.coinsBack": "Монетами вернётся клиенту: {n}",
+  "dialog.debtBack": "Уменьшит долг клиента: {sum}",
   "dialog.moneyDue": "деньгами выплатить {sum}",
   "dialog.submit": "Оформить возврат",
   "dialog.cancel": "Отмена",
@@ -59,7 +60,7 @@ const ru = {
   "print.total": "К возврату",
   "perm.link": "Права кассиров",
   "perm.title": "Права кассиров",
-  "perm.intro": "Владелец и администратор оформляют возвраты и меняют цену в чеке всегда. Кассиру это разрешает только владелец. Разрешение действует сразу; каждое изменение цены видно в журнале и в Telegram.",
+  "perm.intro": "Владелец и администратор оформляют возвраты, меняют цену в чеке и продают в долг всегда. Кассиру это разрешает только владелец. Разрешение действует сразу; каждое изменение цены видно в журнале и в Telegram.",
   "perm.empty": "В магазине пока нет кассиров",
   "perm.allowed": "Может оформлять возвраты",
   "perm.denied": "Возвраты не разрешены",
@@ -70,6 +71,9 @@ const ru = {
   "perm.price.denied": "Цену в чеке менять нельзя",
   "perm.refunds": "Возвраты",
   "perm.price": "Цена в чеке",
+  "perm.debt": "Продажа в долг",
+  "perm.debt.allowed": "Может продавать в долг",
+  "perm.debt.denied": "В долг продавать нельзя",
 } as const;
 
 export type RefundKey = keyof typeof ru;
@@ -109,6 +113,7 @@ const uzLatn: Record<RefundKey, string> = {
   "dialog.payCap": "{amount} dan oshmasin",
   "dialog.sum": "Qaytarish summasi",
   "dialog.coinsBack": "Mijozga tangalar qaytariladi: {n}",
+  "dialog.debtBack": "Mijoz qarzini kamaytiradi: {sum}",
   "dialog.moneyDue": "pul bilan to‘lash {sum}",
   "dialog.submit": "Qaytarishni rasmiylashtirish",
   "dialog.cancel": "Bekor qilish",
@@ -131,7 +136,7 @@ const uzLatn: Record<RefundKey, string> = {
   "print.total": "Qaytariladi",
   "perm.link": "Kassirlar huquqlari",
   "perm.title": "Kassirlar huquqlari",
-  "perm.intro": "Ega va administrator qaytarishni rasmiylashtiradi va chekda narxni doim o‘zgartira oladi. Kassirga buni faqat ega ruxsat beradi. Ruxsat darhol kuchga kiradi; narxning har bir o‘zgarishi jurnalda va Telegramda ko‘rinadi.",
+  "perm.intro": "Ega va administrator qaytarishni rasmiylashtiradi, chekda narxni o‘zgartiradi va qarzga doim sota oladi. Kassirga buni faqat ega ruxsat beradi. Ruxsat darhol kuchga kiradi; narxning har bir o‘zgarishi jurnalda va Telegramda ko‘rinadi.",
   "perm.empty": "Do‘konda hozircha kassirlar yo‘q",
   "perm.allowed": "Qaytarishni rasmiylashtira oladi",
   "perm.denied": "Qaytarish ruxsat etilmagan",
@@ -142,6 +147,9 @@ const uzLatn: Record<RefundKey, string> = {
   "perm.price.denied": "Chekda narxni o‘zgartirish mumkin emas",
   "perm.refunds": "Qaytarish",
   "perm.price": "Chekdagi narx",
+  "perm.debt": "Qarzga sotish",
+  "perm.debt.allowed": "Qarzga sota oladi",
+  "perm.debt.denied": "Qarzga sotish mumkin emas",
 };
 
 export const refundMessages: Record<Locale, Record<RefundKey, string>> = { ru, "uz-Latn": uzLatn };

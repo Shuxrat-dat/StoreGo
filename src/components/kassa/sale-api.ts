@@ -14,6 +14,8 @@ export type ReceiptView = {
   // Клиент чека и его монеты (K2a); loyalty есть только в ответе на оплату.
   customer?: { id: string; name: string } | null;
   loyalty?: { redeemed: number; accrued: number; welcome: number; balance: number } | null;
+  // Чек в долг (H1): остаток долга клиента после чека; есть только в ответе на оплату.
+  debt?: { balance: string } | null;
 };
 
 export type SalePayload = {
@@ -65,6 +67,10 @@ export async function postSale(payload: SalePayload): Promise<SaleResult> {
     const reason: string | undefined = data?.error?.details?.reason;
     if (code === "VALIDATION_ERROR" && (reason === "COINS_LIMIT" || reason === "COINS_BALANCE" || reason === "COINS_INVALID")) {
       return { ok: false, messageKey: "pos.sale.error.coins", retryable: false, refresh: false };
+    }
+    // В долг (H1): нет клиента в чеке или у кассира нет разрешения владельца.
+    if (reason === "DEBT_NO_CUSTOMER" || (code === "FORBIDDEN" && payload.payments.some((p) => p.method === "DEBT"))) {
+      return { ok: false, messageKey: "pos.sale.error.debt", retryable: false, refresh: false };
     }
     const byCode: Record<string, MessageKey> = {
       VALIDATION_ERROR: "error.validation",

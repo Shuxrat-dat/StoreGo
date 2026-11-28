@@ -14,6 +14,7 @@ import { newClientUuid, postRefund, type RefundDoc, type RefundList, type SaleVi
 import {
   checkPayout,
   checkQty,
+  debtRefund,
   defaultPayout,
   formatCents,
   formatMilli,
@@ -55,7 +56,7 @@ export function RefundDialog({
     setErrorKey(null);
   };
 
-  const caps = payoutCaps(sale.payments, list.refunds.flatMap((r) => r.payments));
+  const baseCaps = payoutCaps(sale.payments, list.refunds.flatMap((r) => r.payments));
   const rows = list.items.filter((i) => (parseQtyMilli(i.remainingQty) ?? BigInt(0)) > BigInt(0));
   const checks = rows.map((item) => ({ item, check: checkQty(qtys[item.saleItemId] ?? "", item) }));
   const invalid = checks.some((c) => c.check !== "empty" && !c.check.ok);
@@ -73,7 +74,11 @@ export function RefundDialog({
           alreadyCoinsBack: sumNum(list.refunds.flatMap((r) => r.payments).filter((p) => p.method === "COINS").map((p) => p.amount)),
         })
       : 0;
-  const moneyTotal = total - BigInt(coinsBack) * BigInt(100);
+  const afterCoins = total - BigInt(coinsBack) * BigInt(100);
+  // Чек в долг (H1): возврат сначала уменьшает долг клиента; погашенная клиентом часть долга выплачивается наличными.
+  const debt = debtRefund({ refundCents: afterCoins, paid: sale.payments, refunded: list.refunds.flatMap((r) => r.payments), customerDebt: list.customerDebt ?? null });
+  const caps = { CASH: baseCaps.CASH + debt.cashExtra, CARD: baseCaps.CARD };
+  const moneyTotal = afterCoins - debt.debtBack;
   const auto = defaultPayout(moneyTotal, caps);
   const payout: Record<PayMethod, bigint> = payoutInput
     ? { CASH: parseCents(payoutInput.CASH || "0") ?? -BigInt(1), CARD: parseCents(payoutInput.CARD || "0") ?? -BigInt(1) }
@@ -159,6 +164,12 @@ export function RefundDialog({
         {coinsBack > 0 && (
           <p className="rounded-lg bg-emerald-50 p-3 text-sm font-medium text-emerald-800">
             {t("dialog.coinsBack", { n: coinsBack })} · {t("dialog.moneyDue", { sum: money(moneyTotal) })}
+          </p>
+        )}
+
+        {debt.debtBack > BigInt(0) && (
+          <p className="rounded-lg bg-amber-50 p-3 text-sm font-medium text-amber-800">
+            {t("dialog.debtBack", { sum: money(debt.debtBack) })} · {t("dialog.moneyDue", { sum: money(moneyTotal) })}
           </p>
         )}
 

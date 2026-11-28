@@ -125,6 +125,8 @@ export type PrintableReceipt = {
   // Клиент и его монеты (K2a); строки печатаются, только если переданы подписи в ReceiptLabels.
   customer?: { name: string } | null;
   loyalty?: { accrued: number; welcome: number; balance: number } | null;
+  // Остаток долга клиента (насия, H1); печатается, если чек в долг и передана подпись debtBalance.
+  debt?: { balance: string } | null;
 };
 
 export type ReceiptLabels = {
@@ -141,6 +143,7 @@ export type ReceiptLabels = {
   earned?: string;
   welcome?: string;
   coinsBalance?: string;
+  debtBalance?: string;
   received: string;
   change: string;
   thanks: string;
@@ -222,6 +225,7 @@ export function buildReceiptBytes(receipt: PrintableReceipt, opts: BuildOptions)
     if (receipt.loyalty.welcome > 0) lines(twoColumns(`${L.welcome}:`, `+${money(String(receipt.loyalty.welcome))}`, w));
     lines(twoColumns(`${L.coinsBalance}:`, money(String(receipt.loyalty.balance)), w));
   }
+  if (receipt.debt && L.debtBalance) lines(twoColumns(`${L.debtBalance}:`, money(receipt.debt.balance), w));
   line(rule);
   bytes.push(...align(1));
   line(L.thanks);

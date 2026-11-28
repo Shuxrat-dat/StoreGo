@@ -7,10 +7,11 @@ import { useT } from "@/lib/i18n/client";
 import type { WeightedProfile } from "@/lib/weighted-barcode";
 import type { PosCategory, PosProduct } from "@/modules/inventory/service";
 import { BottomStrip } from "./bottom-strip";
-import { addToCart, changeQty, findByBarcode, packageToPiece, qtyToApi, removeLine, setLinePrice, setQty, type CartLine } from "./cart";
+import { addToCart, changeQty, findByBarcode, money, packageToPiece, qtyToApi, removeLine, setLinePrice, setQty, type CartLine } from "./cart";
 import { CartPanel, type LoyaltyView, type PaymentPlan } from "./cart-panel";
 import { Catalog, matchesQuery } from "./catalog";
 import { CustomerPicker, type CustomerChoice } from "./customer-picker";
+import { DebtPayDialog } from "./debt-pay-dialog";
 import { ReceiptDialog } from "./receipt-dialog";
 import { newClientUuid, postSale, type ReceiptView } from "./sale-api";
 import { EMPTY_CAPTURE, feedKey, isEditableTarget } from "./scan-capture";
@@ -39,6 +40,7 @@ export function KassaScreen({
   loyaltySettings,
   boosters,
   canOverridePrice,
+  canDebt = false,
 }: {
   storeName: string;
   userId: string;
@@ -61,6 +63,8 @@ export function KassaScreen({
   boosters: Record<string, number>;
   // Ручная цена в чеке (G3): владелец и администратор — всегда, кассир — с разрешением владельца. Сервер проверяет ещё раз.
   canOverridePrice: boolean;
+  // Продажа в долг (H1): владелец и администратор — всегда, кассир — с разрешением владельца. Сервер проверяет ещё раз.
+  canDebt?: boolean;
 }) {
   const { t } = useT();
   const router = useRouter();
@@ -82,6 +86,8 @@ export function KassaScreen({
   // Повторная печать чека из списка «Последние чеки».
   const [copy, setCopy] = useState<ReceiptView | null>(null);
   const [receiptsOpen, setReceiptsOpen] = useState(false);
+  // Окно «Погасить долг» для выбранного клиента (H1).
+  const [debtPayOpen, setDebtPayOpen] = useState(false);
 
   const loyalty: LoyaltyView | null =
     customer && loyaltySettings
@@ -295,11 +301,13 @@ export function KassaScreen({
             onPay={pay}
             loyalty={loyalty}
             boosters={boosters}
+            debt={canDebt && customer ? { customerId: customer.id } : null}
             customerSlot={
               customersEnabled && (
                 <CustomerPicker
                   customer={customer}
                   disabled={paying}
+                  onPayDebt={shift ? () => setDebtPayOpen(true) : undefined}
                   onChange={(c) => {
                     // Состав чека изменился: повтор после сбоя получает новый clientUuid.
                     pendingUuid.current = null;
@@ -320,6 +328,23 @@ export function KassaScreen({
             onRestored={() => {
               setExpired(false);
               setInfo(t("pos.session.restored"));
+              router.refresh();
+            }}
+          />
+        )}
+        {debtPayOpen && shift && customer && (
+          <DebtPayDialog
+            customer={customer}
+            shiftId={shift.id}
+            onClose={() => setDebtPayOpen(false)}
+            onSessionExpired={() => {
+              setDebtPayOpen(false);
+              setExpired(true);
+            }}
+            onDone={(balance) => {
+              setDebtPayOpen(false);
+              setCustomer((c) => (c && c.id === customer.id ? { ...c, debt: balance } : c));
+              setInfo(t("pos.debt.done", { n: money(BigInt(balance.split(".")[0])) }));
               router.refresh();
             }}
           />
