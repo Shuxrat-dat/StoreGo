@@ -31,7 +31,7 @@ export const refundsByDay = (tx: TenantTx, storeId: string, from: string, to: st
 
 export const salesByProduct = (tx: TenantTx, storeId: string, from: string, to: string) =>
   tx.$queryRaw<ProductRow[]>`
-    SELECT si.product_id AS pid, p.name, un.code AS unit_code, sum(si.qty) AS qty,
+    SELECT si.product_id AS pid, p.name, un.code AS unit_code, sum(si.qty * si.unit_qty) AS qty,
            sum(si.line_total) AS rev, sum(si.qty * si.cost_at_sale) AS cost,
            count(*) FILTER (WHERE si.cost_at_sale <= 0) AS unknown
     FROM sales s
@@ -43,7 +43,7 @@ export const salesByProduct = (tx: TenantTx, storeId: string, from: string, to: 
 
 export const refundsByProduct = (tx: TenantTx, storeId: string, from: string, to: string) =>
   tx.$queryRaw<Pick<ProductRow, "pid" | "qty" | "rev" | "cost" | "unknown">[]>`
-    SELECT ri.product_id AS pid, sum(ri.qty) AS qty, sum(ri.line_total) AS rev, sum(ri.qty * ri.cost_at_sale) AS cost,
+    SELECT ri.product_id AS pid, sum(ri.qty * ri.unit_qty) AS qty, sum(ri.line_total) AS rev, sum(ri.qty * ri.cost_at_sale) AS cost,
            count(*) FILTER (WHERE ri.cost_at_sale <= 0) AS unknown
     FROM refunds r JOIN refund_items ri ON ri.refund_id = r.id
     WHERE r.store_id = ${storeId}::uuid AND ${refundDay} BETWEEN ${from}::date AND ${to}::date

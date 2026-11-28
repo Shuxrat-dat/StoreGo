@@ -137,7 +137,7 @@ export async function getCustomer(actor: CurrentUser, rawId: unknown) {
       statsFor(tx, [id]),
       tx.sale.findMany({ where: { customerId: id }, orderBy: { createdAt: "desc" }, take: HISTORY_LIMIT, select: { id: true, number: true, total: true, createdAt: true } }),
       tx.$queryRaw<{ product_id: string; name: string; unit_code: string; cnt: number; qty: Prisma.Decimal }[]>`
-        SELECT si.product_id, p.name, u.code AS unit_code, count(DISTINCT si.sale_id)::int AS cnt, sum(si.qty) AS qty
+        SELECT si.product_id, p.name, u.code AS unit_code, count(DISTINCT si.sale_id)::int AS cnt, sum(si.qty * si.unit_qty) AS qty
         FROM sale_items si
         JOIN sales s ON s.id = si.sale_id
         JOIN products p ON p.id = si.product_id

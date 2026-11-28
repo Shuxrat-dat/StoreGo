@@ -256,9 +256,10 @@ model ProductPackage {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  tenant   Tenant    @relation(fields: [tenantId], references: [id])
-  product  Product   @relation(fields: [productId, tenantId], references: [id, tenantId], onDelete: Cascade)
-  barcodes Barcode[]
+  tenant    Tenant     @relation(fields: [tenantId], references: [id])
+  product   Product    @relation(fields: [productId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  barcodes  Barcode[]
+  saleItems SaleItem[]
 
   @@unique([id, tenantId])
   @@unique([id, productId, tenantId])
@@ -475,10 +476,16 @@ model SaleItem {
   // Себестоимость на момент продажи (для прибыли), закупочная — скрывается от кассира.
   costAtSale Decimal @map("cost_at_sale") @db.Decimal(14, 2)
   lineTotal  Decimal @map("line_total") @db.Decimal(14, 2)
+  // Продажа упаковкой (F1b, D89): qty, unitPrice и costAtSale — за упаковку; unitQty — сколько базовых единиц в ней
+  // (склад списывает qty × unitQty). У штуки packageId = null, unitQty = 1. Название — снимок на момент продажи.
+  packageId   String?  @map("package_id") @db.Uuid
+  packageName String?  @map("package_name")
+  unitQty     Decimal  @default(1) @map("unit_qty") @db.Decimal(14, 3)
 
   tenant  Tenant  @relation(fields: [tenantId], references: [id])
   sale    Sale    @relation(fields: [saleId, tenantId], references: [id, tenantId], onDelete: Restrict)
   product Product @relation(fields: [productId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  package ProductPackage? @relation(fields: [packageId], references: [id], onDelete: SetNull)
 
   refundItems RefundItem[]
   @@index([saleId])
@@ -733,6 +740,8 @@ model RefundItem {
   unitPrice  Decimal @map("unit_price") @db.Decimal(14, 2)
   costAtSale Decimal @map("cost_at_sale") @db.Decimal(14, 2)
   lineTotal  Decimal @map("line_total") @db.Decimal(14, 2)
+  // Копия sale_items.unit_qty (F1b): на склад возвращается qty × unitQty базовых единиц.
+  unitQty    Decimal @default(1) @map("unit_qty") @db.Decimal(14, 3)
 
   tenant   Tenant   @relation(fields: [tenantId], references: [id])
   refund   Refund   @relation(fields: [refundId, tenantId], references: [id, tenantId], onDelete: Restrict)

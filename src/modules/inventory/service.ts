@@ -72,8 +72,12 @@ export async function getPosCatalog(actor: CurrentUser) {
         salePrice: true,
         imageUrl: true,
         unit: { select: { code: true, allowsFraction: true } },
-        // Штрихкоды упаковок (F1) касса получит вместе с продажей упаковкой (F1b): сейчас скан пачки продал бы одну штуку.
+        // Штрихкоды самого товара (штука); штрихкоды упаковок — в packages (F1b).
         barcodes: { where: { packageId: null }, select: { code: true } },
+        packages: {
+          select: { id: true, name: true, qty: true, salePrice: true, barcodes: { select: { code: true } } },
+          orderBy: [{ qty: "asc" }, { id: "asc" }],
+        },
         stockBalances: { where: { storeId }, select: { qty: true } },
       },
       orderBy: { name: "asc" },
@@ -96,6 +100,14 @@ export async function getPosCatalog(actor: CurrentUser) {
       imageUrl: p.imageUrl,
       qty: (p.stockBalances[0]?.qty ?? new Prisma.Decimal(0)).toFixed(3),
       barcodes: p.barcodes.map((b) => b.code),
+      // Упаковки (F1b): скан штрихкода упаковки добавляет упаковку по её цене; qty — базовых единиц в упаковке.
+      packages: p.packages.map((k) => ({
+        id: k.id,
+        name: k.name,
+        qty: k.qty.toFixed(3),
+        salePrice: k.salePrice.toFixed(2),
+        barcodes: k.barcodes.map((b) => b.code),
+      })),
     })),
   };
 }

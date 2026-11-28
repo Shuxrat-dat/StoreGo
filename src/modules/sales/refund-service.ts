@@ -11,14 +11,19 @@ import { applyRefundLoyalty } from "@/modules/loyalty/service";
 import { tryEnqueueEvent, type EventPayload } from "@/modules/notifications/events";
 import { requireOpenShift } from "@/modules/shifts/service";
 import { createRefundSchema, refundPermissionSchema, saleIdSchema } from "./refund-schema";
-import { lineTotal } from "./service";
+import { lineTotal, unitCostOf } from "./service";
 
 const ZERO = new Prisma.Decimal(0);
 
+const ONE = new Prisma.Decimal(1);
+
 const refundInclude = {
-  items: { include: { product: { select: { name: true, unit: { select: { code: true } } } } } },
+  items: { include: { product: { select: { name: true, unit: { select: { code: true } } } }, saleItem: { select: { packageName: true } } } },
   payments: true,
 } as const;
+
+// Строка чека — упаковка (F1b): возвращается только целыми упаковками. Название остаётся, даже если упаковку удалили.
+const isPackageLine = (i: { packageName: string | null; unitQty: Prisma.Decimal }) => i.packageName !== null || !i.unitQty.equals(ONE);
 
 type RefundRow = Prisma.RefundGetPayload<{ include: typeof refundInclude }>;
 
@@ -39,6 +44,8 @@ function toRefundDto(row: RefundRow) {
       productId: i.productId,
       name: i.product.name,
       unitCode: i.product.unit.code,
+      packageName: i.saleItem.packageName,
+      unitQty: i.unitQty.toFixed(3),
       qty: i.qty.toFixed(3),
       unitPrice: i.unitPrice.toFixed(2),
       lineTotal: i.lineTotal.toFixed(2),
@@ -101,12 +108,12 @@ export async function createRefund(actor: CurrentUser, rawSaleId: string, raw: u
       const doneAmount = new Map(doneItems.map((d) => [d.saleItemId, d._sum.lineTotal ?? ZERO]));
       const itemsById = new Map(sale.items.map((i) => [i.id, i]));
 
-      const lines: { saleItemId: string; productId: string; qty: Prisma.Decimal; unitPrice: Prisma.Decimal; costAtSale: Prisma.Decimal; lineTotal: Prisma.Decimal }[] = [];
+      const lines: { saleItemId: string; productId: string; unitQty: Prisma.Decimal; qty: Prisma.Decimal; unitPrice: Prisma.Decimal; costAtSale: Prisma.Decimal; lineTotal: Prisma.Decimal }[] = [];
       for (const it of input.items) {
         const item = itemsById.get(it.saleItemId);
         if (!item) throw new AppError("VALIDATION_ERROR", "Sale item does not belong to the sale");
         const qty = new Prisma.Decimal(it.qty);
-        if (qty.lte(ZERO) || !isQuantityAllowed(item.product.unit.allowsFraction, it.qty)) {
+        if (qty.lte(ZERO) || !isQuantityAllowed(isPackageLine(item) ? false : item.product.unit.allowsFraction, it.qty)) {
           throw new AppError("VALIDATION_ERROR", "Quantity is not allowed for the product unit");
         }
         const remainingQty = item.qty.minus(doneQty.get(item.id) ?? ZERO);
@@ -114,7 +121,7 @@ export async function createRefund(actor: CurrentUser, rawSaleId: string, raw: u
         // Возврат остатка позиции берёт остаток суммы: сумма всех возвратов позиции равна сумме позиции ровно, без потери копеек.
         const remainingAmount = item.lineTotal.minus(doneAmount.get(item.id) ?? ZERO);
         const amount = qty.equals(remainingQty) ? remainingAmount : Prisma.Decimal.min(lineTotal(qty, item.unitPrice), remainingAmount);
-        lines.push({ saleItemId: item.id, productId: item.productId, qty, unitPrice: item.unitPrice, costAtSale: item.costAtSale, lineTotal: amount });
+        lines.push({ saleItemId: item.id, productId: item.productId, unitQty: item.unitQty, qty, unitPrice: item.unitPrice, costAtSale: item.costAtSale, lineTotal: amount });
       }
 
       const total = lines.reduce((sum, l) => sum.plus(l.lineTotal), ZERO);
@@ -167,6 +174,7 @@ export async function createRefund(actor: CurrentUser, rawSaleId: string, raw: u
           refundId: refund.id,
           saleItemId: l.saleItemId,
           productId: l.productId,
+          unitQty: l.unitQty,
           qty: l.qty,
           unitPrice: l.unitPrice,
           costAtSale: l.costAtSale,
@@ -199,8 +207,9 @@ export async function createRefund(actor: CurrentUser, rawSaleId: string, raw: u
           storeId,
           productId: l.productId,
           type: "RETURN",
-          qty: l.qty,
-          unitCost: l.costAtSale,
+          // Упаковка возвращает на склад qty × unitQty базовых единиц по себестоимости единицы (F1b).
+          qty: l.qty.mul(l.unitQty),
+          unitCost: unitCostOf(l),
           refType: "refund",
           refId: refund.id,
           createdBy: actor.id,
@@ -264,6 +273,8 @@ export async function listRefunds(actor: CurrentUser, rawSaleId: string) {
         productId: i.productId,
         name: i.product.name,
         unitCode: i.product.unit.code,
+        packageName: i.packageName,
+        unitQty: i.unitQty.toFixed(3),
         qty: i.qty.toFixed(3),
         refundedQty: done.toFixed(3),
         remainingQty: i.qty.minus(done).toFixed(3),

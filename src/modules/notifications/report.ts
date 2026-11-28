@@ -107,7 +107,7 @@ export async function buildSnapshot(
     FROM refund_payments p JOIN refunds r ON r.id = p.refund_id WHERE ${refundWhere} GROUP BY p.method`;
 
   const soldItems = await tx.$queryRaw<{ pid: string; name: string; unit_code: string; qty: Prisma.Decimal; amount: Prisma.Decimal }[]>`
-    SELECT si.product_id AS pid, p.name, un.code AS unit_code, sum(si.qty) AS qty, sum(si.line_total) AS amount
+    SELECT si.product_id AS pid, p.name, un.code AS unit_code, sum(si.qty * si.unit_qty) AS qty, sum(si.line_total) AS amount
     FROM sale_items si
     JOIN sales s ON s.id = si.sale_id
     JOIN products p ON p.id = si.product_id
@@ -115,7 +115,7 @@ export async function buildSnapshot(
     WHERE ${saleWhere}
     GROUP BY si.product_id, p.name, un.code`;
   const returnedItems = await tx.$queryRaw<{ pid: string; qty: Prisma.Decimal; amount: Prisma.Decimal }[]>`
-    SELECT ri.product_id AS pid, sum(ri.qty) AS qty, sum(ri.line_total) AS amount
+    SELECT ri.product_id AS pid, sum(ri.qty * ri.unit_qty) AS qty, sum(ri.line_total) AS amount
     FROM refund_items ri JOIN refunds r ON r.id = ri.refund_id WHERE ${refundWhere} GROUP BY ri.product_id`;
   const cashierSales = await tx.$queryRaw<{ uid: string; name: string; cnt: bigint; total: Prisma.Decimal }[]>`
     SELECT s.created_by AS uid, u.full_name AS name, count(*) AS cnt, sum(s.total) AS total

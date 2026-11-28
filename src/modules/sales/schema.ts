@@ -10,6 +10,8 @@ export const createSaleSchema = z.object({
     .array(
       z.object({
         productId: z.uuid(),
+        // Упаковка товара (F1b): qty — число упаковок, unitPrice — цена упаковки. Нет — продаётся базовая единица.
+        packageId: z.uuid().nullish(),
         qty: quantitySchema,
         // Цена, которую видел кассир; сервер сверяет её с текущей ценой товара.
         unitPrice: moneySchema,

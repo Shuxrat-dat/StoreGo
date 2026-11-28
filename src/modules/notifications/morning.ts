@@ -24,7 +24,7 @@ const ZERO = D(0);
 // в топ не попадает: его прибыль была бы завышена.
 async function loadTopProfit(tx: TenantTx, storeId: string, reportDate: string): Promise<NonNullable<DailyReportSnapshot["topProfit"]>> {
   const sold = await tx.$queryRaw<{ pid: string; name: string; unit_code: string; qty: Prisma.Decimal; profit: Prisma.Decimal; unknown: boolean }[]>`
-    SELECT si.product_id AS pid, p.name, un.code AS unit_code, sum(si.qty) AS qty,
+    SELECT si.product_id AS pid, p.name, un.code AS unit_code, sum(si.qty * si.unit_qty) AS qty,
            sum(si.line_total - si.qty * si.cost_at_sale) AS profit, bool_or(si.cost_at_sale <= 0) AS unknown
     FROM sale_items si
     JOIN sales s ON s.id = si.sale_id
@@ -33,7 +33,7 @@ async function loadTopProfit(tx: TenantTx, storeId: string, reportDate: string):
     WHERE s.store_id = ${storeId}::uuid AND (s.created_at AT TIME ZONE 'Asia/Tashkent')::date = ${reportDate}::date
     GROUP BY si.product_id, p.name, un.code`;
   const back = await tx.$queryRaw<{ pid: string; qty: Prisma.Decimal; profit: Prisma.Decimal; unknown: boolean }[]>`
-    SELECT ri.product_id AS pid, sum(ri.qty) AS qty,
+    SELECT ri.product_id AS pid, sum(ri.qty * ri.unit_qty) AS qty,
            sum(ri.line_total - ri.qty * ri.cost_at_sale) AS profit, bool_or(ri.cost_at_sale <= 0) AS unknown
     FROM refund_items ri
     JOIN refunds r ON r.id = ri.refund_id

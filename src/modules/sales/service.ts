@@ -13,6 +13,23 @@ import { assertTenantFeature } from "@/modules/tenants/service";
 import { createSaleSchema, listSalesSchema, saleIdSchema } from "./schema";
 
 const ZERO = new Prisma.Decimal(0);
+const ONE = new Prisma.Decimal(1);
+
+type SaleLine = {
+  productId: string;
+  packageId: string | null;
+  packageName: string | null;
+  unitQty: Prisma.Decimal;
+  qty: Prisma.Decimal;
+  unitPrice: Prisma.Decimal;
+  costAtSale: Prisma.Decimal;
+  lineTotal: Prisma.Decimal;
+};
+
+// Себестоимость базовой единицы для движения склада: costAtSale строки — за упаковку (F1b).
+export function unitCostOf(line: { costAtSale: Prisma.Decimal; unitQty: Prisma.Decimal }): Prisma.Decimal {
+  return line.unitQty.equals(ONE) ? line.costAtSale : line.costAtSale.div(line.unitQty).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+}
 
 // Сумма строки округляется до целого сума (Q9, по умолчанию): весовой товар 0,333 кг × 8 500 = 2 830,5 → 2 831.
 export function lineTotal(qty: Prisma.Decimal, unitPrice: Prisma.Decimal): Prisma.Decimal {
@@ -43,6 +60,10 @@ function toReceipt(row: SaleRow, loyalty: SaleLoyalty | null = null) {
       productId: i.productId,
       name: i.product.name,
       unitCode: i.product.unit.code,
+      // Упаковка (F1b): qty и unitPrice — за упаковку, в ней unitQty базовых единиц. У штуки packageId = null.
+      packageId: i.packageId,
+      packageName: i.packageName,
+      unitQty: i.unitQty.toFixed(3),
       qty: i.qty.toFixed(3),
       unitPrice: i.unitPrice.toFixed(2),
       lineTotal: i.lineTotal.toFixed(2),
@@ -97,7 +118,7 @@ export async function createSale(actor: CurrentUser, raw: unknown) {
         }
       }
 
-      const lines: { productId: string; qty: Prisma.Decimal; unitPrice: Prisma.Decimal; costAtSale: Prisma.Decimal; lineTotal: Prisma.Decimal }[] = [];
+      const lines: SaleLine[] = [];
       for (const item of input.items) {
         const product = await tx.product.findUnique({
           where: { id: item.productId },
@@ -105,24 +126,34 @@ export async function createSale(actor: CurrentUser, raw: unknown) {
         });
         if (!product) throw new AppError("NOT_FOUND", "Product not found");
         if (!product.isActive) throw new AppError("VALIDATION_ERROR", "Product is inactive");
+        // Упаковка (F1b, D89): продаётся целыми упаковками по своей цене; себестоимость — средняя за единицу × количество в упаковке.
+        const pkg = item.packageId
+          ? await tx.productPackage.findFirst({ where: { id: item.packageId, productId: product.id }, select: { id: true, name: true, qty: true, salePrice: true } })
+          : null;
+        if (item.packageId && !pkg) throw new AppError("NOT_FOUND", "Package not found");
+        const price = pkg ? pkg.salePrice : product.salePrice;
+        const unitQty = pkg ? pkg.qty : ONE;
         // Цена 0 значит «цена не указана» (товар из готовой базы, B4): не продаётся, пока владелец не задаст цену.
-        if (product.salePrice.lte(ZERO)) {
+        if (price.lte(ZERO)) {
           throw new AppError("VALIDATION_ERROR", "Product has no price", { reason: "PRICE_NOT_SET", productId: product.id });
         }
         const qty = new Prisma.Decimal(item.qty);
-        if (qty.lte(ZERO) || !isQuantityAllowed(product.unit.allowsFraction, item.qty)) {
+        if (qty.lte(ZERO) || !isQuantityAllowed(pkg ? false : product.unit.allowsFraction, item.qty)) {
           throw new AppError("VALIDATION_ERROR", "Quantity is not allowed for the product unit");
         }
         // Цену задаёт сервер: если цена изменилась, касса должна обновить каталог.
-        if (!product.salePrice.equals(new Prisma.Decimal(item.unitPrice))) {
+        if (!price.equals(new Prisma.Decimal(item.unitPrice))) {
           throw new AppError("VALIDATION_ERROR", "Price has changed");
         }
         lines.push({
           productId: product.id,
+          packageId: pkg?.id ?? null,
+          packageName: pkg?.name ?? null,
+          unitQty,
           qty,
-          unitPrice: product.salePrice,
-          costAtSale: product.avgCost,
-          lineTotal: lineTotal(qty, product.salePrice),
+          unitPrice: price,
+          costAtSale: product.avgCost.mul(unitQty).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP),
+          lineTotal: lineTotal(qty, price),
         });
       }
 
@@ -158,6 +189,9 @@ export async function createSale(actor: CurrentUser, raw: unknown) {
           tenantId: actor.tenantId,
           saleId: sale.id,
           productId: l.productId,
+          packageId: l.packageId,
+          packageName: l.packageName,
+          unitQty: l.unitQty,
           qty: l.qty,
           unitPrice: l.unitPrice,
           costAtSale: l.costAtSale,
@@ -176,8 +210,9 @@ export async function createSale(actor: CurrentUser, raw: unknown) {
           storeId,
           productId: l.productId,
           type: "SALE",
-          qty: l.qty.negated(),
-          unitCost: l.costAtSale,
+          // Склад ведётся в базовых единицах: упаковка списывает qty × unitQty по себестоимости единицы.
+          qty: l.qty.mul(l.unitQty).negated(),
+          unitCost: unitCostOf(l),
           refType: "sale",
           refId: sale.id,
           createdBy: actor.id,
@@ -190,7 +225,7 @@ export async function createSale(actor: CurrentUser, raw: unknown) {
         select: { productId: true },
       });
       const sold = new Map<string, Prisma.Decimal>();
-      for (const l of lines) sold.set(l.productId, (sold.get(l.productId) ?? ZERO).plus(l.qty));
+      for (const l of lines) sold.set(l.productId, (sold.get(l.productId) ?? ZERO).plus(l.qty.mul(l.unitQty)));
       pending.push(...(await detectLowStock(tx, storeId, sold)));
       await recordAudit(tx, actor, {
         action: "sale.create",
