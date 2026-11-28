@@ -106,11 +106,19 @@ export async function createPurchase(actor: CurrentUser, raw: unknown) {
     }
 
     const totalText = total.toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP).toFixed(2);
+    // Приход в долг (H4, D95): неоплаченная часть не больше суммы прихода, нужен поставщик; срок — только при долге.
+    const debt = new Prisma.Decimal(input.debtAmount ?? "0");
+    if (debt.gt(ZERO)) {
+      if (!input.supplierId) throw new AppError("VALIDATION_ERROR", "Debt needs a supplier", { reason: "PURCHASE_DEBT_NO_SUPPLIER" });
+      if (debt.gt(new Prisma.Decimal(totalText))) throw new AppError("VALIDATION_ERROR", "Debt exceeds the purchase total", { reason: "PURCHASE_DEBT_TOO_BIG" });
+    }
+    const dueDate = debt.gt(ZERO) && input.dueDate ? new Date(`${input.dueDate}T00:00:00Z`) : null;
+    if (debt.gt(ZERO)) await tx.purchase.update({ where: { id: purchase.id }, data: { debtAmount: debt, dueDate } });
     await recordAudit(tx, actor, {
       action: "purchase.create",
       entity: "purchase",
       entityId: purchase.id,
-      details: { number: purchase.number, itemsCount: input.items.length, total: totalText },
+      details: { number: purchase.number, itemsCount: input.items.length, total: totalText, ...(debt.gt(ZERO) ? { debt: debt.toFixed(2) } : {}) },
     });
     return {
       id: purchase.id,
@@ -119,6 +127,8 @@ export async function createPurchase(actor: CurrentUser, raw: unknown) {
       supplierId: purchase.supplierId,
       itemsCount: input.items.length,
       total: totalText,
+      debtAmount: debt.toFixed(2),
+      dueDate: dueDate ? dueDate.toISOString().slice(0, 10) : null,
     };
   });
 }
@@ -147,6 +157,8 @@ export async function listPurchases(actor: CurrentUser) {
         .reduce((sum, i) => sum.plus(i.qty.mul(i.unitCost)), ZERO)
         .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
         .toFixed(2),
+      debtAmount: p.debtAmount.toFixed(2),
+      dueDate: p.dueDate ? p.dueDate.toISOString().slice(0, 10) : null,
     })),
   };
 }

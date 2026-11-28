@@ -3,7 +3,7 @@ import { AppError } from "@/lib/errors";
 import { assertCan } from "@/lib/permissions";
 import { withTenant, type TenantTx } from "@/lib/tenant-context";
 import type { CurrentUser } from "@/modules/auth/service";
-import { cashDebtPaymentsTotal, cashRefundsTotal, cashSalesTotal, findOpenShiftOfUser, findRegister, findShift, listRegisters, openShiftsOfStore, shiftSelect } from "./queries";
+import { cashDebtPaymentsTotal, cashRefundsTotal, cashSalesTotal, cashSupplierPaymentsTotal, findOpenShiftOfUser, findRegister, findShift, listRegisters, openShiftsOfStore, shiftSelect } from "./queries";
 import { recordAudit } from "@/modules/audit/service";
 import { tryEnqueueDailyReport } from "@/modules/notifications/enqueue";
 import { tryEnqueueEvent } from "@/modules/notifications/events";
@@ -118,7 +118,7 @@ export async function openShift(actor: CurrentUser, raw: unknown) {
   }
 }
 
-// Закрытие: ожидаемая сумма = открытие + наличные продажи − наличные возвраты + наличные погашения долга смены;
+// Закрытие: ожидаемая сумма = открытие + наличные продажи − наличные возвраты + наличные погашения долга − оплаты поставщикам из кассы;
 // расхождение показывается в ответе.
 export async function closeShift(actor: CurrentUser, rawId: string, raw: unknown) {
   assertCan(actor, "shift.manage");
@@ -136,7 +136,8 @@ export async function closeShift(actor: CurrentUser, rawId: string, raw: unknown
     const expected = shift.openingCash
       .plus(await cashSalesTotal(tx, shift.id))
       .minus(await cashRefundsTotal(tx, shift.id))
-      .plus(await cashDebtPaymentsTotal(tx, shift.id));
+      .plus(await cashDebtPaymentsTotal(tx, shift.id))
+      .minus(await cashSupplierPaymentsTotal(tx, shift.id));
     const { count } = await tx.shift.updateMany({
       where: { id, closedAt: null },
       data: { closedAt: new Date(), expectedCash: expected, countedCash: input.countedCash },

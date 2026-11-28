@@ -58,6 +58,7 @@ model Tenant {
   stocktakes             Stocktake[]
   stocktakeItems         StocktakeItem[]
   writeOffs              WriteOff[]
+  supplierPayments       SupplierPayment[]
   coinBoosters           CoinBooster[]
   coinBoosterProducts    CoinBoosterProduct[]
   deviceSettings         DeviceSetting[]
@@ -83,6 +84,7 @@ model Store {
   stockBalances  StockBalance[]
   stocktakes     Stocktake[]
   writeOffs      WriteOff[]
+  supplierPayments SupplierPayment[]
   sales          Sale[]
   dailyReports DailyReport[]
   refunds Refund[]
@@ -323,6 +325,7 @@ model Shift {
 
   refunds  Refund[]
   debtPayments DebtPayment[]
+  supplierPayments SupplierPayment[]
   @@unique([id, tenantId])
   @@index([tenantId, openedAt])
   @@map("shifts")
@@ -351,6 +354,7 @@ model Supplier {
 
   tenant    Tenant     @relation(fields: [tenantId], references: [id])
   purchases Purchase[]
+  payments  SupplierPayment[]
 
   @@unique([id, tenantId])
   @@index([tenantId])
@@ -367,6 +371,9 @@ model Purchase {
   date       DateTime @db.Date
   createdBy  String   @map("created_by") @db.Uuid
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  // Долг поставщику (H4, D95): неоплаченная часть прихода и срок оплаты (только при долге и с поставщиком).
+  debtAmount Decimal  @default(0) @map("debt_amount") @db.Decimal(14, 2)
+  dueDate    DateTime? @map("due_date") @db.Date
 
   tenant   Tenant         @relation(fields: [tenantId], references: [id])
   store    Store          @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Restrict)
@@ -1107,4 +1114,30 @@ model WriteOff {
   @@unique([tenantId, clientUuid])
   @@index([storeId, createdAt])
   @@map("write_offs")
+}
+
+// Оплата поставщику (H4, D95): из кассы (CASH_REGISTER, нужна открытая смена — наличные смены уменьшаются) или не из кассы
+// (OUTSIDE). Гасит сначала самые старые приходы в долг. Не правится и не удаляется.
+model SupplierPayment {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  storeId    String   @map("store_id") @db.Uuid
+  supplierId String   @map("supplier_id") @db.Uuid
+  clientUuid String   @map("client_uuid") @db.Uuid
+  amount     Decimal  @db.Decimal(14, 2)
+  source     String
+  shiftId    String?  @map("shift_id") @db.Uuid
+  note       String?
+  createdBy  String   @map("created_by") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  tenant   Tenant   @relation(fields: [tenantId], references: [id])
+  store    Store    @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  supplier Supplier @relation(fields: [supplierId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  shift    Shift?   @relation(fields: [shiftId, tenantId], references: [id, tenantId], onDelete: Restrict)
+
+  @@unique([tenantId, clientUuid])
+  @@index([supplierId, createdAt])
+  @@index([shiftId])
+  @@map("supplier_payments")
 }

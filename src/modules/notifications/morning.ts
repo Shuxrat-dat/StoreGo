@@ -7,7 +7,8 @@ import { can, type Role } from "@/lib/permissions";
 import type { TenantTx } from "@/lib/tenant-context";
 import { loadForecast, type Forecast } from "@/modules/inventory/forecast";
 import { formatQty } from "./digest";
-import { buildSnapshot, displayDate, tashkentTime, TOP_LIMIT, type DailyReportSnapshot, type DormantInfo } from "./report";
+import { suppliersDueOn } from "@/modules/purchasing/supplier-debt";
+import { buildSnapshot, displayDate, tashkentDate, tashkentTime, TOP_LIMIT, type DailyReportSnapshot, type DormantInfo } from "./report";
 import { renderBuyList } from "./stock-text";
 
 // Утренние сообщения (09:00 по Ташкенту): сводка за вчера (вид MORNING) и закупка (вид MORNING_BUY).
@@ -77,6 +78,12 @@ async function loadDormant(tx: TenantTx, storeId: string, reportDate: string): P
   };
 }
 
+// Поставщики, которым платить сегодня (по сроку прихода), и просроченные (H4). Пусто — поле не добавляется.
+async function supplierDueBlock(tx: TenantTx, storeId: string, today: string): Promise<Pick<DailyReportSnapshot, "supplierDue">> {
+  const due = await suppliersDueOn(tx, storeId, today);
+  return due.length > 0 ? { supplierDue: due } : {};
+}
+
 // Снимок вчерашнего дня плюс выручка и число чеков того же дня недели неделей раньше (prevDate), топ по прибыли и «лежачие» товары.
 export async function buildMorningSnapshot(
   tx: TenantTx,
@@ -90,6 +97,7 @@ export async function buildMorningSnapshot(
     prevWeek: { date: prevDate, salesCount: prev.salesCount, revenue: prev.revenue },
     topProfit: await loadTopProfit(tx, storeId, reportDate),
     dormant: await loadDormant(tx, storeId, reportDate),
+    ...(await supplierDueBlock(tx, storeId, tashkentDate(now ?? new Date()))),
   };
 }
 
@@ -100,7 +108,8 @@ export function renderMorningForRole(args: { snapshot: DailyReportSnapshot; role
   const { snapshot: s, role, locale } = args;
   const actor = { id: "report", role };
   if (!can(actor, "revenue.view")) return null;
-  if (s.salesCount === 0 && !s.refundsCount) return null;
+  // Пустой день без продаж не присылается, если только не нужно напомнить об оплате поставщикам (H4).
+  if (s.salesCount === 0 && !s.refundsCount && !s.supplierDue?.length) return null;
 
   const t = (key: NotifyKey, vars?: Record<string, string | number>) => notifyTranslate(locale, key, vars);
   const money = (v: string) => formatMoney(v, t("report.currency"));
@@ -150,6 +159,13 @@ export function renderMorningForRole(args: { snapshot: DailyReportSnapshot; role
           ? t("morning.dormant.frozenPartial", { amount: money(dormant.frozen), count: dormant.frozenUnknown })
           : t("morning.dormant.frozen", { amount: money(dormant.frozen) }),
       );
+    }
+  }
+  // Оплатить поставщикам (H4): владельцу и администратору — у них есть право suppliers.pay.
+  if (s.supplierDue?.length && can(actor, "suppliers.pay")) {
+    lines.push(t("morning.suppliers.title"));
+    for (const d of s.supplierDue) {
+      lines.push(t(d.overdue ? "morning.suppliers.overdue" : "morning.suppliers.today", { name: d.name, amount: money(d.amount), date: displayDate(d.dueDate) }));
     }
   }
   return lines.join("\n");

@@ -17,6 +17,12 @@ export const createPurchaseSchema = z.object({
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/, "Date must be YYYY-MM-DD")
     .optional(),
+  // Долг поставщику (H4): неоплаченная часть прихода (0 — оплачен сразу) и срок оплаты YYYY-MM-DD.
+  debtAmount: moneySchema.optional(),
+  dueDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Date must be YYYY-MM-DD")
+    .nullish(),
   items: z
     .array(
       z.object({

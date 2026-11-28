@@ -18,6 +18,7 @@ export const AUDIT_ACTIONS = [
   "stocktake.post",
   "stocktake.cancel",
   "stock.write_off",
+  "supplier.payment",
   "receipt.copy",
 ] as const;
 

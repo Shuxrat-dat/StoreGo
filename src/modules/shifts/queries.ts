@@ -47,6 +47,12 @@ export async function cashDebtPaymentsTotal(tx: TenantTx, shiftId: string): Prom
   return agg._sum.amount ?? new Prisma.Decimal(0);
 }
 
+// Оплаты поставщикам из кассы в этой смене (H4): уменьшают ожидаемую сумму.
+export async function cashSupplierPaymentsTotal(tx: TenantTx, shiftId: string): Promise<Prisma.Decimal> {
+  const agg = await tx.supplierPayment.aggregate({ where: { source: "CASH_REGISTER", shiftId }, _sum: { amount: true } });
+  return agg._sum.amount ?? new Prisma.Decimal(0);
+}
+
 // Наличные возвраты, оформленные в этой смене: уменьшают ожидаемую сумму (возврат на карту кассу не меняет).
 export async function cashRefundsTotal(tx: TenantTx, shiftId: string): Promise<Prisma.Decimal> {
   const agg = await tx.refundPayment.aggregate({ where: { method: "CASH", refund: { shiftId } }, _sum: { amount: true } });

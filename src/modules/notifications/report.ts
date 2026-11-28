@@ -66,6 +66,8 @@ export type DailyReportSnapshot = {
   // Утренняя сводка: топ-5 товаров по прибыли за день (без товаров с неизвестной себестоимостью) и товары без движения 30+ дней.
   topProfit?: { productId: string; name: string; unitCode: string; qty: string; profit: string }[];
   dormant?: DormantInfo;
+  // Утренняя сводка (H4, D95): кому из поставщиков платить сегодня и кто просрочен. Нет поля — платить некому.
+  supplierDue?: { supplierId: string; name: string; amount: string; dueDate: string; overdue: boolean }[];
   lowStock: LowStockItem[];
 };
 
