@@ -87,6 +87,13 @@ export async function listStocktakes(actor: CurrentUser) {
   });
 }
 
+// Категории для выбора охвата ревизии: кладовщику каталог (catalog.edit) не доступен, а выбрать категорию нужно.
+export async function listStocktakeCategories(actor: CurrentUser) {
+  assertCan(actor, "stock.manage");
+  const rows = await withTenant(actor.tenantId, (tx) => tx.category.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } }));
+  return { items: rows };
+}
+
 // Новая ревизия: весь магазин или категория. Если открытая уже есть — 409 STOCKTAKE_OPEN с её id.
 export async function createStocktake(actor: CurrentUser, raw: unknown) {
   assertCan(actor, "stock.manage");

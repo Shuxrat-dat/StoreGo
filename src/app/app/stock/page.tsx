@@ -1,15 +1,18 @@
-import { CheckCircle2, ClipboardList, Warehouse } from "lucide-react";
+import { CheckCircle2, ClipboardCheck, ClipboardList, Warehouse } from "lucide-react";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { PurchaseForm } from "@/components/stock/purchase-form";
 import { Badge, Card, EmptyState, PageBody, PageHeader } from "@/components/ui/page";
 import { formatMoney } from "@/lib/format";
 import { getT } from "@/lib/i18n/server";
 import { getStockAlertT } from "@/lib/i18n/stockalert-server";
+import { getStocktakeT } from "@/lib/i18n/stocktake-server";
 import { can } from "@/lib/permissions";
 import { getSessionUser } from "@/lib/session";
 import { getCategories, getUnits } from "@/modules/catalog/service";
 import { formatLowStockDigest } from "@/modules/notifications/digest";
 import { listLowStock, listStock } from "@/modules/inventory/service";
+import { listStocktakes } from "@/modules/inventory/stocktake-service";
 import { getSuppliers, listPurchases } from "@/modules/purchasing/service";
 
 // "20.000" → "20", "1.500" → "1,5" (количество из API всегда с тремя знаками).
@@ -23,16 +26,19 @@ export default async function StockPage() {
   if (!can(user, "stock.manage")) redirect("/app");
   const { t, unit, locale } = await getT();
   const { t: ta } = await getStockAlertT();
+  const { t: ts } = await getStocktakeT();
   // Создавать товары из прихода могут только те, у кого есть catalog.edit (владелец, администратор).
   const canCreate = can(user, "catalog.edit");
-  const [stock, low, suppliers, purchases, units, categories] = await Promise.all([
+  const [stock, low, suppliers, purchases, units, categories, stocktakes] = await Promise.all([
     listStock(user, {}),
     listLowStock(user),
     getSuppliers(user),
     listPurchases(user),
     canCreate ? getUnits(user) : Promise.resolve(null),
     canCreate ? getCategories(user) : Promise.resolve([]),
+    listStocktakes(user),
   ]);
+  const openStocktake = stocktakes.items.find((s) => s.status === "DRAFT");
   const suffix = t("money.suffix");
   const today = new Intl.DateTimeFormat("ru-RU", { timeZone: "Asia/Tashkent", day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date());
   const digest = formatLowStockDigest({ locale, storeName: user.storeName ?? "", date: today, items: low.items });
@@ -40,6 +46,20 @@ export default async function StockPage() {
   return (
     <PageBody>
       <PageHeader title={t("stock.title")} />
+
+      <Link
+        href={openStocktake ? `/app/stock/stocktakes/${openStocktake.id}` : "/app/stock/stocktakes"}
+        className="flex items-center justify-between gap-3 rounded-2xl border border-pos-line bg-white p-4 shadow-pos-card transition hover:border-pos-primary/40"
+      >
+        <span className="flex items-center gap-2">
+          <ClipboardCheck className="size-5 text-pos-primary" aria-hidden />
+          <span>
+            <span className="block font-semibold">{ts("link.title")}</span>
+            <span className="block text-sm text-pos-muted">{ts("link.hint")}</span>
+          </span>
+        </span>
+        {openStocktake && <span className="text-sm font-semibold text-pos-primary">{ts("link.open", { number: openStocktake.number })}</span>}
+      </Link>
 
       <Card title={t("stock.purchase.title")}>
         <PurchaseForm
