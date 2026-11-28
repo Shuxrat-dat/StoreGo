@@ -8,6 +8,8 @@ import { Button } from "@/components/ui/button";
 import { MoneyInput } from "@/components/ui/money-input";
 import { useT } from "@/lib/i18n/client";
 import { quickaddTranslate, type QuickAddKey } from "@/lib/i18n/quickadd-messages";
+import { supplierTranslate, type SupplierKey } from "@/lib/i18n/supplier-messages";
+import { formatMoney } from "@/lib/format";
 import { QuickProductDialog } from "./quick-product-dialog";
 import { addScanned, isDigitBarcode, isPossibleBarcode, matchByName, type PurchaseRow, type ScanProduct } from "./scan-flow";
 
@@ -37,7 +39,11 @@ export function PurchaseForm({
   const router = useRouter();
   const { t, unit, locale } = useT();
   const tq = (key: QuickAddKey, vars?: Record<string, string | number>) => quickaddTranslate(locale, key, vars);
+  const ts = (key: SupplierKey, vars?: Record<string, string | number>) => supplierTranslate(locale, key, vars);
   const [supplierId, setSupplierId] = useState("");
+  // Приход в долг (H4): неоплаченная часть и срок оплаты.
+  const [debt, setDebt] = useState("");
+  const [dueDate, setDueDate] = useState("");
   const [known, setKnown] = useState<ScanProduct[]>(products);
   const [rows, setRows] = useState<PurchaseRow[]>([]);
   const [scan, setScan] = useState("");
@@ -102,9 +108,18 @@ export function PurchaseForm({
     notFound(raw, "", raw);
   }
 
+  // Сумма прихода для подсказки и кнопки «Весь приход в долг» (сервер считает её заново).
+  const purchaseTotal = rows.reduce((sum, r) => {
+    const q = Number(normalize(r.qty));
+    const c = Number(normalize(r.unitCost));
+    return Number.isFinite(q) && Number.isFinite(c) ? sum + Math.round(q * c * 100) : sum;
+  }, 0);
+  const totalText = `${Math.floor(purchaseTotal / 100)}.${String(purchaseTotal % 100).padStart(2, "0")}`;
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     const items = rows.map((r) => ({ productId: r.productId, qty: normalize(r.qty), unitCost: normalize(r.unitCost) }));
+    const debtAmount = normalize(debt.replace(/\s/g, ""));
     if (items.length === 0 || items.some((i) => !i.productId || !i.qty || !i.unitCost)) {
       setMessage({ ok: false, text: t("stock.purchase.errorRows") });
       return;
@@ -114,18 +129,23 @@ export function PurchaseForm({
     const res = await fetch("/api/v1/purchases", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ supplierId: supplierId || null, items }),
+      body: JSON.stringify({ supplierId: supplierId || null, items, ...(debtAmount ? { debtAmount, dueDate: dueDate || null } : {}) }),
     }).catch(() => null);
     setPending(false);
     if (res?.ok) {
-      const { number } = await res.json();
+      const { number, debtAmount: owed } = await res.json();
       setRows([]);
-      setMessage({ ok: true, text: t("stock.purchase.done", { number }) });
+      setDebt("");
+      setDueDate("");
+      setMessage({ ok: true, text: owed && Number(owed) > 0 ? ts("purchase.done", { number, debt: formatMoney(owed, t("money.suffix")) }) : t("stock.purchase.done", { number }) });
       router.refresh();
       focus(SCAN_ID);
       return;
     }
-    const code = res ? (await res.json().catch(() => null))?.error?.code : undefined;
+    const err = res ? (await res.json().catch(() => null))?.error : undefined;
+    const code = err?.code;
+    if (err?.details?.reason === "PURCHASE_DEBT_TOO_BIG") return setMessage({ ok: false, text: ts("purchase.err.tooBig") });
+    if (err?.details?.reason === "PURCHASE_DEBT_NO_SUPPLIER") return setMessage({ ok: false, text: ts("purchase.err.noSupplier") });
     setMessage({
       ok: false,
       text: t(!res ? "error.network" : code === "VALIDATION_ERROR" ? "error.validation" : code === "FORBIDDEN" ? "error.forbidden" : "error.unknown"),
@@ -264,6 +284,26 @@ export function PurchaseForm({
               </div>
             );
           })
+        )}
+
+        {supplierId && rows.length > 0 && (
+          <div className="flex flex-col gap-2 rounded-lg border border-pos-line p-3">
+            <p className="text-sm text-pos-muted">{ts("purchase.total", { sum: formatMoney(totalText, t("money.suffix")) })}</p>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_auto_180px] sm:items-end">
+              <label className="flex flex-col gap-1 text-sm font-medium">
+                {ts("purchase.debt")}
+                <MoneyInput bare value={debt} onValueChange={setDebt} disabled={pending} className={inputCls} />
+              </label>
+              <Button type="button" variant="outline" size="lg" className="h-12" disabled={pending} onClick={() => setDebt(totalText.replace(/\.00$/, ""))}>
+                {ts("purchase.debtAll")}
+              </Button>
+              <label className="flex flex-col gap-1 text-sm font-medium">
+                {ts("purchase.dueDate")}
+                <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} disabled={pending || !debt.trim()} className={inputCls} />
+              </label>
+            </div>
+            <p className="text-xs text-pos-muted">{ts("purchase.debtHint")}</p>
+          </div>
         )}
 
         <div className="flex flex-wrap gap-2">

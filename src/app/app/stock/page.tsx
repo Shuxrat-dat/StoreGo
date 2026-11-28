@@ -17,6 +17,8 @@ import { formatLowStockDigest } from "@/modules/notifications/digest";
 import { listLowStock, listStock } from "@/modules/inventory/service";
 import { listStocktakes } from "@/modules/inventory/stocktake-service";
 import { listWriteOffs } from "@/modules/inventory/writeoff-service";
+import { listSupplierDebts } from "@/modules/purchasing/supplier-debt-service";
+import { supplierTranslate, type SupplierKey } from "@/lib/i18n/supplier-messages";
 import { getSuppliers, listPurchases } from "@/modules/purchasing/service";
 
 // "20.000" → "20", "1.500" → "1,5" (количество из API всегда с тремя знаками).
@@ -45,6 +47,9 @@ export default async function StockPage() {
     listWriteOffs(user),
   ]);
   const openStocktake = stocktakes.items.find((s) => s.status === "DRAFT");
+  // Долг поставщикам (H4): ссылка видна только владельцу и администратору.
+  const supplierDebts = can(user, "suppliers.pay") ? await listSupplierDebts(user) : null;
+  const tsup = (key: SupplierKey, vars?: Record<string, string | number>) => supplierTranslate(locale, key, vars);
   const suffix = t("money.suffix");
   const today = new Intl.DateTimeFormat("ru-RU", { timeZone: "Asia/Tashkent", day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date());
   const digest = formatLowStockDigest({ locale, storeName: user.storeName ?? "", date: today, items: low.items });
@@ -52,6 +57,24 @@ export default async function StockPage() {
   return (
     <PageBody>
       <PageHeader title={t("stock.title")} />
+
+      {supplierDebts && (
+        <Link
+          href="/app/stock/suppliers"
+          className="flex items-center justify-between gap-3 rounded-2xl border border-pos-line bg-white p-4 shadow-pos-card transition hover:border-pos-primary/40"
+        >
+          <span>
+            <span className="block font-semibold">{tsup("link.title")}</span>
+            <span className="block text-sm text-pos-muted">{tsup("link.hint")}</span>
+          </span>
+          {Number(supplierDebts.totalDebt) > 0 && (
+            <span className="text-right text-sm font-semibold text-pos-danger">
+              {tsup("link.summary", { sum: formatMoney(supplierDebts.totalDebt, suffix) })}
+              {supplierDebts.items.some((i) => i.overdue) && <span className="block text-xs">{tsup("link.overdue", { count: supplierDebts.items.filter((i) => i.overdue).length })}</span>}
+            </span>
+          )}
+        </Link>
+      )}
 
       <Link
         href={openStocktake ? `/app/stock/stocktakes/${openStocktake.id}` : "/app/stock/stocktakes"}
