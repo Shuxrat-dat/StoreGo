@@ -58,6 +58,8 @@ export const updateProductSchema = z
     isWeighed: z.boolean(),
     plu: pluSchema.nullable(),
     salePrice: moneySchema,
+    // true — цена штуки считается от упаковки (F1, D87); цена, заданная вручную, сбрасывает признак.
+    salePriceAuto: z.boolean(),
     minStock: quantitySchema,
     isActive: z.boolean(),
     imageUrl: imageUrl.nullable(),
@@ -66,6 +68,19 @@ export const updateProductSchema = z
   .refine((v) => Object.keys(v).length > 0, "Nothing to update");
 
 export const addBarcodeSchema = z.object({ code: barcodeCode });
+
+// Фасовка (F1, D87): «Пачка» из qty базовых единиц со своей ценой; штрихкоды упаковки — список целиком.
+const packageFields = {
+  name: z.string().trim().min(1).max(60),
+  qty: quantitySchema,
+  salePrice: moneySchema,
+  barcodes: z.array(barcodeCode).max(20),
+};
+export const createPackageSchema = z.object({ ...packageFields, barcodes: packageFields.barcodes.default([]) });
+export const updatePackageSchema = z
+  .object(packageFields)
+  .partial()
+  .refine((v) => Object.keys(v).length > 0, "Nothing to update");
 
 export const listProductsSchema = z.object({
   search: z.string().trim().max(100).optional(),

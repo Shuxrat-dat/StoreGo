@@ -24,6 +24,8 @@ GET/POST /users · PATCH /users/:id · DELETE /users/:id (деактивация
 | GET | /products?search=&barcode=&page= | все (закупочная цена скрыта для CASHIER) |
 | POST/PATCH | /products, /products/:id | OWNER, ADMIN |
 | POST | /products/:id/barcodes | OWNER, ADMIN |
+| POST, PATCH/DELETE | /products/:id/packages, /products/:id/packages/:packageId | OWNER, ADMIN — упаковки товара (F1, D88): `{name, qty, salePrice, barcodes[]}` (в PATCH любые поля, `barcodes` — список целиком); ответ — карточка товара. Ошибки 422 `details.reason`: `PACKAGE_QTY` (количество ≤ 1 или дробное у штучной единицы), `PACKAGE_WEIGHED`; 409 — штрихкод другого товара |
+| — | поля `salePriceAuto`, `packages` в карточке товара | `salePriceAuto: true` в PATCH /products/:id — цена штуки от самой маленькой упаковки (цена / количество, вверх до целого сума); ручная `salePrice` выключает расчёт. 422 `PRICE_AUTO_NO_PACKAGE`, `PRICE_AUTO_CONFLICT`. `barcodes` товара — без штрихкодов упаковок; `?barcode=` ищет только штрихкоды товара |
 | — | поле `minStock` в POST и PATCH /products | Минимальный остаток (по умолчанию `"0"` — не контролировать); для штучных единиц только целое |
 | POST | /products/import | OWNER, ADMIN — multipart CSV/XLSX; колонки: `name`, `price` (обязательные), `unit`, `barcode`, `category`, `weighed`, `min_stock` (минимальный остаток, до 3 знаков; пусто — не менять, у нового 0; для штучных только целое); ответ: `{created, updated, errors:[{row, code, message}]}` |
 | GET | /products/by-barcode/:code | все — для кассы; разбирает весовой код |

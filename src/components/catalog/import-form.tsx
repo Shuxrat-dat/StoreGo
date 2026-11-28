@@ -113,5 +113,6 @@ const ERR_KEYS: Record<string, true> = {
   "import.err.weighed_unit": true,
   "import.err.min_stock_invalid": true,
   "import.err.min_stock_unit": true,
+  "import.err.package_barcode": true,
   "import.err.save_failed": true,
 };

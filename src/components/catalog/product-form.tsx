@@ -22,6 +22,8 @@ export type ProductValues = {
   isWeighed: boolean;
   plu?: string | null;
   salePrice: string;
+  // Цена считается от упаковки (F1): без ручной правки цена в PATCH не отправляется, чтобы не выключить расчёт.
+  salePriceAuto?: boolean;
   minStock: string;
   isActive: boolean;
   barcodes: string[];
@@ -83,8 +85,9 @@ export function ProductForm({ units, categories, product, minStockLabels }: Prop
 
     setPending(true);
     const common = { name, categoryId: categoryId || null, unitId, isWeighed, plu: isWeighed && plu.trim() ? plu.trim() : null, salePrice, minStock };
+    const keepAutoPrice = product?.salePriceAuto && salePrice === product.salePrice;
     const result = product
-      ? await requestJson("PATCH", `products/${product.id}`, { ...common, isActive })
+      ? await requestJson("PATCH", `products/${product.id}`, keepAutoPrice ? { ...common, salePrice: undefined, isActive } : { ...common, isActive })
       : await requestJson("POST", "products", {
           ...common,
           barcodes: barcodesText.split("\n").map((l) => l.trim()).filter(Boolean),
@@ -211,6 +214,7 @@ export function ProductForm({ units, categories, product, minStockLabels }: Prop
         id="salePrice"
         money
         label={t("product.salePrice")}
+        hint={product?.salePriceAuto ? t("product.priceAutoHint") : undefined}
         value={salePrice}
         onChange={setSalePrice}
         error={errors.salePrice}

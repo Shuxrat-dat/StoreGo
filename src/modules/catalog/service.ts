@@ -8,6 +8,7 @@ import type { CurrentUser } from "@/modules/auth/service";
 import { LOCALES } from "@/lib/i18n/config";
 import { unitLabel } from "@/lib/i18n/messages";
 import { MAX_IMPORT_BYTES, parseRow, readRows } from "./import-parse";
+import { autoPiecePrice } from "./package-price";
 import { findCategory, findProduct, findUnit, listCategories, listUnits, productSelect } from "./queries";
 import {
   addBarcodeSchema,
@@ -29,12 +30,14 @@ type ProductRow = {
   isWeighed: boolean;
   plu: string | null;
   salePrice: Money;
+  salePriceAuto: boolean;
   minStock: Money;
   avgCost?: Money;
   isActive: boolean;
   imageUrl: string | null;
   unit: { code: string; allowsFraction: boolean };
   barcodes: { code: string }[];
+  packages: { id: string; name: string; qty: Money; salePrice: Money; barcodes: { code: string }[] }[];
 };
 
 // avgCost появляется в ответе только если он был выбран из БД (право cost.view).
@@ -49,11 +52,19 @@ function toProductDto(row: ProductRow) {
     isWeighed: row.isWeighed,
     plu: row.plu,
     salePrice: row.salePrice.toFixed(2),
+    salePriceAuto: row.salePriceAuto,
     minStock: row.minStock.toFixed(3),
     ...(row.avgCost ? { avgCost: row.avgCost.toFixed(2) } : {}),
     isActive: row.isActive,
     imageUrl: row.imageUrl,
     barcodes: row.barcodes.map((b) => b.code),
+    packages: row.packages.map((p) => ({
+      id: p.id,
+      name: p.name,
+      qty: p.qty.toFixed(3),
+      salePrice: p.salePrice.toFixed(2),
+      barcodes: p.barcodes.map((b) => b.code),
+    })),
   };
 }
 
@@ -117,7 +128,9 @@ export async function listProducts(actor: CurrentUser, raw: unknown) {
           ],
         }
       : {}),
-    ...(q.barcode ? { barcodes: { some: { code: q.barcode } } } : {}),
+    // Точный штрихкод ищут сканеры прихода и быстрого добавления: штрихкод упаковки сюда не попадает,
+    // иначе скан пачки принимал бы одну штуку (приход упаковками — F1c).
+    ...(q.barcode ? { barcodes: { some: { code: q.barcode, packageId: null } } } : {}),
     // Товары без цены (цена 0, готовая база B4).
     ...(q.noPrice ? { salePrice: { lte: 0 } } : {}),
   };
@@ -222,9 +235,32 @@ export async function updateProduct(actor: CurrentUser, rawId: unknown, raw: unk
       throw new AppError("VALIDATION_ERROR", "Unknown category");
     }
     await assertPlu(tx, input.plu !== undefined ? input.plu : existing.plu, input.isWeighed ?? existing.isWeighed, id);
+
+    // Фасовки (F1, D87): цена вручную выключает автоматическую; автоматическая считается от упаковок.
+    const { salePriceAuto, ...fields } = input;
+    const data: Prisma.ProductUpdateInput = { ...fields };
+    const packages = await tx.productPackage.findMany({ where: { productId: id }, select: { qty: true, salePrice: true } });
+    if (packages.length && (input.isWeighed ?? existing.isWeighed)) {
+      throw new AppError("VALIDATION_ERROR", "Packages are not available for weighed products", { reason: "PACKAGE_WEIGHED" });
+    }
+    if (packages.some((p) => !isQuantityAllowed(unit.allowsFraction, p.qty.toFixed(3)))) {
+      throw new AppError("VALIDATION_ERROR", "Package quantity is not allowed for the product unit", { reason: "PACKAGE_QTY" });
+    }
+    if (salePriceAuto && input.salePrice !== undefined) {
+      throw new AppError("VALIDATION_ERROR", "Set either a price or the automatic price", { reason: "PRICE_AUTO_CONFLICT" });
+    }
+    if (salePriceAuto) {
+      const price = autoPiecePrice(packages);
+      if (!price) throw new AppError("VALIDATION_ERROR", "Automatic price needs a package", { reason: "PRICE_AUTO_NO_PACKAGE" });
+      data.salePrice = price;
+      data.salePriceAuto = true;
+    } else if (salePriceAuto === false || input.salePrice !== undefined) {
+      data.salePriceAuto = false;
+    }
+
     // Адрес фото из API — только демо-файл (schema.ts); загруженное фото при этом удаляется (D65).
     if (input.imageUrl !== undefined) await tx.productImage.deleteMany({ where: { productId: id } });
-    const updated = await tx.product.update({ where: { id }, data: input, select: productSelect(includeCost) });
+    const updated = await tx.product.update({ where: { id }, data, select: productSelect(includeCost) });
     if (!existing.salePrice.equals(updated.salePrice)) {
       await recordAudit(tx, actor, {
         action: "product.price",
@@ -328,9 +364,11 @@ export async function importProducts(
           const existing = d.barcode
             ? await tx.barcode.findUnique({
                 where: { tenantId_code: { tenantId: actor.tenantId, code: d.barcode } },
-                select: { product: { select: { id: true, isWeighed: true } } },
+                select: { packageId: true, product: { select: { id: true, isWeighed: true } } },
               })
             : null;
+          // Штрихкод упаковки (F1): цена в файле — цена штуки, перезаписать ею товар по коду пачки нельзя.
+          if (existing?.packageId) throw new AppError("VALIDATION_ERROR", "package_barcode");
 
           const weighed = d.weighed ?? existing?.product.isWeighed ?? false;
           if (weighed && !unit.allowsFraction) {
@@ -375,6 +413,8 @@ export async function importProducts(
           if (newCategoryKey) categories.delete(newCategoryKey);
           if (e instanceof AppError && e.message === "weighed_unit") {
             fail("weighed_unit", "A weighed product needs a unit that allows fractions");
+          } else if (e instanceof AppError && e.message === "package_barcode") {
+            fail("package_barcode", "The barcode belongs to a package of a product");
           } else {
             console.error(e);
             fail("save_failed", "Could not save the row");

@@ -72,7 +72,8 @@ export async function getPosCatalog(actor: CurrentUser) {
         salePrice: true,
         imageUrl: true,
         unit: { select: { code: true, allowsFraction: true } },
-        barcodes: { select: { code: true } },
+        // Штрихкоды упаковок (F1) касса получит вместе с продажей упаковкой (F1b): сейчас скан пачки продал бы одну штуку.
+        barcodes: { where: { packageId: null }, select: { code: true } },
         stockBalances: { where: { storeId }, select: { qty: true } },
       },
       orderBy: { name: "asc" },

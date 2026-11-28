@@ -19,11 +19,23 @@ export function productSelect(includeCost: boolean) {
     isWeighed: true,
     plu: true,
     salePrice: true,
+    salePriceAuto: true,
     minStock: true,
     avgCost: includeCost,
     isActive: true,
     imageUrl: true,
     unit: { select: { code: true, allowsFraction: true } },
-    barcodes: { select: { code: true }, orderBy: { code: "asc" as const } },
+    // Штрихкоды самого товара (штуки); штрихкоды упаковок — в packages (F1).
+    barcodes: { where: { packageId: null }, select: { code: true }, orderBy: { code: "asc" as const } },
+    packages: {
+      select: {
+        id: true,
+        name: true,
+        qty: true,
+        salePrice: true,
+        barcodes: { select: { code: true }, orderBy: { code: "asc" as const } },
+      },
+      orderBy: [{ qty: "asc" as const }, { id: "asc" as const }],
+    },
   };
 }

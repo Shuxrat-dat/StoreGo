@@ -30,6 +30,7 @@ model Tenant {
   categories     Category[]
   products       Product[]
   barcodes       Barcode[]
+  productPackages ProductPackage[]
   registers      Register[]
   shifts         Shift[]
   suppliers      Supplier[]
@@ -195,6 +196,8 @@ model Product {
   // Код товара на весах (PLU) без ведущих нулей; уникален в организации (частичный индекс в миграции product_plu).
   plu        String?
   salePrice  Decimal  @map("sale_price") @db.Decimal(14, 2)
+  // Цена штуки считается от упаковки (F1, D87): цена самой маленькой упаковки / количество в ней, вверх до целого сума.
+  salePriceAuto Boolean @default(false) @map("sale_price_auto")
   // Средневзвешенная себестоимость; обновляется приходами (T8), через API не задаётся.
   avgCost    Decimal  @default(0) @map("avg_cost") @db.Decimal(14, 2)
   // Минимальный остаток: когда остаток не больше него, товар попадает в список «мало на складе». 0 — не контролировать.
@@ -209,6 +212,7 @@ model Product {
   category       Category?       @relation(fields: [categoryId, tenantId], references: [id, tenantId], onDelete: Restrict)
   unit           Unit            @relation(fields: [unitId, tenantId], references: [id, tenantId], onDelete: Restrict)
   barcodes       Barcode[]
+  packages       ProductPackage[]
   purchaseItems  PurchaseItem[]
   stockMovements StockMovement[]
   stockBalances  StockBalance[]
@@ -226,15 +230,40 @@ model Barcode {
   id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   tenantId  String   @map("tenant_id") @db.Uuid
   productId String   @map("product_id") @db.Uuid
+  // Штрихкод упаковки (F1): скан продаёт упаковку, а не штуку. null — штрихкод самого товара.
+  packageId String?  @map("package_id") @db.Uuid
   code      String
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  tenant  Tenant  @relation(fields: [tenantId], references: [id])
-  product Product @relation(fields: [productId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  tenant  Tenant          @relation(fields: [tenantId], references: [id])
+  product Product         @relation(fields: [productId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  package ProductPackage? @relation(fields: [packageId, productId, tenantId], references: [id, productId, tenantId], onDelete: Cascade)
 
   @@unique([tenantId, code])
   @@index([productId])
+  @@index([packageId])
   @@map("barcodes")
+}
+
+// Фасовка товара (F1, D87): упаковка из qty базовых единиц со своей ценой и штрихкодами. Остаток товара — в базовых единицах.
+model ProductPackage {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  productId String   @map("product_id") @db.Uuid
+  name      String
+  qty       Decimal  @db.Decimal(14, 3)
+  salePrice Decimal  @map("sale_price") @db.Decimal(14, 2)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id])
+  product  Product   @relation(fields: [productId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  barcodes Barcode[]
+
+  @@unique([id, tenantId])
+  @@unique([id, productId, tenantId])
+  @@index([productId])
+  @@map("product_packages")
 }
 
 // ---- Смены (T10). Правило D25: tenant_id + RLS + запросы только внутри withTenant. ----
