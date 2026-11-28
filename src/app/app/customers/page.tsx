@@ -1,4 +1,4 @@
-import { Users } from "lucide-react";
+import { HandCoins, Users } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { CustomerForm } from "@/components/customers/customer-forms";
@@ -12,6 +12,7 @@ import { getLocale } from "@/lib/i18n/server";
 import { can } from "@/lib/permissions";
 import { hasFeature } from "@/lib/plans";
 import { getSessionUser } from "@/lib/session";
+import { listDebtors } from "@/modules/customers/debt-service";
 import { listCustomers } from "@/modules/customers/service";
 import { getPlanOf } from "@/modules/tenants/service";
 
@@ -35,13 +36,25 @@ export default async function CustomersPage({ searchParams }: PageProps<"/app/cu
   const sp = await searchParams;
   const q = typeof sp.q === "string" ? sp.q : "";
   const page = Math.max(1, Number(typeof sp.page === "string" ? sp.page : 1) || 1);
-  const result = await listCustomers(user, { q, page });
+  const [result, debtors] = await Promise.all([listCustomers(user, { q, page }), listDebtors(user, { limit: 1 })]);
   const pages = Math.max(1, Math.ceil(result.total / result.limit));
   const href = (p: number) => `/app/customers?${new URLSearchParams({ ...(q ? { q } : {}), page: String(p) })}`;
 
   return (
     <PageBody width="md">
       <PageHeader title={t("title")} description={t("intro")} />
+      <Link
+        href="/app/customers/debtors"
+        className="flex items-center justify-between gap-3 rounded-2xl border border-pos-line bg-white p-4 shadow-pos-card transition hover:border-pos-primary/40"
+      >
+        <span className="flex items-center gap-2 font-semibold">
+          <HandCoins className="size-5 text-pos-danger" aria-hidden />
+          {t("debtors.link")}
+        </span>
+        <span className={`text-sm ${debtors.total > 0 ? "font-semibold text-pos-danger" : "text-pos-muted"}`}>
+          {debtors.total > 0 ? t("debtors.summary", { count: debtors.total, sum: formatMoney(debtors.totalDebt, t("currency")) }) : t("debtors.none")}
+        </span>
+      </Link>
       <Card title={t("add.title")}>
         <CustomerForm locale={locale} />
       </Card>
@@ -80,6 +93,7 @@ export default async function CustomersPage({ searchParams }: PageProps<"/app/cu
                   <span className="block text-sm text-pos-muted">{c.phone}</span>
                 </span>
                 <span className="text-sm text-pos-muted sm:text-right">
+                  {Number(c.debt) > 0 && <span className="block font-semibold text-pos-danger">{t("list.debt", { sum: formatMoney(c.debt, t("currency")) })}</span>}
                   {c.coins > 0 && <span className="block font-semibold text-pos-success">{t("list.coins", { n: c.coins.toLocaleString("ru-RU") })}</span>}
                   {c.salesCount > 0 ? (
                     <>

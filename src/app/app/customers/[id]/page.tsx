@@ -13,6 +13,7 @@ import { getLocale } from "@/lib/i18n/server";
 import { can } from "@/lib/permissions";
 import { hasFeature } from "@/lib/plans";
 import { getSessionUser } from "@/lib/session";
+import { getCustomerDebt } from "@/modules/customers/debt-service";
 import { getCustomer } from "@/modules/customers/service";
 import { getPlanOf } from "@/modules/tenants/service";
 
@@ -44,6 +45,8 @@ export default async function CustomerPage({ params }: PageProps<"/app/customers
     throw e;
   }
   const money = (v: string) => formatMoney(v, t("currency"));
+  // Насия (H1): остаток и история долга; погашение — только на кассе (наличные входят в смену).
+  const debt = await getCustomerDebt(user, customer.id);
 
   return (
     <PageBody width="md">
@@ -71,6 +74,37 @@ export default async function CustomerPage({ params }: PageProps<"/app/customers
 
       <Card title={t("card.edit")}>
         <CustomerForm locale={locale} customer={{ id: customer.id, name: customer.name, phone: customer.phone }} />
+      </Card>
+
+      <Card title={t("debt.title")}>
+        <p className="text-sm text-pos-muted">{t("debt.balance")}</p>
+        <p className={`text-2xl font-bold tabular-nums ${Number(debt.balance) > 0 ? "text-pos-danger" : ""}`}>{money(debt.balance)}</p>
+        <p className="mb-4 mt-1 text-xs text-pos-muted">{t("debt.payHint")}</p>
+        <h3 className="mb-1 text-sm font-semibold text-pos-muted">{t("debt.history")}</h3>
+        {debt.items.length === 0 ? (
+          <p className="text-sm text-pos-muted">{t("debt.historyEmpty")}</p>
+        ) : (
+          <>
+            <ul className="flex flex-col divide-y divide-pos-line">
+              {debt.items.map((d) => (
+                <li key={d.id} className="flex flex-wrap items-baseline justify-between gap-2 py-2">
+                  <span>
+                    <span className="text-sm font-medium">
+                      {t(`debt.type.${d.type}` as "debt.type.SALE", { number: d.sale?.number ?? d.refund?.number ?? "" })}
+                      {d.method && ` ${t(`debt.method.${d.method}` as "debt.method.CASH")}`}
+                    </span>
+                    <span className="ml-2 text-xs text-pos-muted">{formatTashkent(d.createdAt)}</span>
+                  </span>
+                  <span className={`font-semibold tabular-nums ${Number(d.amount) > 0 ? "text-pos-danger" : "text-pos-success"}`}>
+                    {Number(d.amount) > 0 ? "+" : "−"}
+                    {money(d.amount.replace("-", ""))}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            {debt.items.length >= 100 && <p className="mt-3 text-xs text-pos-muted">{t("debt.historyLimit", { count: debt.items.length })}</p>}
+          </>
+        )}
       </Card>
 
       <Card title={t("coins.title")}>
