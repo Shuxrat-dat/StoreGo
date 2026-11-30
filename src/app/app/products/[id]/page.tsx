@@ -3,6 +3,7 @@ import { ProductForm } from "@/components/catalog/product-form";
 import { ProductPackages } from "@/components/catalog/product-packages";
 import { ProductPhoto } from "@/components/catalog/product-photo";
 import { ProductRemove } from "@/components/catalog/product-remove";
+import { ProductLabels } from "@/components/labels/product-labels";
 import { Card, PageBody } from "@/components/ui/page";
 import { AppError } from "@/lib/errors";
 import { getT } from "@/lib/i18n/server";
@@ -10,6 +11,7 @@ import { getStockAlertT } from "@/lib/i18n/stockalert-server";
 import { can } from "@/lib/permissions";
 import { getSessionUser } from "@/lib/session";
 import { getCategories, getProduct, getUnits } from "@/modules/catalog/service";
+import { getProductLabel } from "@/modules/labels/service";
 
 export default async function EditProductPage({ params }: PageProps<"/app/products/[id]">) {
   const user = await getSessionUser();
@@ -38,19 +40,22 @@ export default async function EditProductPage({ params }: PageProps<"/app/produc
     );
   }
 
-  const [units, categories] = await Promise.all([getUnits(user), getCategories(user)]);
+  const [units, categories, label] = await Promise.all([getUnits(user), getCategories(user), getProductLabel(user, product.id)]);
   const { t: ta } = await getStockAlertT();
   return (
     <PageBody width="sm">
       <Card>
       <ProductForm
-        // Цена штуки могла пересчитаться от упаковки (F1): новая цена — новая форма с актуальным значением.
-        key={`${product.salePrice}-${product.salePriceAuto}`}
+        // Цена штуки могла пересчитаться от упаковки (F1), штрихкод — создаться для этикетки (E4): новая форма с актуальными значениями.
+        key={`${product.salePrice}-${product.salePriceAuto}-${product.barcodes.join(",")}`}
         units={units}
         categories={categories}
         product={product}
         minStockLabels={{ label: ta("minStock.label"), hint: ta("minStock.hint"), error: ta("minStock.error") }}
       />
+      </Card>
+      <Card>
+        <ProductLabels label={label} />
       </Card>
       <Card>
         <ProductPackages
