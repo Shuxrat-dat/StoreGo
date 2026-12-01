@@ -41,6 +41,13 @@ const ru = {
   "e.mismatch": "Формат не совпал с этикетками, поэтому не сохранён.",
   "e.generic": "Не удалось сохранить. Попробуйте ещё раз.",
   "e.network": "Нет связи с сервером.",
+  "export.title": "Товары для весов",
+  "export.intro": "Файл со всеми весовыми товарами: номер товара на весах (PLU), название и цена за кг. Загрузите его в весы программой производителя весов (с компьютера по Wi‑Fi или USB).",
+  "export.count": "В файле товаров: {n}",
+  "export.empty": "Нет весовых товаров с номером на весах (PLU): файл будет пустым.",
+  "export.withoutPlu": "Без номера на весах (PLU), в файл не попадут: {names}",
+  "export.download": "Скачать файл для весов (CSV)",
+  "export.notVerified": "Не проверено на ваших весах: колонки файла предварительные. Покажите программу весов — подстроим файл под неё.",
   "e.forbidden": "Недостаточно прав.",
 } as const;
 
@@ -86,6 +93,13 @@ const uzLatn: Record<ScaleKey, string> = {
   "e.mismatch": "Format yorliqlarga mos kelmadi, shuning uchun saqlanmadi.",
   "e.generic": "Saqlab bo‘lmadi. Qayta urinib ko‘ring.",
   "e.network": "Server bilan aloqa yo‘q.",
+  "export.title": "Tarozi uchun tovarlar",
+  "export.intro": "Barcha tarozi tovarlari fayli: tarozidagi tovar raqami (PLU), nomi va 1 kg narxi. Uni tarozi ishlab chiqaruvchisining dasturi orqali taroziga yuklang (kompyuterdan Wi‑Fi yoki USB orqali).",
+  "export.count": "Fayldagi tovarlar: {n}",
+  "export.empty": "Tarozida raqami (PLU) bor tarozi tovarlari yo‘q: fayl bo‘sh bo‘ladi.",
+  "export.withoutPlu": "Tarozidagi raqami (PLU) yo‘q, faylga tushmaydi: {names}",
+  "export.download": "Tarozi uchun faylni yuklab olish (CSV)",
+  "export.notVerified": "Sizning tarozingizda tekshirilmagan: fayl ustunlari dastlabki. Tarozi dasturini ko‘rsating — faylni unga moslaymiz.",
   "e.forbidden": "Huquq yetarli emas.",
 };
 
