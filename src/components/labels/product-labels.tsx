@@ -41,7 +41,8 @@ const PRINT_CSS = `
   #label-print-area .storego-label:last-child { break-after: auto; page-break-after: auto; }
 }`;
 
-function LabelView({ label, layout, price, plu, print }: { label: ProductLabel; layout: LabelLayout; price: string; plu: string | null; print?: boolean }) {
+// Вид по образцу владельца (04.12.2026): название магазина, товар, крупная цена и «UZS», штрихкод слева, PLU справа.
+function LabelView({ label, layout, price, currency, print }: { label: ProductLabel; layout: LabelLayout; price: string; currency: string; print?: boolean }) {
   const bc = layout.barcode;
   const total = bc ? bc.modules.length + bc.quiet * 2 : 0;
   return (
@@ -61,14 +62,15 @@ function LabelView({ label, layout, price, plu, print }: { label: ProductLabel; 
         background: "#fff",
         color: "#000",
         fontFamily: "Arial, Helvetica, sans-serif",
+        fontWeight: 700,
         textAlign: "center",
       }}
     >
+      <div style={{ fontSize: `${layout.storeMm}mm`, lineHeight: 1.1, fontWeight: 800, whiteSpace: "nowrap" }}>{label.storeName.toUpperCase()}</div>
       <div
         style={{
           fontSize: `${layout.nameMm}mm`,
           lineHeight: 1.15,
-          fontWeight: 700,
           width: "100%",
           overflow: "hidden",
           display: "-webkit-box",
@@ -77,35 +79,42 @@ function LabelView({ label, layout, price, plu, print }: { label: ProductLabel; 
           wordBreak: "break-word",
         }}
       >
-        {label.name}
+        {label.name.toUpperCase()}
       </div>
-      <div style={{ fontSize: `${layout.priceMm}mm`, lineHeight: 1.1, fontWeight: 800, whiteSpace: "nowrap" }}>{price}</div>
-      {plu && <div style={{ fontSize: `${layout.pluMm}mm`, lineHeight: 1.1, fontWeight: 700 }}>{plu}</div>}
-      {bc && label.barcode && (
-        <div style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
-          <svg
-            width={`${total * bc.moduleMm}mm`}
-            height={`${bc.heightMm}mm`}
-            viewBox={`0 0 ${total} 100`}
-            preserveAspectRatio="none"
-            shapeRendering="crispEdges"
-            role="img"
-            aria-label={label.barcode}
-          >
-            {barRuns(bc.modules).map(([x, w]) => (
-              <rect key={x} x={bc.quiet + x} y={0} width={w} height={100} fill="#000" />
-            ))}
-          </svg>
-          <div style={{ fontSize: `${bc.digitsMm}mm`, lineHeight: 1.1, letterSpacing: "0.3mm", fontWeight: 700 }}>{label.barcode}</div>
-        </div>
-      )}
+      <div style={{ width: "100%", display: "flex", justifyContent: "space-between", alignItems: "baseline", lineHeight: 1, fontWeight: 800, whiteSpace: "nowrap" }}>
+        <span style={{ fontSize: `${layout.priceMm}mm` }}>{price}</span>
+        <span style={{ fontSize: `${layout.currencyMm}mm` }}>{currency}</span>
+      </div>
+      <div style={{ width: "100%", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        {bc && label.barcode ? (
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
+            <svg
+              width={`${total * bc.moduleMm}mm`}
+              height={`${bc.heightMm}mm`}
+              viewBox={`0 0 ${total} 100`}
+              preserveAspectRatio="none"
+              shapeRendering="crispEdges"
+              role="img"
+              aria-label={label.barcode}
+            >
+              {barRuns(bc.modules).map(([x, w]) => (
+                <rect key={x} x={bc.quiet + x} y={0} width={w} height={100} fill="#000" />
+              ))}
+            </svg>
+            <div style={{ fontSize: `${bc.digitsMm}mm`, lineHeight: 1.1, letterSpacing: "0.3mm" }}>{label.barcode}</div>
+          </div>
+        ) : (
+          <div />
+        )}
+        {label.plu && <div style={{ fontSize: `${layout.numberMm}mm`, lineHeight: 1.1, fontWeight: 400 }}>{label.plu}</div>}
+      </div>
     </div>
   );
 }
 
 export function ProductLabels({ label }: { label: ProductLabel }) {
   const router = useRouter();
-  const { t: tm, locale, unit } = useT();
+  const { locale, unit } = useT();
   const t = (key: LabelKey, vars?: Record<string, string | number>) => labelTranslate(locale, key, vars);
   // Размер этикетки запоминается в этом браузере (компьютер с принтером этикеток); на сервере — по умолчанию.
   const savedRaw = useSyncExternalStore(subscribeLabelSize, readLabelSizeRaw, () => null);
@@ -122,9 +131,10 @@ export function ProductLabels({ label }: { label: ProductLabel }) {
   const heightOk = Number.isInteger(height) && height >= MIN_HEIGHT_MM && height <= MAX_HEIGHT_MM;
   const copies = Number(copiesText);
   const copiesOk = Number.isInteger(copies) && copies >= 1 && copies <= MAX_COPIES;
-  const layout = labelLayout(heightOk ? { ...size, heightMm: height } : size, label.barcode);
-  const price = t("perUnit", { price: formatMoney(label.price, tm("pos.currency")), unit: unit(label.unitCode) });
-  const plu = label.plu ? t("plu", { plu: label.plu }) : null;
+  // Цена без суффикса: валюта печатается отдельно справа; у товара не «штуками» — с единицей («UZS/кг»).
+  const price = formatMoney(label.price, "").trim();
+  const currency = label.unitCode === "pcs" ? t("currency") : t("currencyPerUnit", { unit: unit(label.unitCode) });
+  const layout = labelLayout(heightOk ? { ...size, heightMm: height } : size, label.barcode, { store: label.storeName, price, currency, number: label.plu });
 
   function chooseWidth(width: LabelWidth) {
     saveLabelSize({ ...size, width });
@@ -222,7 +232,7 @@ export function ProductLabels({ label }: { label: ProductLabel }) {
       <div className="flex flex-col gap-2">
         <span className="text-sm text-pos-muted">{t("preview")}</span>
         <div className="w-fit rounded-md border border-dashed border-pos-line bg-white">
-          <LabelView label={label} layout={layout} price={price} plu={plu} />
+          <LabelView label={label} layout={layout} price={price} currency={currency} />
         </div>
       </div>
 
@@ -238,7 +248,7 @@ export function ProductLabels({ label }: { label: ProductLabel }) {
         createPortal(
           <div id="label-print-area">
             {Array.from({ length: job }, (_, i) => (
-              <LabelView key={i} label={label} layout={layout} price={price} plu={plu} print />
+              <LabelView key={i} label={label} layout={layout} price={price} currency={currency} print />
             ))}
           </div>,
           document.body,

@@ -12,6 +12,8 @@ import type { CurrentUser } from "@/modules/auth/service";
 
 export type ProductLabel = {
   productId: string;
+  // Название магазина пользователя — шапка этикетки.
+  storeName: string;
   name: string;
   // Штрихкод самого товара (не упаковки); null — у товара нет штрихкода, его можно создать.
   barcode: string | null;
@@ -44,6 +46,7 @@ export async function getProductLabel(actor: CurrentUser, rawId: unknown): Promi
   const codes = row.barcodes.map((b) => b.code);
   return {
     productId: row.id,
+    storeName: actor.storeName ?? "",
     name: row.name,
     barcode: codes.find(isEan13) ?? codes[0] ?? null,
     plu: row.isWeighed ? row.plu : null,

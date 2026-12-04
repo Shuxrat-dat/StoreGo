@@ -3,7 +3,7 @@ import type { Locale } from "./config";
 // Тексты блока «Этикетки» в карточке товара (E4). Отдельный файл, как у других разделов кабинета.
 const ru = {
   "title": "Этикетки",
-  "intro": "Этикетка на товар: название, цена, PLU для весов и штрихкод. Печатается на принтер этикеток через окно печати браузера.",
+  "intro": "Этикетка на товар: название магазина и товара, цена, штрихкод и PLU для весов. Печатается на принтер этикеток через окно печати браузера.",
   "noBarcode": "У товара нет штрихкода. Создайте его: штрихкод сохранится в товаре, и касса будет находить товар по скану этикетки.",
   "createBarcode": "Создать штрихкод",
   "creating": "Создаём…",
@@ -15,8 +15,8 @@ const ru = {
   "copies.error": "От 1 до 500 этикеток",
   "print": "Печать этикеток",
   "preview": "Так будет выглядеть этикетка",
-  "plu": "PLU {plu}",
-  "perUnit": "{price} / {unit}",
+  "currency": "UZS",
+  "currencyPerUnit": "UZS/{unit}",
   "driverHint": "В Windows в настройках принтера этикеток задайте размер бумаги {w} × {h} мм, затем в окне печати выберите этот принтер, поля «Нет», масштаб 100%.",
   "notVerified": "Не проверено на вашем принтере этикеток: перед большой партией напечатайте одну этикетку и проверьте сканером.",
   "e.generic": "Не получилось создать штрихкод. Попробуйте ещё раз или введите штрихкод в карточке товара.",
@@ -28,7 +28,7 @@ type LabelKey = keyof typeof ru;
 
 const uzLatn: Record<LabelKey, string> = {
   "title": "Yorliqlar",
-  "intro": "Tovar yorlig‘i: nomi, narxi, tarozi uchun PLU va shtrixkod. Brauzerning chop etish oynasi orqali yorliq printeriga chiqariladi.",
+  "intro": "Tovar yorlig‘i: do‘kon va tovar nomi, narxi, shtrixkod va tarozi uchun PLU. Brauzerning chop etish oynasi orqali yorliq printeriga chiqariladi.",
   "noBarcode": "Tovarda shtrixkod yo‘q. Uni yarating: shtrixkod tovarda saqlanadi va kassa yorliqni skanerlaganda tovarni topadi.",
   "createBarcode": "Shtrixkod yaratish",
   "creating": "Yaratilmoqda…",
@@ -40,8 +40,8 @@ const uzLatn: Record<LabelKey, string> = {
   "copies.error": "1 dan 500 tagacha yorliq",
   "print": "Yorliqlarni chop etish",
   "preview": "Yorliq shunday ko‘rinadi",
-  "plu": "PLU {plu}",
-  "perUnit": "{price} / {unit}",
+  "currency": "UZS",
+  "currencyPerUnit": "UZS/{unit}",
   "driverHint": "Windows’da yorliq printeri sozlamalarida qog‘oz o‘lchamini {w} × {h} mm qilib qo‘ying, so‘ng chop etish oynasida shu printerni tanlang, chekkalar «Yo‘q», masshtab 100%.",
   "notVerified": "Sizning yorliq printeringizda tekshirilmagan: katta partiyadan oldin bitta yorliq chop eting va skaner bilan tekshiring.",
   "e.generic": "Shtrixkod yaratib bo‘lmadi. Qayta urinib ko‘ring yoki shtrixkodni tovar kartochkasida kiriting.",

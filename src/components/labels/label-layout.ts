@@ -60,25 +60,44 @@ export type LabelLayout = {
   heightMm: number;
   padXMm: number;
   padYMm: number;
+  storeMm: number;
   nameMm: number;
   priceMm: number;
-  pluMm: number;
+  currencyMm: number;
+  numberMm: number;
   barcode: (EncodedBarcode & { moduleMm: number; heightMm: number; digitsMm: number }) | null;
 };
 
-export function labelLayout(size: LabelSize, code: string | null): LabelLayout {
+// Тексты, от длины которых зависят размеры: название магазина и цена должны помещаться в одну строку.
+export type LabelTexts = { store?: string; price?: string; currency?: string; number?: string | null };
+
+// Средняя ширина знака жирного Arial в долях размера шрифта (заглавные буквы и цифры).
+const CAPS_EM = 0.68;
+const DIGIT_EM = 0.58;
+
+// Вид этикетки по образцу владельца (04.12.2026): магазин, товар, крупная цена с валютой, штрихкод слева, номер справа.
+export function labelLayout(size: LabelSize, code: string | null, texts: LabelTexts = {}): LabelLayout {
   const widthMm = Number(size.width);
   const heightMm = size.heightMm;
   const padXMm = size.width === "80" ? 4 : 2.5;
   const padYMm = 1.5;
+  const usableMm = widthMm - padXMm * 2;
   const k = heightMm / 40;
-  const base = { widthMm, heightMm, padXMm, padYMm, nameMm: 3.6 * Math.min(k, 1.4), priceMm: 5.2 * Math.min(k, 1.6), pluMm: 3 * Math.min(k, 1.3) };
+  const fit = (base: number, ems: number) => (ems > 0 ? Math.min(base, usableMm / ems) : base);
+  const storeMm = fit(5 * Math.min(k, 1.4), (texts.store?.length ?? 0) * CAPS_EM);
+  // Валюта — 0,6 размера цены; ещё 0,5em — промежуток между ценой и валютой.
+  const priceEms = texts.price ? texts.price.length * DIGIT_EM + (texts.currency?.length ?? 0) * CAPS_EM * 0.6 + 0.5 : 0;
+  const priceMm = fit(8.7 * Math.min(k, 1.5), priceEms);
+  const numberMm = 3.7 * Math.min(k, 1.3);
+  const base = { widthMm, heightMm, padXMm, padYMm, storeMm, nameMm: 3.3 * Math.min(k, 1.4), priceMm, currencyMm: priceMm * 0.6, numberMm };
   if (!code) return { ...base, barcode: null };
   const encoded = encodeBarcode(code);
   const total = encoded.modules.length + encoded.quiet * 2;
-  const dots = Math.max(1, Math.min(3, Math.floor((widthMm - padXMm * 2) / total / DOT_MM)));
+  const numberColumnMm = texts.number ? texts.number.length * numberMm * DIGIT_EM + 1.5 : 0;
+  const maxDots = size.width === "80" ? 3 : 2;
+  const dots = Math.max(1, Math.min(maxDots, Math.floor((usableMm - numberColumnMm) / total / DOT_MM)));
   return {
     ...base,
-    barcode: { ...encoded, moduleMm: dots * DOT_MM, heightMm: Math.max(7, heightMm * 0.32), digitsMm: 2.6 * Math.min(k, 1.3) },
+    barcode: { ...encoded, moduleMm: dots * DOT_MM, heightMm: Math.max(6, heightMm * 0.21), digitsMm: 2.5 * Math.min(k, 1.3) },
   };
 }

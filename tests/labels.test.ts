@@ -59,6 +59,17 @@ describe("этикетки: без базы", () => {
     expect(labelLayout({ width, heightMm: 40 }, null).barcode).toBeNull();
   });
 
+  test.each(["58", "80"] as const)("ширина %s мм: длинное название магазина и крупная цена помещаются в строку", (width) => {
+    const texts = { store: "NURBEK MARKET ОПТОМ ВА ЧАКАНА САВДО", price: "12 500 000", currency: "UZS/кг", number: "123456" };
+    const layout = labelLayout({ width, heightMm: 40 }, "4601234567893", texts);
+    const usable = layout.widthMm - layout.padXMm * 2;
+    expect(texts.store.length * 0.68 * layout.storeMm).toBeLessThanOrEqual(usable + 0.001);
+    expect(texts.price.length * 0.58 * layout.priceMm + texts.currency.length * 0.68 * layout.currencyMm).toBeLessThan(usable);
+    const bc = layout.barcode!;
+    const barcodeMm = (bc.modules.length + bc.quiet * 2) * bc.moduleMm;
+    expect(barcodeMm + texts.number.length * 0.58 * layout.numberMm).toBeLessThan(usable);
+  });
+
   test("тексты ru и uz-Latn с одинаковыми ключами и без пустых строк", () => {
     expect(Object.keys(labelMessages["uz-Latn"]).sort()).toEqual(Object.keys(labelMessages.ru).sort());
     for (const dict of Object.values(labelMessages)) for (const v of Object.values(dict)) expect(v.trim()).not.toBe("");
@@ -127,7 +138,7 @@ describe("этикетки: с базой", () => {
   test("весовой товар: название, цена за кг, PLU и EAN-13 из нескольких штрихкодов", async () => {
     const id = await createProduct(owner.cookie, { name: "Мука 1 сорт", unitId: kg, isWeighed: true, plu: "12", salePrice: "9500", barcodes: ["MUKA-1", "4601234567893"] });
     const label = await getProductLabel(await userOf(owner.cookie), id);
-    expect(label).toEqual({ productId: id, name: "Мука 1 сорт", barcode: "4601234567893", plu: "12", isWeighed: true, price: "9500.00", unitCode: "kg" });
+    expect(label).toEqual({ productId: id, storeName: "Store", name: "Мука 1 сорт", barcode: "4601234567893", plu: "12", isWeighed: true, price: "9500.00", unitCode: "kg" });
   });
 
   test("штучный товар без штрихкода: создаётся EAN-13, повторный вызов возвращает тот же код", async () => {
