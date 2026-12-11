@@ -4,6 +4,7 @@ import { MoneyInput } from "@/components/ui/money-input";
 import { formatMoneyInput } from "@/lib/money-input";
 import { accrualForLines } from "@/modules/loyalty/math";
 import {
+  ArrowLeft,
   Banknote,
   Calculator,
   Check,
@@ -143,7 +144,12 @@ export function CartPanel({
   boosters = {},
   debt = null,
   held = null,
+  open = false,
+  onClose,
 }: {
+  // На телефоне корзина — панель на весь экран: показывается, когда open; от md и шире всегда рядом с каталогом.
+  open?: boolean;
+  onClose?: () => void;
   lines: CartLine[];
   byId: Map<string, PosProduct>;
   paying: boolean;
@@ -271,9 +277,21 @@ export function CartPanel({
   });
 
   return (
-    <aside className="flex w-[360px] shrink-0 flex-col rounded-2xl border border-pos-line bg-white shadow-pos-card min-[1600px]:w-[420px]">
+    <aside
+      className={`${open ? "flex" : "hidden"} fixed inset-0 z-30 w-full flex-col overflow-y-auto bg-white md:static md:z-auto md:flex md:w-[360px] md:shrink-0 md:overflow-visible md:rounded-2xl md:border md:border-pos-line md:shadow-pos-card min-[1600px]:w-[420px]`}
+    >
       <div className="flex items-center justify-between px-4 pb-1 pt-4">
-        <h2 className="flex items-center gap-2 text-lg font-bold">
+        {onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={t("pos.cart.close")}
+            className="mr-2 flex size-11 shrink-0 items-center justify-center rounded-xl border border-pos-line text-pos-ink md:hidden"
+          >
+            <ArrowLeft className="size-5" aria-hidden />
+          </button>
+        )}
+        <h2 className="flex flex-1 items-center gap-2 text-lg font-bold md:flex-none">
           <ShoppingBasket className="size-5" aria-hidden />
           {t("pos.cart.title")} ({rows.length})
         </h2>

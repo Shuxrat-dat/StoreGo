@@ -1,6 +1,6 @@
 "use client";
 
-import { X } from "lucide-react";
+import { ShoppingBasket, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useT } from "@/lib/i18n/client";
@@ -86,6 +86,8 @@ export function KassaScreen({
   const [done, setDone] = useState<{ receipt: ReceiptView; change: bigint } | null>(null);
   const [saleCount, setSaleCount] = useState(0);
   // Повторная печать чека из списка «Последние чеки».
+  // Телефон: корзина открывается поверх каталога (от md и шире не используется).
+  const [cartOpen, setCartOpen] = useState(false);
   const [copy, setCopy] = useState<ReceiptView | null>(null);
   const [receiptsOpen, setReceiptsOpen] = useState(false);
   // Окно «Погасить долг» для выбранного клиента (H1).
@@ -228,6 +230,7 @@ export function KassaScreen({
       setDone({ receipt: result.receipt, change: plan.change });
       setLines([]);
       setCustomer(null);
+      setCartOpen(false);
       setSaleCount((c) => c + 1);
       router.refresh();
       return;
@@ -285,7 +288,7 @@ export function KassaScreen({
           userName={userName}
           roleLabel={roleLabel}
         />
-        <div className="flex min-h-0 flex-1 gap-4 px-4 pb-4">
+        <div className="flex min-h-0 flex-1 gap-4 px-2 pb-2 md:px-4 md:pb-4">
           <div className="flex min-w-0 flex-1 flex-col gap-3">
             {info && (
               <p role="status" className="flex items-center justify-between gap-3 rounded-xl bg-pos-primary-soft px-4 py-2.5 text-sm font-semibold text-pos-primary">
@@ -316,9 +319,19 @@ export function KassaScreen({
           </div>
           <CartPanel
             key={saleCount}
+            <button
+              type="button"
+              onClick={() => setCartOpen(true)}
+              className="flex h-12 shrink-0 items-center justify-center gap-2 rounded-xl bg-pos-primary text-base font-bold text-white shadow-pos-card md:hidden"
+            >
+              <ShoppingBasket className="size-5" aria-hidden />
+              {t("pos.cart.open", { count: lines.length })}
+            </button>
             lines={lines}
             byId={byId}
             paying={paying}
+            open={cartOpen}
+            onClose={() => setCartOpen(false)}
             onQty={(key, delta, min) => updateLines((cur) => changeQty(cur, key, delta, min))}
             onSetQty={(key, qty) => updateLines((cur) => setQty(cur, key, qty))}
             onRemove={(key) => updateLines((cur) => removeLine(cur, key))}

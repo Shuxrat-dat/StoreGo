@@ -172,7 +172,7 @@ export function Catalog({
           <ul
             className={
               view === "grid"
-                ? "grid grid-cols-[repeat(auto-fill,minmax(176px,1fr))] gap-3"
+                ? "grid grid-cols-2 gap-2 md:grid-cols-[repeat(auto-fill,minmax(176px,1fr))] md:gap-3"
                 : "flex flex-col gap-1.5"
             }
           >

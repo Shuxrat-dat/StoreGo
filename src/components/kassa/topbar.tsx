@@ -89,8 +89,8 @@ export function Topbar({
   }
   const focusSearch = () => inputRef.current?.focus();
   return (
-    <header className="flex h-[68px] shrink-0 items-center gap-3 px-4">
-      <label className="flex h-11 min-w-[200px] max-w-[560px] flex-1 items-center gap-2 rounded-xl border border-pos-line bg-white px-3 shadow-pos-card focus-within:border-pos-primary">
+    <header className="flex h-[68px] shrink-0 items-center gap-3 pl-14 pr-2 md:px-4">
+      <label className="flex h-11 min-w-0 max-w-[560px] flex-1 md:min-w-[200px] items-center gap-2 rounded-xl border border-pos-line bg-white px-3 shadow-pos-card focus-within:border-pos-primary">
         <Search className="size-[18px] shrink-0 text-pos-muted" aria-hidden />
         <input
           ref={inputRef}
@@ -107,7 +107,7 @@ export function Topbar({
           placeholder={t("pos.search.placeholder")}
           className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-pos-muted"
         />
-        <kbd className="rounded-md bg-pos-tint px-1.5 py-0.5 text-[11px] font-semibold text-pos-muted">F2</kbd>
+        <kbd className="hidden rounded-md bg-pos-tint px-1.5 py-0.5 text-[11px] font-semibold text-pos-muted md:block">F2</kbd>
       </label>
 
       <button
@@ -149,7 +149,7 @@ export function Topbar({
         <StaticChip icon={Smartphone} label={t("pos.hw.terminal")} status={t("pos.hw.manual")} hint={t("pos.hw.terminalHint")} />
       </ul>
 
-      <div className="ml-auto flex items-center gap-3">
+      <div className="ml-auto hidden items-center gap-3 md:flex">
         <LangToggle />
         <div className="flex items-center gap-2.5">
           <div className="flex size-10 items-center justify-center rounded-full bg-pos-nav text-sm font-bold text-white">

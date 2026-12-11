@@ -1,6 +1,6 @@
 "use client";
 
-import { LogOut, Receipt, ShoppingCart, Store, type LucideIcon } from "lucide-react";
+import { LogOut, Menu, Receipt, ShoppingCart, Store, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
@@ -40,6 +40,8 @@ export function Sidebar({
   const router = useRouter();
   const pathname = usePathname();
   const [pending, setPending] = useState(false);
+  // На телефоне меню — выезжающая панель; от md и шире — постоянная колонка слева, как раньше.
+  const [open, setOpen] = useState(false);
 
   async function logout() {
     setPending(true);
@@ -49,7 +51,21 @@ export function Sidebar({
   }
 
   return (
-    <aside className="flex w-[200px] shrink-0 flex-col overflow-y-auto bg-pos-nav text-pos-nav-ink min-[1600px]:w-[232px]">
+    <>
+    <button
+      type="button"
+      onClick={() => setOpen(true)}
+      aria-label={t("pos.menu.open")}
+      className="fixed left-2 top-3 z-[5] flex size-11 items-center justify-center rounded-xl border border-pos-line bg-white text-pos-ink shadow-pos-card md:hidden"
+    >
+      <Menu className="size-5" aria-hidden />
+    </button>
+    {open && <div className="fixed inset-0 z-30 bg-pos-ink/50 md:hidden" onClick={() => setOpen(false)} aria-hidden />}
+    <aside
+      className={`fixed inset-y-0 left-0 z-40 flex w-[260px] max-w-[85vw] shrink-0 flex-col overflow-y-auto bg-pos-nav text-pos-nav-ink transition-transform md:static md:z-auto md:w-[200px] md:max-w-none md:translate-x-0 min-[1600px]:w-[232px] ${
+        open ? "translate-x-0" : "-translate-x-full"
+      }`}
+    >
       <div className="flex items-center gap-3 px-4 pb-5 pt-5 [@media(max-height:859px)]:pb-3 [@media(max-height:859px)]:pt-4">
         <StoreGoMark className="size-10 shrink-0" />
         <div className="min-w-0">
@@ -80,7 +96,7 @@ export function Sidebar({
             </>
           );
           return href ? (
-            <Link key={key} href={href} className={cls} aria-current={active ? "page" : undefined}>
+            <Link key={key} href={href} className={cls} aria-current={active ? "page" : undefined} onClick={() => setOpen(false)}>
               {content}
             </Link>
           ) : (
@@ -160,5 +176,6 @@ export function Sidebar({
         </div>
       </div>
     </aside>
+    </>
   );
 }

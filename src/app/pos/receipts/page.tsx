@@ -37,7 +37,7 @@ export default async function PosReceiptsPage() {
         userName={user.fullName}
         shift={shift}
       />
-      <main className="min-w-0 flex-1 overflow-y-auto">
+      <main className="min-w-0 flex-1 overflow-y-auto pt-14 md:pt-0">
         <PageBody width="md">
           <PageHeader title={t("title")} />
           <ReceiptsScreen
