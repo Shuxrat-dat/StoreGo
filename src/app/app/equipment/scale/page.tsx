@@ -39,6 +39,10 @@ export default async function ScalePage() {
           <a href="/api/v1/equipment/scale/products" download className={buttonVariants({ size: "lg", variant: "default" }) + " h-11 self-start"}>
             {t("export.download")}
           </a>
+          <p className="text-sm text-pos-muted">{t("export.yespos.hint")}</p>
+          <a href="/api/v1/equipment/scale/products?format=yespos" download className={buttonVariants({ size: "lg", variant: "outline" }) + " h-11 self-start"}>
+            {t("export.yespos")}
+          </a>
           <p className="text-sm text-amber-800">{t("export.notVerified")}</p>
         </div>
       </Card>

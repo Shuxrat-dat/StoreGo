@@ -39,6 +39,16 @@ function priceCell(price: string): string {
 
 const BOM = String.fromCharCode(0xfeff);
 
+// Файл scale.txt для программы YesPOS «AutoDownloadWithCsvFile» (по образцу из архива владельца 19.01.2026): без заголовка,
+// UTF-8 с BOM, «;», CRLF. Колонки: PLU;название;;цена ;0;0;0;PLU;0;0;;01.01.01;0;7;11;0;01.01.2001. Смысл колонок после цены
+// неизвестен — повторены как в образце. shortcut: кавычек в формате нет, «;» и переводы строк в названии заменяются пробелом.
+export function scaleExportYesPos(items: ScaleItem[]): string {
+  const lines = items.map((i) =>
+    [i.plu, i.name.replace(/[;\r\n\s]+/g, " ").trim(), "", `${priceCell(i.price)} `, "0", "0", "0", i.plu, "0", "0", "", "01.01.01", "0", "7", "11", "0", "01.01.2001"].join(";"),
+  );
+  return BOM + lines.join("\r\n") + (lines.length ? "\r\n" : "");
+}
+
 // CSV для Excel: UTF-8 с BOM (кириллица), разделитель «;», строки CRLF — как шаблон импорта товаров.
 export function scaleExportCsv(items: ScaleItem[]): string {
   const lines = ["PLU;Name;Price", ...items.map((i) => [i.plu, cell(i.name), priceCell(i.price)].join(";"))];

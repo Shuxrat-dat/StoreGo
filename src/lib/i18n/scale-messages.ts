@@ -47,6 +47,8 @@ const ru = {
   "export.empty": "Нет весовых товаров с номером на весах (PLU): файл будет пустым.",
   "export.withoutPlu": "Без номера на весах (PLU), в файл не попадут: {names}",
   "export.download": "Скачать файл для весов (CSV)",
+  "export.yespos": "Файл для YesPOS (scale.txt)",
+  "export.yespos.hint": "Для программы YesPOS «AutoDownloadWithCsvFile»: сохраните как scale.txt по пути из её Config.ini (csvfile). Формат взят с образца, на ваших весах не проверен.",
   "export.notVerified": "Не проверено на ваших весах: колонки файла предварительные. Покажите программу весов — подстроим файл под неё.",
   "e.forbidden": "Недостаточно прав.",
 } as const;
@@ -99,6 +101,8 @@ const uzLatn: Record<ScaleKey, string> = {
   "export.empty": "Tarozida raqami (PLU) bor tarozi tovarlari yo‘q: fayl bo‘sh bo‘ladi.",
   "export.withoutPlu": "Tarozidagi raqami (PLU) yo‘q, faylga tushmaydi: {names}",
   "export.download": "Tarozi uchun faylni yuklab olish (CSV)",
+  "export.yespos": "YesPOS uchun fayl (scale.txt)",
+  "export.yespos.hint": "YesPOS «AutoDownloadWithCsvFile» dasturi uchun: Config.ini dagi csvfile yo'li bo'yicha scale.txt nomi bilan saqlang. Format namunadan olingan, sizning tarozida tekshirilmagan.",
   "export.notVerified": "Sizning tarozingizda tekshirilmagan: fayl ustunlari dastlabki. Tarozi dasturini ko‘rsating — faylni unga moslaymiz.",
   "e.forbidden": "Huquq yetarli emas.",
 };

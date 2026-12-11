@@ -5,7 +5,7 @@ import { POST as productsPost } from "@/app/api/v1/products/route";
 import { prisma } from "@/lib/db";
 import { scaleMessages } from "@/lib/i18n/scale-messages";
 import { hashToken } from "@/modules/auth/service";
-import { scaleExportCsv } from "@/modules/equipment/scale-export";
+import { scaleExportCsv, scaleExportYesPos } from "@/modules/equipment/scale-export";
 import { getTestUrls } from "./test-env.cjs";
 
 // Файл весовых товаров для весов (E5a): содержимое, формат CSV, права и изоляция магазинов.
@@ -26,6 +26,18 @@ describe("файл для весов: без базы", () => {
     ]);
     expect(csv.charCodeAt(0)).toBe(0xfeff);
     expect(csv.slice(1).split("\r\n")).toEqual(["PLU;Name;Price", "1;Мука;9500", "2;'=HYPERLINK(1);12000.50", '3;"Рис ""Девзира""; 1 сорт";30000', ""]);
+  });
+
+  test("YesPOS scale.txt: как образец владельца — BOM, без заголовка, цена с пробелом, 17 колонок, CRLF", () => {
+    const txt = scaleExportYesPos([
+      { plu: "100", name: "Olma; kg", price: "15000.00" },
+      { plu: "7", name: "Мука", price: "9500.50" },
+    ]);
+    expect(txt.charCodeAt(0)).toBe(0xfeff);
+    expect(txt.slice(1)).toBe(
+      "100;Olma kg;;15000 ;0;0;0;100;0;0;;01.01.01;0;7;11;0;01.01.2001\r\n7;Мука;;9500.50 ;0;0;0;7;0;0;;01.01.01;0;7;11;0;01.01.2001\r\n",
+    );
+    expect(scaleExportYesPos([])).toBe(String.fromCharCode(0xfeff));
   });
 
   test("тексты ru и uz-Latn с одинаковыми ключами", () => {
