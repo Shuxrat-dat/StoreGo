@@ -18,6 +18,7 @@ import { listLowStock, listStock } from "@/modules/inventory/service";
 import { listStocktakes } from "@/modules/inventory/stocktake-service";
 import { listWriteOffs } from "@/modules/inventory/writeoff-service";
 import { listSupplierDebts } from "@/modules/purchasing/supplier-debt-service";
+import { stockAiTranslate } from "@/lib/i18n/stock-ai-messages";
 import { supplierTranslate, type SupplierKey } from "@/lib/i18n/supplier-messages";
 import { getSuppliers, listPurchases } from "@/modules/purchasing/service";
 
@@ -75,6 +76,16 @@ export default async function StockPage() {
           )}
         </Link>
       )}
+
+      <Link
+        href="/app/stock/ai"
+        className="flex items-center justify-between gap-3 rounded-2xl border border-pos-line bg-white p-4 shadow-pos-card transition hover:border-pos-primary/40"
+      >
+        <span>
+          <span className="block font-semibold">{stockAiTranslate(locale, "link")}</span>
+          <span className="block text-sm text-pos-muted">{stockAiTranslate(locale, "linkHint")}</span>
+        </span>
+      </Link>
 
       <Link
         href={openStocktake ? `/app/stock/stocktakes/${openStocktake.id}` : "/app/stock/stocktakes"}

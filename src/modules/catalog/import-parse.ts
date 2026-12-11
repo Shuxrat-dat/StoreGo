@@ -22,7 +22,7 @@ const ALIASES: Record<ImportColumn, string[]> = {
 
 export type ImportRow = { row: number; cells: Partial<Record<ImportColumn, string>> };
 
-async function readXlsx(bytes: Uint8Array): Promise<string[][]> {
+export async function readXlsx(bytes: Uint8Array): Promise<string[][]> {
   const workbook = new ExcelJS.Workbook();
   try {
     await workbook.xlsx.load(Buffer.from(bytes) as never);

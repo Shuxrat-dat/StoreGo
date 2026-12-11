@@ -20,6 +20,8 @@ export const AUDIT_ACTIONS = [
   "stock.write_off",
   "supplier.payment",
   "receipt.copy",
+  "stock_ai.upload",
+  "stock_ai.extract",
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

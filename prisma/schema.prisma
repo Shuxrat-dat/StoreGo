@@ -64,6 +64,10 @@ model Tenant {
   deviceSettings         DeviceSetting[]
   auditLog               AuditLog[]
   profitSettings         ProfitSettings?
+  subscription           Subscription?
+  subscriptionPayments   SubscriptionPayment[]
+  stockAiDocuments       StockAiDocument[]
+  stockAiItems           StockAiDocumentItem[]
   @@map("tenants")
 }
 
@@ -1042,6 +1046,48 @@ model CustomerDebtLedger {
   @@map("customer_debt_ledger")
 }
 
+// Подписка магазина (FR-06, D92): одна на tenant. Статусы: TRIAL, ACTIVE, PAST_DUE, SUSPENDED, CANCELLED.
+// Grace period: после окончания периода даётся graceDays дней (PAST_DUE), затем SUSPENDED.
+model Subscription {
+  id                 String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId           String    @unique @map("tenant_id") @db.Uuid
+  status             String    @default("TRIAL")
+  trialEndsAt        DateTime? @map("trial_ends_at") @db.Timestamptz(3)
+  currentPeriodStart DateTime  @default(now()) @map("current_period_start") @db.Timestamptz(3)
+  currentPeriodEnd   DateTime  @map("current_period_end") @db.Timestamptz(3)
+  graceDays          Int       @default(3) @map("grace_days") @db.SmallInt
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant   Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  payments SubscriptionPayment[]
+
+  @@map("subscriptions")
+}
+
+// Запись об оплате подписки: администратор продукта фиксирует оплату (наличные, перевод, карта).
+model SubscriptionPayment {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId       String   @map("tenant_id") @db.Uuid
+  subscriptionId String   @map("subscription_id") @db.Uuid
+  amount         Decimal  @db.Decimal(14, 2)
+  currency       String   @default("UZS")
+  method         String
+  periodStart    DateTime @map("period_start") @db.Timestamptz(3)
+  periodEnd      DateTime @map("period_end") @db.Timestamptz(3)
+  recordedBy     String   @map("recorded_by") @db.Uuid
+  note           String   @default("")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  tenant       Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  subscription Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, createdAt])
+  @@index([subscriptionId, periodStart])
+  @@map("subscription_payments")
+}
+
+
 // Ревизия (H2, D93): весь магазин или одна категория. DRAFT — идёт подсчёт (касса работает), POSTED — остатки изменены
 // на разницу «посчитано − учёт на момент подсчёта», CANCELLED — отменена. Закрытая ревизия не меняется (триггер в БД).
 model Stocktake {
@@ -1140,4 +1186,59 @@ model SupplierPayment {
   @@index([supplierId, createdAt])
   @@index([shiftId])
   @@map("supplier_payments")
+}
+
+// AI-приёмка (AI1): разобранная накладная поставщика. Остатки не меняет — приход создаётся позже через purchasing.
+model StockAiDocument {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId     String   @map("tenant_id") @db.Uuid
+  storeId      String   @map("store_id") @db.Uuid
+  createdBy    String   @map("created_by") @db.Uuid
+  fileName     String   @map("file_name")
+  mimeType     String   @map("mime_type")
+  fileSize     Int      @map("file_size")
+  // Исходный файл хранится в БД (до 8 МБ), чтобы повторить разбор без новой загрузки.
+  fileData     Bytes    @map("file_data")
+  // SHA-256 файла: тот же файл в организации второй раз не загружается.
+  contentHash  String   @map("content_hash")
+  // TABLE — Excel/CSV без AI, GEMINI — фото и PDF.
+  source       String
+  status       String   @default("UPLOADED")
+  error        String?
+  model        String?
+  documentNumber String? @map("document_number")
+  documentDate   String? @map("document_date")
+  supplierName   String? @map("supplier_name")
+  totalAmount    Decimal? @map("total_amount") @db.Decimal(14, 2)
+  warnings     Json     @default("[]")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant Tenant                @relation(fields: [tenantId], references: [id])
+  items  StockAiDocumentItem[]
+
+  @@unique([id, tenantId])
+  @@unique([tenantId, contentHash])
+  @@index([tenantId, createdAt])
+  @@map("stock_ai_documents")
+}
+
+model StockAiDocumentItem {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId     String   @map("tenant_id") @db.Uuid
+  documentId   String   @map("document_id") @db.Uuid
+  lineNumber   Int      @map("line_number")
+  originalName String   @map("original_name")
+  barcode      String?
+  quantity     Decimal? @db.Decimal(14, 3)
+  unit         String?
+  unitPrice    Decimal? @map("unit_price") @db.Decimal(14, 2)
+  lineTotal    Decimal? @map("line_total") @db.Decimal(14, 2)
+  warnings     Json     @default("[]")
+
+  tenant   Tenant          @relation(fields: [tenantId], references: [id])
+  document StockAiDocument @relation(fields: [documentId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  @@index([documentId])
+  @@map("stock_ai_document_items")
 }

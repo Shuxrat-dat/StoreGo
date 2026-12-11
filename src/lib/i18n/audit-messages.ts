@@ -37,6 +37,8 @@ const ru = {
   "action.stock.write_off": "Списание товара",
   "action.supplier.payment": "Оплата поставщику",
   "action.receipt.copy": "Копия чека",
+  "action.stock_ai.upload": "AI-приёмка: загрузка накладной",
+  "action.stock_ai.extract": "AI-приёмка: разбор накладной",
   "line.auth.login": "Вход в программу",
   "line.product.price": "«{name}»: цена {from} → {to}",
   "line.product.barcode.delete": "«{name}»: удалён штрихкод {code}",
@@ -55,6 +57,8 @@ const ru = {
   "line.stock.write_off": "Списание №{number}: «{name}», {qty}, сумма {totalCost}",
   "line.supplier.payment": "Оплата поставщику {amount}, остаток долга {balance}",
   "line.receipt.copy": "Копия чека №{number}",
+  "line.stock_ai.upload": "Накладная {fileName}, {size} байт",
+  "line.stock_ai.extract": "Разобрано позиций: {items}",
   "line.unknown": "Запись без описания",
 };
 
@@ -96,6 +100,8 @@ const uzLatn: Record<AuditKey, string> = {
   "action.stock.write_off": "Tovarni hisobdan chiqarish",
   "action.supplier.payment": "Yetkazib beruvchiga to‘lov",
   "action.receipt.copy": "Chek nusxasi",
+  "action.stock_ai.upload": "AI-qabul: nakladnoy yuklandi",
+  "action.stock_ai.extract": "AI-qabul: nakladnoy o‘qildi",
   "line.auth.login": "Dasturga kirish",
   "line.product.price": "«{name}»: narx {from} → {to}",
   "line.product.barcode.delete": "«{name}»: {code} shtrixkodi oʻchirildi",
@@ -114,6 +120,8 @@ const uzLatn: Record<AuditKey, string> = {
   "line.stock.write_off": "Hisobdan chiqarish №{number}: «{name}», {qty}, summa {totalCost}",
   "line.supplier.payment": "Yetkazib beruvchiga to‘lov {amount}, qarz qoldig‘i {balance}",
   "line.receipt.copy": "Chek nusxasi №{number}",
+  "line.stock_ai.upload": "Nakladnoy {fileName}, {size} bayt",
+  "line.stock_ai.extract": "O‘qilgan pozitsiyalar: {items}",
   "line.unknown": "Tavsifsiz yozuv",
 };
 
