@@ -83,11 +83,11 @@ export function KassaScreen({
   const [expired, setExpired] = useState(false);
   const [info, setInfo] = useState<string>();
   const [paying, setPaying] = useState(false);
+  // Телефон: корзина открывается поверх каталога (от md и шире не используется).
+  const [cartOpen, setCartOpen] = useState(false);
   const [done, setDone] = useState<{ receipt: ReceiptView; change: bigint } | null>(null);
   const [saleCount, setSaleCount] = useState(0);
   // Повторная печать чека из списка «Последние чеки».
-  // Телефон: корзина открывается поверх каталога (от md и шире не используется).
-  const [cartOpen, setCartOpen] = useState(false);
   const [copy, setCopy] = useState<ReceiptView | null>(null);
   const [receiptsOpen, setReceiptsOpen] = useState(false);
   // Окно «Погасить долг» для выбранного клиента (H1).
@@ -227,10 +227,10 @@ export function KassaScreen({
     setPaying(false);
     if (result.ok) {
       pendingUuid.current = null;
+      setCartOpen(false);
       setDone({ receipt: result.receipt, change: plan.change });
       setLines([]);
       setCustomer(null);
-      setCartOpen(false);
       setSaleCount((c) => c + 1);
       router.refresh();
       return;
@@ -316,9 +316,6 @@ export function KassaScreen({
               boosters={boosters}
             />
             <BottomStrip product={selected} categoryName={categoryName} sales={recentSales} onOpenReceipt={setCopy} />
-          </div>
-          <CartPanel
-            key={saleCount}
             <button
               type="button"
               onClick={() => setCartOpen(true)}
@@ -327,11 +324,14 @@ export function KassaScreen({
               <ShoppingBasket className="size-5" aria-hidden />
               {t("pos.cart.open", { count: lines.length })}
             </button>
+          </div>
+          <CartPanel
+            key={saleCount}
+            open={cartOpen}
+            onClose={() => setCartOpen(false)}
             lines={lines}
             byId={byId}
             paying={paying}
-            open={cartOpen}
-            onClose={() => setCartOpen(false)}
             onQty={(key, delta, min) => updateLines((cur) => changeQty(cur, key, delta, min))}
             onSetQty={(key, qty) => updateLines((cur) => setQty(cur, key, qty))}
             onRemove={(key) => updateLines((cur) => removeLine(cur, key))}
