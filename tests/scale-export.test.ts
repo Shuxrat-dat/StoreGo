@@ -5,7 +5,7 @@ import { POST as productsPost } from "@/app/api/v1/products/route";
 import { prisma } from "@/lib/db";
 import { scaleMessages } from "@/lib/i18n/scale-messages";
 import { hashToken } from "@/modules/auth/service";
-import { scaleExportCsv, scaleExportYesPos } from "@/modules/equipment/scale-export";
+import { buildYesPosFile, scaleExportCsv, scaleExportYesPos } from "@/modules/equipment/scale-export";
 import { getTestUrls } from "./test-env.cjs";
 
 // Файл весовых товаров для весов (E5a): содержимое, формат CSV, права и изоляция магазинов.
@@ -42,6 +42,89 @@ describe("файл для весов: без базы", () => {
 
   test("тексты ru и uz-Latn с одинаковыми ключами", () => {
     expect(Object.keys(scaleMessages["uz-Latn"]).sort()).toEqual(Object.keys(scaleMessages.ru).sort());
+  });
+});
+
+describe("scale.txt для программы-отправщика (шаг 2): без базы", () => {
+  const EXAMPLE = "9999;TEST kg;;1000 ;0;0;0;9999;0;0;;01.01.01;0;7;11;0;01.01.2001";
+  const bytesOf = (r: { bytes: Uint8Array }) => Buffer.from(r.bytes);
+
+  test("пример владельца, проверенный на весах: байты совпадают (BOM, CRLF)", () => {
+    const r = buildYesPosFile([{ plu: "9999", name: "TEST kg", price: "1000.00" }]);
+    expect(bytesOf(r).equals(Buffer.from(`﻿${EXAMPLE}\r\n`, "utf8"))).toBe(true);
+    expect([...bytesOf(r).subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+    expect(r).toMatchObject({ written: 1, skipped: [], warnings: [] });
+  });
+
+  test("тот же результат, что у кнопки «Файл для YesPOS» (E5a-2) при настройках по умолчанию", () => {
+    const items = [
+      { plu: "100", name: "Olma; kg", price: "15000.00" },
+      { plu: "7", name: "Мука", price: "9500.50" },
+    ];
+    expect(bytesOf(buildYesPosFile(items)).toString("utf8")).toBe(scaleExportYesPos(items));
+  });
+
+  test("priceMultiplier: ×100 и округление; по умолчанию 1", () => {
+    const row = (price: string, mult?: string) =>
+      bytesOf(buildYesPosFile([{ plu: "1", name: "X", price }], { priceMultiplier: mult })).toString("utf8").split(";")[3];
+    expect(row("10.00")).toBe("10 ");
+    expect(row("10.00", "100")).toBe("1000 ");
+    expect(row("9.995", "1")).toBe("10 ");
+    expect(row("0.125", "10")).toBe("1.25 ");
+    expect(() => buildYesPosFile([], { priceMultiplier: "0" })).toThrow();
+    expect(() => buildYesPosFile([], { priceMultiplier: "abc" })).toThrow();
+  });
+
+  test("кириллица: UTF-8 с BOM по умолчанию, win1251 — по настройке, без BOM", () => {
+    const item = [{ plu: "5", name: "Мука", price: "9500.00" }];
+    expect(bytesOf(buildYesPosFile(item)).includes(Buffer.from("Мука", "utf8"))).toBe(true);
+    const win = bytesOf(buildYesPosFile(item, { encoding: "win1251" }));
+    expect(win.includes(Buffer.from([0xcc, 0xf3, 0xea, 0xe0]))).toBe(true);
+    expect(win[0]).toBe(0x35); // «5», без BOM
+    expect(win.subarray(-2)).toEqual(Buffer.from([0x0d, 0x0a]));
+  });
+
+  test("дубль PLU и пустой PLU пропускаются с причиной, остальное записывается", () => {
+    const r = buildYesPosFile([
+      { plu: "1", name: "Мука", price: "9500.00" },
+      { plu: "1", name: "Рис", price: "30000.00" },
+      { plu: " ", name: "Без кода", price: "1.00" },
+      { plu: "2", name: "Сахар", price: "12000.00" },
+    ]);
+    expect(r.written).toBe(2);
+    expect(r.skipped).toEqual([
+      { plu: "1", name: "Рис", reason: "DUPLICATE_PLU" },
+      { plu: "", name: "Без кода", reason: "NO_PLU" },
+    ]);
+    expect(bytesOf(r).toString("utf8")).not.toContain("Рис");
+  });
+
+  test("нулевая цена попадает в файл с предупреждением; длинное название режется по настройке с предупреждением", () => {
+    const r = buildYesPosFile(
+      [
+        { plu: "1", name: "Бесплатный", price: "0.00" },
+        { plu: "2", name: "Очень длинное название товара", price: "100.00" },
+      ],
+      { maxNameLength: 10 },
+    );
+    expect(r.written).toBe(2);
+    expect(r.warnings).toEqual([
+      { plu: "1", name: "Бесплатный", reason: "ZERO_PRICE" },
+      { plu: "2", name: "Очень длинное название товара", reason: "NAME_TRUNCATED" },
+    ]);
+    expect(bytesOf(r).toString("utf8")).toContain("2;Очень длин;;100 ;");
+    // Без настройки название не режется.
+    expect(buildYesPosFile([{ plu: "2", name: "Очень длинное название товара", price: "100.00" }]).warnings).toEqual([]);
+  });
+
+  test("«;» и переводы строк в названии заменяются пробелом: колонок всегда 17", () => {
+    const text = bytesOf(buildYesPosFile([{ plu: "3", name: "А;Б\r\nВ", price: "5.00" }])).toString("utf8");
+    expect(text.slice(1).trimEnd().split(";")).toHaveLength(17);
+    expect(text).toContain("3;А Б В;;5 ;");
+  });
+
+  test("пустой список — только BOM", () => {
+    expect(bytesOf(buildYesPosFile([])).equals(Buffer.from([0xef, 0xbb, 0xbf]))).toBe(true);
   });
 });
 
