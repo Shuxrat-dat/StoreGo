@@ -61,6 +61,8 @@ const ru = {
   "line.stock_ai.extract": "Разобрано позиций: {items}",
   "action.scale.sync": "Выгрузка товаров для весов",
   "line.scale.sync": "Выгружено весовых товаров: {items}",
+  "action.weighed.setup": "Подготовка весовых товаров",
+  "line.weighed.setup": "Категории и PLU весовых товаров изменены пачкой",
   "line.unknown": "Запись без описания",
 };
 
@@ -126,6 +128,8 @@ const uzLatn: Record<AuditKey, string> = {
   "line.stock_ai.extract": "O‘qilgan pozitsiyalar: {items}",
   "action.scale.sync": "Tarozi uchun tovarlarni yuklash",
   "line.scale.sync": "Yuklangan tarozi tovarlari: {items}",
+  "action.weighed.setup": "Tarozi tovarlarini tayyorlash",
+  "line.weighed.setup": "Tarozi tovarlarining toifalari va PLU raqamlari birdaniga o‘zgartirildi",
   "line.unknown": "Tavsifsiz yozuv",
 };
 

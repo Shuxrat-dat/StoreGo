@@ -6,6 +6,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { Card, PageBody, PageHeader } from "@/components/ui/page";
 import { getLocale } from "@/lib/i18n/server";
 import { scaleTranslate } from "@/lib/i18n/scale-messages";
+import { weighedSetupTranslate } from "@/lib/i18n/weighed-setup-messages";
 import { can } from "@/lib/permissions";
 import { getSessionUser } from "@/lib/session";
 import { getScaleProfile } from "@/modules/equipment/scale";
@@ -28,6 +29,11 @@ export default async function ScalePage() {
       </Link>
       <PageHeader title={scaleTranslate(locale, "title")} />
       <ScaleSetup locale={locale} initial={profile} />
+      {can(user, "catalog.edit") && (
+        <Link href="/app/equipment/scale/setup" className={buttonVariants({ size: "lg", variant: "outline" }) + " h-11 self-start"}>
+          {weighedSetupTranslate(locale, "title")}
+        </Link>
+      )}
       {/* Выгрузка весовых товаров в весы (E5a): файл для программы производителя весов. */}
       <Card title={t("export.title")}>
         <div className="flex flex-col gap-3 text-base">

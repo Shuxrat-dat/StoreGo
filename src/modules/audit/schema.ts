@@ -23,6 +23,7 @@ export const AUDIT_ACTIONS = [
   "stock_ai.upload",
   "stock_ai.extract",
   "scale.sync",
+  "weighed.setup",
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
