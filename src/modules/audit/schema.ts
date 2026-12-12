@@ -22,6 +22,7 @@ export const AUDIT_ACTIONS = [
   "receipt.copy",
   "stock_ai.upload",
   "stock_ai.extract",
+  "scale.sync",
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

@@ -23,6 +23,8 @@
     "ops:restore": "tsx scripts/ops/restore.ts",
     "ops:autostart": "tsx scripts/ops/install-autostart.ts",
     "ops:shortcut": "tsx scripts/ops/shortcut.ts",
+    "scale-sync": "tsx scripts/scale-sync/index.ts",
+    "scale-sync:token": "tsx scripts/scale-sync/make-token.ts",
     "release": "tsx scripts/ops/release.ts",
     "installer": "tsx scripts/installer/build.ts",
     "installer:offline": "tsx scripts/installer/build-offline.ts",

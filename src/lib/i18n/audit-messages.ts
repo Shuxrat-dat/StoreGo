@@ -59,6 +59,8 @@ const ru = {
   "line.receipt.copy": "Копия чека №{number}",
   "line.stock_ai.upload": "Накладная {fileName}, {size} байт",
   "line.stock_ai.extract": "Разобрано позиций: {items}",
+  "action.scale.sync": "Выгрузка товаров для весов",
+  "line.scale.sync": "Выгружено весовых товаров: {items}",
   "line.unknown": "Запись без описания",
 };
 
@@ -122,6 +124,8 @@ const uzLatn: Record<AuditKey, string> = {
   "line.receipt.copy": "Chek nusxasi №{number}",
   "line.stock_ai.upload": "Nakladnoy {fileName}, {size} bayt",
   "line.stock_ai.extract": "O‘qilgan pozitsiyalar: {items}",
+  "action.scale.sync": "Tarozi uchun tovarlarni yuklash",
+  "line.scale.sync": "Yuklangan tarozi tovarlari: {items}",
   "line.unknown": "Tavsifsiz yozuv",
 };
 
