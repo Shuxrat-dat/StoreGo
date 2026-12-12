@@ -4,7 +4,7 @@ import { assertCan } from "@/lib/permissions";
 import { withTenant } from "@/lib/tenant-context";
 import type { CurrentUser } from "@/modules/auth/service";
 import { recordAudit } from "@/modules/audit/service";
-import { MAX_PLU, RESERVED_PLU, suggestGroup, GROUPS } from "./weighed-plan";
+import { MAX_PLU, RESERVED_PLU, suggestGroup, GROUPS, type PluItem } from "./weighed-plan";
 
 // Подготовка весовых товаров: категории и номера PLU пачкой (после «ок» владельца на предпросмотр).
 // Предпросмотр считает страница (weighed-plan.ts); здесь только чтение исходных данных и запись ровно показанного списка.
@@ -100,4 +100,16 @@ export async function applyWeighedPlu(actor: CurrentUser, raw: unknown) {
     await recordAudit(tx, actor, { action: "weighed.setup", entity: "product", details: { kind: "plu", assigned, skipped } });
     return { assigned, skipped };
   });
+}
+
+// Весовые товары с PLU для шпаргалки (страница «Весовые товары: PLU» и печать на принтере этикеток).
+export async function getWeighedPluList(actor: CurrentUser): Promise<PluItem[]> {
+  assertCan(actor, "printer.manage");
+  const rows = await withTenant(actor.tenantId, (tx) =>
+    tx.product.findMany({
+      where: { isWeighed: true, isActive: true, archivedAt: null, plu: { not: null } },
+      select: { id: true, name: true, plu: true, salePrice: true, imageUrl: true, category: { select: { name: true } } },
+    }),
+  );
+  return rows.map((r) => ({ id: r.id, name: r.name, plu: Number(r.plu), category: r.category?.name ?? "", price: r.salePrice.toFixed(2), imageUrl: r.imageUrl }));
 }

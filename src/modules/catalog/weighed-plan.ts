@@ -73,3 +73,13 @@ export function planPlu(products: PlanProduct[], opts: PlanOptions = {}): PlanRo
   });
   return products.map((p) => out.get(p.id)!);
 }
+
+// Список «Весовые товары: PLU»: поиск по названию и номеру, фильтр по категории, сортировка по PLU или названию.
+export type PluItem = { id: string; name: string; plu: number; category: string; price: string; imageUrl: string | null };
+export type PluFilter = { q?: string; category?: string; sort?: "plu" | "name" };
+
+export function filterPluItems(items: PluItem[], f: PluFilter): PluItem[] {
+  const q = (f.q ?? "").trim().toLowerCase();
+  const out = items.filter((i) => (!f.category || i.category === f.category) && (!q || i.name.toLowerCase().includes(q) || String(i.plu).startsWith(q)));
+  return out.sort((a, b) => (f.sort === "name" ? byName(a.name, b.name) : a.plu - b.plu));
+}

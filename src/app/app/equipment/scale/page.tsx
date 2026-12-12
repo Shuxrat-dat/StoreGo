@@ -29,6 +29,9 @@ export default async function ScalePage() {
       </Link>
       <PageHeader title={scaleTranslate(locale, "title")} />
       <ScaleSetup locale={locale} initial={profile} />
+      <Link href="/app/equipment/scale/plu" className={buttonVariants({ size: "lg", variant: "outline" }) + " h-11 self-start"}>
+        {weighedSetupTranslate(locale, "list.title")}
+      </Link>
       {can(user, "catalog.edit") && (
         <Link href="/app/equipment/scale/setup" className={buttonVariants({ size: "lg", variant: "outline" }) + " h-11 self-start"}>
           {weighedSetupTranslate(locale, "title")}

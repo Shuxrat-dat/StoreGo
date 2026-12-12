@@ -30,7 +30,7 @@ import {
 // печати браузера. Каждая этикетка — отдельный лист размера этикетки (@page), размер бумаги в драйвере — такой же.
 
 // Печать: на время печати у <html> класс printing-labels, видна только область этикеток (она вынесена прямо в <body>).
-const PRINT_CSS = `
+export const PRINT_CSS = `
 @media screen { #label-print-area { display: none !important; } }
 @media print {
   html:not(.printing-labels) #label-print-area { display: none !important; }

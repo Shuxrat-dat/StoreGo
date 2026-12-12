@@ -1,4 +1,4 @@
-import { planPlu, suggestGroup, type PlanProduct } from "@/modules/catalog/weighed-plan";
+import { filterPluItems, planPlu, suggestGroup, type PlanProduct } from "@/modules/catalog/weighed-plan";
 
 describe("suggestGroup", () => {
   it.each([
@@ -46,5 +46,22 @@ describe("planPlu", () => {
     expect(rows.map((r) => r.reason)).toEqual([undefined, undefined, "NO_ROOM"]);
     const top = planPlu([p("1", "A", "x"), p("2", "B", "x")], { ranges: { x: { from: 9998 } }, size: 10 });
     expect(top.map((r) => r.plu)).toEqual([9998, null]);
+  });
+});
+
+describe("filterPluItems", () => {
+  const items = [
+    { id: "1", name: "Сыр Gouda", plu: 300, category: "Сыры", price: "1", imageUrl: null },
+    { id: "2", name: "Анор", plu: 11, category: "Фрукты", price: "1", imageUrl: null },
+    { id: "3", name: "Лимон", plu: 12, category: "Фрукты", price: "1", imageUrl: null },
+  ];
+  it("сортировка по PLU и по названию", () => {
+    expect(filterPluItems(items, {}).map((i) => i.plu)).toEqual([11, 12, 300]);
+    expect(filterPluItems(items, { sort: "name" }).map((i) => i.name)).toEqual(["Анор", "Лимон", "Сыр Gouda"]);
+  });
+  it("поиск по названию и по началу номера, фильтр по категории", () => {
+    expect(filterPluItems(items, { q: "gouda" }).map((i) => i.id)).toEqual(["1"]);
+    expect(filterPluItems(items, { q: "1" }).map((i) => i.plu)).toEqual([11, 12]);
+    expect(filterPluItems(items, { category: "Фрукты" })).toHaveLength(2);
   });
 });
