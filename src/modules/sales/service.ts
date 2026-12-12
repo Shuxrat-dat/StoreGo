@@ -10,6 +10,7 @@ import { applyMovement, lockNumbering } from "@/modules/inventory/queries";
 import { applySaleLoyalty, loyaltyOfSale, type SaleLoyalty } from "@/modules/loyalty/service";
 import { detectLowStock, tryEnqueueEvent, type EventPayload } from "@/modules/notifications/events";
 import { requireOpenShift } from "@/modules/shifts/service";
+import { assertSubscriptionNotBlocked } from "@/modules/subscriptions/service";
 import { assertTenantFeature } from "@/modules/tenants/service";
 import { createSaleSchema, listSalesSchema, saleIdSchema } from "./schema";
 
@@ -103,6 +104,7 @@ async function existingResult(tx: TenantTx, actor: CurrentUser, row: SaleRow) {
 // Повтор с тем же client_uuid возвращает уже проведённый чек (created: false). Остаток продажу не блокирует (D14).
 export async function createSale(actor: CurrentUser, raw: unknown) {
   assertCan(actor, "sales.create");
+  await assertSubscriptionNotBlocked(actor.tenantId);
   if (!actor.storeId) throw new AppError("VALIDATION_ERROR", "User has no store");
   const storeId = actor.storeId;
   const input = createSaleSchema.parse(raw);

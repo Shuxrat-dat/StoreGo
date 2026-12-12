@@ -7,6 +7,7 @@ import { withTenant } from "@/lib/tenant-context";
 import type { CurrentUser } from "@/modules/auth/service";
 import { recordAuditSafe } from "@/modules/audit/service";
 import { debtBalanceOf } from "@/modules/customers/debt-service";
+import { resolveReceiptPhone } from "@/modules/equipment/receipt-contact";
 import { loyaltyOfSale } from "@/modules/loyalty/service";
 import { getSale } from "@/modules/sales/service";
 import { PrinterError, sendRaw, type PrinterConfig } from "./device";
@@ -35,8 +36,6 @@ export const printTestSchema = z.object({ width: widthSchema, locale: localeSche
 function labels(locale: Locale, number?: number): ReceiptLabels {
   const t = (key: Parameters<typeof translate>[1], vars?: Record<string, string | number>) => translate(locale, key, vars);
   return {
-    brand: "StoreGo",
-    notFiscal: t("pos.receipt.notFiscal"),
     copy: t("pos.receipt.copy"),
     title: t("pos.receipt.title", { number: number ?? 0 }),
     total: t("pos.total"),
@@ -52,6 +51,7 @@ function labels(locale: Locale, number?: number): ReceiptLabels {
     received: t("pos.received"),
     change: t("pos.change"),
     thanks: t("pos.receipt.thanks"),
+    contact: t("pos.receipt.contact"),
     currency: t("pos.currency"),
   };
 }
@@ -111,6 +111,7 @@ export async function printSale(actor: CurrentUser, saleId: string, raw: unknown
     copy: input.copy,
     change: input.change,
     openDrawer: config.drawer && hasCash && !input.copy,
+    contactPhone: await resolveReceiptPhone(actor.tenantId, actor.storeId),
   });
   await deliver(config, bytes);
   // Копия чека журналируется (D53): кто и какой чек напечатал повторно.

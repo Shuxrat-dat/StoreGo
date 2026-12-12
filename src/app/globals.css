@@ -188,6 +188,27 @@
   }
 }
 
+/* Те же размеры, что и при печати: перед печатью чек измеряется на экране (вне окна), чтобы задать длину листа
+   по высоте чека (print-page-size.ts). Сама область на экране скрыта правилом выше. */
+#receipt-print-area {
+  font-family: var(--font-mono, "Courier New", Courier, monospace);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  box-sizing: border-box;
+}
+#receipt-print-area.print-w-58 {
+  width: 48mm;
+  padding: 2mm 2.5mm;
+  font-size: 12px;
+  line-height: 1.25;
+}
+#receipt-print-area.print-w-80 {
+  width: 72mm;
+  padding: 3mm 3mm;
+  font-size: 14px;
+  line-height: 1.3;
+}
+
 @media print {
   @page {
     margin: 0;
@@ -205,6 +226,16 @@
     overflow: visible !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
+  }
+
+  /* Печать чека (print-page-size.ts): всё, кроме чека, убирается совсем. Невидимые элементы занимали бы место,
+     и после чека печатались бы пустые листы. */
+  html.printing-receipt body > *:not(#receipt-print-area) {
+    display: none !important;
+  }
+
+  html.printing-receipt #receipt-print-area {
+    position: static !important;
   }
 
   /* Скрываем все элементы страницы от печати */
@@ -242,6 +273,12 @@
     border: none !important;
     font-family: var(--font-mono, "Courier New", Courier, monospace) !important;
     font-variant-numeric: tabular-nums !important;
+    /* Термопринтер печатает тонкие линии шрифта бледно-серыми: весь чек жирнее (фото чека с XP-80T, 29.11.2026). */
+    font-weight: 700 !important;
+  }
+
+  #receipt-print-area * {
+    font-weight: inherit !important;
   }
 
   /* Ширина — печатная зона ленты, а не ширина бумаги: у ленты 58 мм она обычно ~48 мм, у ленты 80 мм ~72 мм.
@@ -251,7 +288,7 @@
     width: 48mm !important;
     max-width: 48mm !important;
     padding: 2mm 2.5mm !important;
-    font-size: 11px !important;
+    font-size: 12px !important;
     line-height: 1.25 !important;
   }
 
@@ -259,8 +296,8 @@
     box-sizing: border-box !important;
     width: 72mm !important;
     max-width: 72mm !important;
-    padding: 3mm 4mm !important;
-    font-size: 12px !important;
+    padding: 3mm 3mm !important;
+    font-size: 14px !important;
     line-height: 1.3 !important;
   }
 }

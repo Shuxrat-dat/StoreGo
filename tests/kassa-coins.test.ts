@@ -48,8 +48,6 @@ describe("чек на принтере: монеты клиента", () => {
     loyalty: { accrued: 700, welcome: 1000, balance: 1700 },
   };
   const labels = (withLoyalty: boolean): BuildOptions["labels"] => ({
-    brand: "StoreGo",
-    notFiscal: translate(locale, "pos.receipt.notFiscal"),
     copy: translate(locale, "pos.receipt.copy"),
     title: translate(locale, "pos.receipt.title", { number: 5 }),
     total: translate(locale, "pos.total"),

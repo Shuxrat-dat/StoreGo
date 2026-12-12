@@ -44,8 +44,10 @@ function decode(bytes: Uint8Array, cp: 866 | 1251): { lines: string[]; commands:
       commands.push(`ESC ${c.toString(16)} ${[...bytes.slice(i + 2, i + len)].join(",")}`.trim());
       i += len - 1;
     } else if (b === 0x1d) {
-      commands.push(`GS ${bytes[i + 1].toString(16)} ${[...bytes.slice(i + 2, i + 4)].join(",")}`);
-      i += 3;
+      // GS ! n (размер символов) — 3 байта, GS V m n (обрезка) — 4 байта.
+      const len = bytes[i + 1] === 0x21 ? 3 : 4;
+      commands.push(`GS ${bytes[i + 1].toString(16)} ${[...bytes.slice(i + 2, i + len)].join(",")}`);
+      i += len - 1;
     } else if (b === 0x0a) {
       lines.push(cur);
       cur = "";
@@ -72,8 +74,6 @@ const options = (locale: Locale, over: Partial<BuildOptions> = {}): BuildOptions
   storeName: "Магазин Барака",
   unitLabel: (c) => unitLabel(locale, c),
   labels: {
-    brand: "StoreGo",
-    notFiscal: translate(locale, "pos.receipt.notFiscal"),
     copy: translate(locale, "pos.receipt.copy"),
     title: translate(locale, "pos.receipt.title", { number: 7 }),
     total: translate(locale, "pos.total"),
@@ -84,6 +84,7 @@ const options = (locale: Locale, over: Partial<BuildOptions> = {}): BuildOptions
     received: translate(locale, "pos.received"),
     change: translate(locale, "pos.change"),
     thanks: translate(locale, "pos.receipt.thanks"),
+    contact: translate(locale, "pos.receipt.contact"),
     currency: translate(locale, "pos.currency"),
   },
   ...over,
@@ -153,9 +154,12 @@ describe("чек ESC/POS", () => {
     }
   });
 
-  it("содержимое: НЕ ФИСКАЛЬНЫЙ ЧЕК, номер, суммы, оплата, принято и сдача при продаже", () => {
-    const text = decode(buildReceiptBytes(receipt, options("ru", { change: "7500" })), 866).lines.join("\n");
-    for (const part of ["StoreGo", "Магазин Барака", "*** НЕ ФИСКАЛЬНЫЙ ЧЕК ***", "Чек №7", "23.10.2026 13:15", "2 шт x 12 500", "25 000", "1,25 кг x 14 000", "17 500", "ИТОГО:", "42 500 сум", "Наличные:", "Принято:", "50 000 сум", "Сдача:", "7 500 сум", "Спасибо за покупку!"]) {
+  it("содержимое (вид как у магазина, 29.11.2026): название, номер и дата, товары через пунктир, суммы, оплата, принято и сдача, телефон", () => {
+    const text = decode(buildReceiptBytes(receipt, options("ru", { change: "7500", contactPhone: "+998 90 101 56 44" })), 866).lines.join("\n");
+    expect(text).not.toContain("StoreGo");
+    expect(text).not.toContain("ФИСКАЛЬН");
+    expect(text).toContain("- - - -");
+    for (const part of ["Магазин Барака", "Чек №7 - 23.10.2026 13:15", "Для связи:", "+998 90 101 56 44", "2 шт x 12 500", "25 000", "1,25 кг x 14 000", "17 500", "ИТОГО:", "42 500 сум", "Наличные:", "Принято:", "50 000 сум", "Сдача:", "7 500 сум", "Спасибо за покупку!"]) {
       expect(text).toContain(part);
     }
     expect(text).not.toContain("КОПИЯ");
@@ -164,7 +168,7 @@ describe("чек ESC/POS", () => {
   it("копия чека: метка «КОПИЯ ЧЕКА», без «Принято» и «Сдача» даже если сдача передана", () => {
     const text = decode(buildReceiptBytes(receipt, options("ru", { copy: true, change: "7500" })), 866).lines.join("\n");
     expect(text).toContain("*** КОПИЯ ЧЕКА ***");
-    expect(text).toContain("*** НЕ ФИСКАЛЬНЫЙ ЧЕК ***");
+    expect(text).not.toContain("Для связи:");
     expect(text).not.toContain("Принято");
     expect(text).not.toContain("Сдача");
   });
@@ -189,7 +193,7 @@ describe("чек ESC/POS", () => {
 
   it("узбекский чек печатается безопасными знаками", () => {
     const text = decode(buildReceiptBytes(receipt, options("uz-Latn")), 866).lines.join("\n");
-    expect(text).toContain("FISKAL BO'LMAGAN CHEK");
+    expect(text).toContain("Xaridingiz uchun rahmat!");
     expect(text).toContain("so'm");
     expect(text).not.toContain("ʻ");
     expect(text).not.toMatch(/<[0-9a-f]{2}>/);

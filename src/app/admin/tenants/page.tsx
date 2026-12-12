@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ZodError } from "zod";
 import { TenantPlan, type TenantPlanLabels } from "@/components/admin/tenant-plan";
+import { TenantSubscriptionManager } from "@/components/admin/tenant-subscription";
 import { AdminLogoutButton } from "@/components/admin/logout-button";
 import { buttonVariants } from "@/components/ui/button";
 import { getAdminSession } from "@/lib/admin-session";
@@ -98,17 +99,27 @@ export default async function AdminTenantsPage({ searchParams }: PageProps<"/adm
       ) : (
         <ul className="flex flex-col gap-4">
           {data.items.map((tenant) => (
-            <li key={`${tenant.id}:${tenant.plan}`} className="flex flex-col gap-3 rounded-xl border p-4 sm:flex-row sm:items-start sm:justify-between">
-              <div className="flex min-w-0 flex-col gap-1">
-                <span className="break-words text-lg font-semibold">{tenant.name}</span>
-                {tenant.storeName && <span className="text-sm text-neutral-500">{tenant.storeName}</span>}
-                <span className="text-sm">
-                  {t("tenants.owner")}: {tenant.ownerLogin ? `${tenant.ownerName ?? ""} · ${tenant.ownerLogin}` : t("tenants.noOwner")}
-                </span>
-                <span className="text-sm text-neutral-500">{t("tenants.usage", { staff: tenant.staffCount, registers: tenant.registerCount })}</span>
-                <span className="text-xs text-neutral-500">{t("tenants.created", { date: when.format(new Date(tenant.createdAt)) })}</span>
+            <li key={`${tenant.id}:${tenant.plan}`} className="flex flex-col gap-3 rounded-xl border p-4">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                <div className="flex min-w-0 flex-col gap-1">
+                  <span className="break-words text-lg font-semibold">{tenant.name}</span>
+                  {tenant.storeName && <span className="text-sm text-neutral-500">{tenant.storeName}</span>}
+                  <span className="text-sm">
+                    {t("tenants.owner")}: {tenant.ownerLogin ? `${tenant.ownerName ?? ""} · ${tenant.ownerLogin}` : t("tenants.noOwner")}
+                  </span>
+                  <span className="text-sm text-neutral-500">{t("tenants.usage", { staff: tenant.staffCount, registers: tenant.registerCount })}</span>
+                  <span className="text-xs text-neutral-500">{t("tenants.created", { date: when.format(new Date(tenant.createdAt)) })}</span>
+                </div>
+                <TenantPlan id={tenant.id} plan={tenant.plan} labels={labels} />
               </div>
-              <TenantPlan id={tenant.id} plan={tenant.plan} labels={labels} />
+              <TenantSubscriptionManager
+                id={tenant.id}
+                plan={tenant.plan}
+                status={tenant.subscriptionStatus}
+                periodEnd={tenant.subscriptionEnd}
+                daysLeft={tenant.daysLeft}
+                isBlocked={tenant.isBlocked}
+              />
             </li>
           ))}
         </ul>

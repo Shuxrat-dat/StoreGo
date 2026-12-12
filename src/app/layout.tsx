@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { LanguageBar } from "@/components/language-bar";
 import { LocaleProvider } from "@/lib/i18n/client";
@@ -15,11 +15,22 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+export const viewport: Viewport = {
+  themeColor: "#09090b",
+  width: "device-width",
+  initialScale: 1,
+};
+
 export async function generateMetadata(): Promise<Metadata> {
   const { t } = await getT();
   return {
     title: process.env.APP_NAME ?? t("app.title"),
     description: t("app.description"),
+    appleWebApp: {
+      capable: true,
+      statusBarStyle: "default",
+      title: "StoreGo",
+    },
   };
 }
 

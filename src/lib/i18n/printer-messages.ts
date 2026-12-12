@@ -68,6 +68,13 @@ const ru = {
   "setup.network": "Сетевой принтер: PRINTER_MODE=network, PRINTER_HOST=адрес принтера (например 192.168.1.50), PRINTER_PORT=9100.",
   "setup.extra": "Дополнительно: PRINTER_CODEPAGE=866 (или 1251, если вместо букв иероглифы), PRINTER_DRAWER=on — открывать ящик после наличной продажи.",
   "setup.note": "Если принтер не отвечает, чек напечатается через браузер: продажа не пострадает.",
+  "contact.title": "Телефон на чеке",
+  "contact.hint": "Печатается внизу чека под строкой «Для связи:». Оставьте пустым, чтобы не печатать.",
+  "contact.label": "Телефон магазина",
+  "contact.save": "Сохранить телефон",
+  "contact.saved": "Сохранено. Новые чеки будут с этим телефоном.",
+  "contact.removed": "Телефон убран с чека.",
+  "contact.invalid": "Только цифры, пробелы и знаки + - ( ), не длиннее 40 символов.",
 } as const;
 
 export type PrinterKey = keyof typeof ru;
@@ -139,6 +146,13 @@ const uzLatn: Record<PrinterKey, string> = {
   "setup.network": "Tarmoq printeri: PRINTER_MODE=network, PRINTER_HOST=printer manzili (masalan 192.168.1.50), PRINTER_PORT=9100.",
   "setup.extra": "Qo‘shimcha: PRINTER_CODEPAGE=866 (harflar o‘rniga belgilar chiqsa 1251), PRINTER_DRAWER=on — naqd savdodan keyin qutini ochish.",
   "setup.note": "Printer javob bermasa, chek brauzer orqali chop etiladi: savdoga zarar yetmaydi.",
+  "contact.title": "Chekdagi telefon",
+  "contact.hint": "Chek pastida «Murojat uchun:» qatoridan keyin chiqadi. Chiqarmaslik uchun bo‘sh qoldiring.",
+  "contact.label": "Do‘kon telefoni",
+  "contact.save": "Telefonni saqlash",
+  "contact.saved": "Saqlandi. Yangi cheklarda shu telefon chiqadi.",
+  "contact.removed": "Telefon chekdan olib tashlandi.",
+  "contact.invalid": "Faqat raqamlar, bo‘sh joy va + - ( ) belgilari, 40 belgidan oshmasin.",
 };
 
 export const printerMessages: Record<Locale, Record<PrinterKey, string>> = { ru, "uz-Latn": uzLatn };

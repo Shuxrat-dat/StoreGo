@@ -60,3 +60,15 @@ export function assertWithinLimit(plan: Plan, key: LimitKey, current: number): v
     throw new AppError("CONFLICT", "Plan limit reached", { reason: "PLAN_LIMIT", limit: key, max: limit, plan });
   }
 }
+
+// Цены тарифов в сумах/месяц (FR-06, D92). Единственное место; админка и отчёты берут цены отсюда.
+export const PLAN_PRICES: Record<Plan, number> = {
+  START: 100_000,
+  BUSINESS: 200_000,
+  PRO: 400_000,
+};
+
+// Пробный период (дней) и grace period (дней после окончания оплаченного периода).
+export const TRIAL_DAYS = 3;
+export const GRACE_DAYS = 3;
+

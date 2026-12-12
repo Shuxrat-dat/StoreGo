@@ -129,9 +129,9 @@ export type PrintableReceipt = {
   debt?: { balance: string } | null;
 };
 
+// Вид чека — как у магазина Zaliniya Optom (решение владельца 29.11.2026, DECISIONS.md): название магазина крупно,
+// без строк «StoreGo» и «НЕ ФИСКАЛЬНЫЙ», товары разделены пунктиром, внизу телефон магазина (если задан).
 export type ReceiptLabels = {
-  brand: string;
-  notFiscal: string;
   copy: string;
   title: string; // уже с номером чека: «Чек №7»
   total: string;
@@ -147,6 +147,8 @@ export type ReceiptLabels = {
   received: string;
   change: string;
   thanks: string;
+  // «Murojat uchun:» — подпись над телефоном магазина.
+  contact?: string;
   currency: string;
 };
 
@@ -155,6 +157,8 @@ const init = () => [ESC, 0x40];
 const selectCodepage = (cp: Codepage) => [ESC, 0x74, CODEPAGE_ID[cp]];
 const align = (n: 0 | 1) => [ESC, 0x61, n];
 const bold = (on: boolean) => [ESC, 0x45, on ? 1 : 0];
+// Размер символов (GS !): 0x00 — обычный, 0x11 — двойная ширина и высота.
+const size = (n: 0x00 | 0x11) => [GS, 0x21, n];
 const feed = (n: number) => [ESC, 0x64, n];
 // Частичная обрезка бумаги после прогона до ножа.
 const cut = () => [GS, 0x56, 0x42, 0x00];
@@ -176,6 +180,8 @@ export type BuildOptions = {
   change?: string;
   // Открыть ящик после печати.
   openDrawer?: boolean;
+  // Телефон магазина внизу чека («Murojat uchun: …»); нет — строка не печатается.
+  contactPhone?: string | null;
 };
 
 export function buildReceiptBytes(receipt: PrintableReceipt, opts: BuildOptions): Uint8Array {
@@ -187,20 +193,22 @@ export function buildReceiptBytes(receipt: PrintableReceipt, opts: BuildOptions)
   const line = (text: string) => bytes.push(...encodeText(text, opts.codepage), LF);
   const lines = (list: string[]) => list.forEach(line);
 
-  bytes.push(...align(1), ...bold(true));
-  line(L.brand);
-  bytes.push(...bold(false));
-  lines(wrap(opts.storeName, w).map((l) => center(l, w)));
-  line(center(`*** ${L.notFiscal} ***`, w));
+  // Шапка: название магазина крупно (двойной размер, поэтому перенос по половине ширины).
+  bytes.push(...align(1), ...bold(true), ...size(0x11));
+  lines(wrap(opts.storeName, Math.floor(w / 2)));
+  bytes.push(...size(0x00), ...bold(false));
   if (opts.copy) line(center(`*** ${L.copy} ***`, w));
-  line(center(`${L.title} · ${dateTimeText(receipt.createdAt)}`, w));
+  line(center(`${L.title} - ${dateTimeText(receipt.createdAt)}`, w));
   bytes.push(...align(0));
   line(rule);
 
-  for (const it of receipt.items) {
+  // Товары разделены пунктиром «- - -», чтобы позиции не сливались.
+  const itemSeparator = "- ".repeat(Math.floor(w / 2)).trimEnd();
+  receipt.items.forEach((it, index) => {
+    if (index > 0) line(itemSeparator);
     lines(wrap(it.name, w));
     lines(twoColumns(`${qtyText(it.qty)} ${qtyUnitLabel(it, opts.unitLabel)} x ${moneyText(it.unitPrice)}`, moneyText(it.lineTotal), w));
-  }
+  });
   line(rule);
 
   bytes.push(...bold(true));
@@ -229,6 +237,12 @@ export function buildReceiptBytes(receipt: PrintableReceipt, opts: BuildOptions)
   line(rule);
   bytes.push(...align(1));
   line(L.thanks);
+  if (opts.contactPhone && L.contact) {
+    line(L.contact);
+    bytes.push(...bold(true));
+    line(opts.contactPhone);
+    bytes.push(...bold(false));
+  }
   bytes.push(...align(0), ...feed(4), ...cut());
   if (opts.openDrawer) bytes.push(...drawerBytes());
   return Uint8Array.from(bytes);

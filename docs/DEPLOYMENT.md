@@ -15,7 +15,22 @@
 4. БД не открыта в интернет; доступ только внутри Docker-сети.
 5. Приложение подключается ролью БД БЕЗ BYPASSRLS (см. ARCHITECTURE.md).
 
-## Как устроен сервер (фактически, 31.10.2026)
+## Сервер с общим прокси (с 29.11.2026, 189.74.100.159)
+Прежний сервер 185.191.141.45 переустановлен ~12.11.2026 под другой проект (Grand CRM): StoreGo и его база там больше не существуют,
+данные с него не перенесены. StoreGo поставлен заново, с пустой базой, на VPS 189.74.100.159 (eskiz.uz, Ubuntu 24.04, 2 ядра, 4 ГБ),
+где уже работают marvel-crm, yurtora-crm, yurtora-landing и CafePOS.
+- **Прокси:** порты 80/443 держит Caddy проекта marvel-crm (контейнер `marvel_crm_proxy`, файл `/root/marvel-crm/deploy/Caddyfile`,
+  правит только root). Свой Caddy StoreGo здесь не запускается. Программа и лендинг слушают только `172.18.0.1:8051` и `:8052`
+  (`docker-compose.shared-proxy.yml`), общий Caddy пересылает на них `app.storego.yurtora.uz` и `storego.yurtora.uz`
+  (два блока в его Caddyfile; без них домены попадают в общее правило `*.yurtora.uz` проекта yurtora-crm).
+- **Деплой:** `powershell -ExecutionPolicy Bypass -File scripts\server\deploy.ps1 -SharedProxy` (или `-SharedProxy -AppOnly`).
+  Все команды compose на сервере — с двумя файлами: `docker compose -f docker-compose.prod.yml -f docker-compose.shared-proxy.yml …`.
+- **Доступ:** пользователь `deploy` (группа `docker`), ключ `storego_deploy2`. Вход root по паролю на этом сервере открыт —
+  сервер общий, `harden-ssh.sh` без согласия владельцев других проектов не запускать. `bootstrap-root.sh` тоже не запускать
+  (файервол и swap общие).
+- **Резервные копии и мониторинг** на новом сервере не настроены (проверить отдельной задачей).
+
+## Как устроен сервер (фактически, 31.10.2026; сервер 185.191.141.45 больше не используется)
 - **Сервер:** VPS eskiz.uz, Ubuntu 24.04, 1 ядро, 1 ГБ памяти (+ swap 2 ГБ), диск 20 ГБ. Для демо и первых магазинов хватает, для настоящей работы нужно минимум 2 ГБ памяти.
 - **Адреса:** лендинг `https://storego.yurtora.uz`, программа (кабинет, касса, админка продукта) `https://app.storego.yurtora.uz` (записи A в DNS `yurtora.uz`, остальные записи домена не затронуты; `app.storego` отдельной записью, потому что wildcard `*.yurtora.uz` на него не распространяется). Для другого домена меняются только `SITE_ADDRESS` и `LANDING_ADDRESS` в `~/storego/.env`. Лендинг — отдельный проект, описание в `docs/LANDING.md`.
 - **Доступ:** только по SSH-ключу, пользователь `deploy` без прав администратора (в группе `docker`). С 31.10.2026 вход по паролю и вход под root по SSH **закрыты** (`scripts/server/harden-ssh.sh`, файл `/etc/ssh/sshd_config.d/00-storego-hardening.conf`); задачи, которым нужен root, выполняются через веб-консоль провайдера (панель eskiz.uz, VNC). Откат: `rm /etc/ssh/sshd_config.d/00-storego-hardening.conf && systemctl reload ssh` в консоли. Файервол открывает только 22, 80, 443. Порт базы наружу не опубликован.

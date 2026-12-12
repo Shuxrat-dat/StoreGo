@@ -10,6 +10,7 @@ import type { MessageKey } from "@/lib/i18n/messages";
 import { money, parseSom, stockText } from "./cart";
 import type { ReceiptView } from "./sale-api";
 import { printReceiptRequest } from "./print-api";
+import { installReceiptPrint } from "./print-page-size";
 import { loadPrintWidth, savePrintWidth, type PrintWidth } from "./print-width";
 import { formatDateTime } from "./time";
 
@@ -23,7 +24,9 @@ export function getReceiptPrintDetails(receipt: ReceiptView, change: bigint) {
   return { cashPayment, cashAmount, receivedCash, formattedDateTime };
 }
 
-// Чек после проведения продажи. Всегда помечен «НЕ ФИСКАЛЬНЫЙ» (фискализации нет).
+// Чек после проведения продажи. На экране помечен «НЕ ФИСКАЛЬНЫЙ» (фискализации нет); на бумаге — вид как у магазина
+// Zaliniya Optom (решение владельца 29.11.2026, DECISIONS.md): название крупно, без «StoreGo» и «НЕ ФИСКАЛЬНЫЙ»,
+// товары через пунктир, внизу телефон магазина (contactPhone, «Оборудование → Принтер»).
 // copy — повторная печать из списка «Последние чеки»: чек помечен «КОПИЯ ЧЕКА», суммы «Принято» и «Сдача» не показываются
 // (они известны только в момент продажи).
 export function ReceiptDialog({
@@ -33,12 +36,15 @@ export function ReceiptDialog({
   onClose,
   copy = false,
   directPrint = false,
+  contactPhone = null,
 }: {
   receipt: ReceiptView;
   change: bigint;
   storeName: string;
   onClose: () => void;
   copy?: boolean;
+  // Телефон магазина внизу чека («Murojat uchun: …»); null — строки нет.
+  contactPhone?: string | null;
   // Прямая печать на принтер через сервер (PRINTER_MODE в .env). Не вышло — печать через браузер, как раньше.
   directPrint?: boolean;
 }) {
@@ -71,6 +77,9 @@ export function ReceiptDialog({
     setPrintNote(t("pos.print.fallback"));
     window.print();
   }
+
+  // Лист печати ровно по чеку, чтобы принтер не тянул пустую ленту.
+  useEffect(() => installReceiptPrint(printWidth), [printWidth]);
 
   // F10 — быстрая печать чека. Обработчик подписан один раз, поэтому берёт актуальную версию функции из ссылки.
   const printRef = useRef(handlePrint);
@@ -248,33 +257,35 @@ export function ReceiptDialog({
       {createPortal(
       <div id="receipt-print-area" className={printWidth === "58" ? "print-w-58" : "print-w-80"}>
         <div style={{ textAlign: "center", marginBottom: "6px" }}>
-          <div style={{ fontSize: "14px", fontWeight: "bold", textTransform: "uppercase" }}>StoreGo</div>
-          <div style={{ fontSize: "12px", fontWeight: "600" }}>{storeName}</div>
-          <div style={{ fontSize: "10px", marginTop: "2px", fontWeight: "bold" }}>
-            *** {t("pos.receipt.notFiscal")} ***
-          </div>
+          <div style={{ fontSize: "1.7em", fontWeight: "bold", lineHeight: 1.15, wordBreak: "break-word" }}>{storeName}</div>
           {copy && (
-            <div style={{ fontSize: "10px", marginTop: "2px", fontWeight: "bold" }}>
+            <div style={{ fontSize: "0.9em", marginTop: "2px", fontWeight: "bold" }}>
               *** {t("pos.receipt.copy")} ***
             </div>
           )}
-          <div style={{ fontSize: "11px", marginTop: "4px" }}>
-            {t("pos.receipt.title", { number: receipt.number })} · {formatDateTime(receipt.createdAt)}
+          <div style={{ fontSize: "1em", marginTop: "2px" }}>
+            {t("pos.receipt.title", { number: receipt.number })} - {formatDateTime(receipt.createdAt)}
           </div>
         </div>
 
         <div style={{ borderTop: "1px dashed #000", margin: "6px 0" }} />
 
-        <div style={{ display: "flex", flexDirection: "column", gap: "5px" }}>
+        <div style={{ display: "flex", flexDirection: "column" }}>
           {receipt.items.map((i, idx) => (
-            <div key={`${i.productId}-${idx}`} style={{ fontSize: "11px" }}>
-              <div style={{ fontWeight: "600", wordBreak: "break-word" }}>{i.name}</div>
+            <div
+              key={`${i.productId}-${idx}`}
+              style={{ fontSize: "1em", ...(idx > 0 ? { borderTop: "1px dashed #000", marginTop: "4px", paddingTop: "4px" } : {}) }}
+            >
+              <div style={{ wordBreak: "break-word" }}>{i.name}</div>
               <div style={{ display: "flex", justifyContent: "space-between", gap: "4px" }}>
                 <span>
                   {stockText(i.qty)} {qtyUnitLabel(i, unit)} × {i.catalogPrice && <s style={{ marginRight: "4px" }}>{formatMoney(i.catalogPrice, cur)}</s>}
                   {formatMoney(i.unitPrice, cur)}
                 </span>
-                <span style={{ fontWeight: "bold", whiteSpace: "nowrap" }}>{formatMoney(i.lineTotal, cur)}</span>
+                {/* Сумма строки — только когда отличается от цены: при 1 шт. она повторяла бы цену строкой ниже. */}
+                {formatMoney(i.lineTotal, cur) !== formatMoney(i.unitPrice, cur) && (
+                  <span style={{ fontWeight: "bold", whiteSpace: "nowrap" }}>{formatMoney(i.lineTotal, cur)}</span>
+                )}
               </div>
             </div>
           ))}
@@ -286,7 +297,7 @@ export function ReceiptDialog({
           style={{
             display: "flex",
             justifyContent: "space-between",
-            fontSize: "13px",
+            fontSize: "1.2em",
             fontWeight: "bold",
             margin: "4px 0",
           }}
@@ -295,7 +306,7 @@ export function ReceiptDialog({
           <span>{formatMoney(receipt.total, cur)}</span>
         </div>
 
-        <div style={{ fontSize: "11px", display: "flex", flexDirection: "column", gap: "2px" }}>
+        <div style={{ fontSize: "1em", display: "flex", flexDirection: "column", gap: "2px" }}>
           {receipt.payments.map((p) => (
             <div key={p.method} style={{ display: "flex", justifyContent: "space-between" }}>
               <span>{t(p.method === "CASH" ? "pos.pay.cash" : p.method === "COINS" ? "pos.pay.coins" : p.method === "DEBT" ? "pos.pay.debt" : "pos.pay.card")}:</span>
@@ -352,8 +363,14 @@ export function ReceiptDialog({
 
         <div style={{ borderTop: "1px dashed #000", margin: "6px 0" }} />
 
-        <div style={{ textAlign: "center", fontSize: "11px", marginTop: "6px" }}>
-          {t("pos.receipt.thanks")}
+        <div style={{ textAlign: "center", fontSize: "1em", marginTop: "6px" }}>
+          <div>{t("pos.receipt.thanks")}</div>
+          {contactPhone && (
+            <>
+              <div>{t("pos.receipt.contact")}</div>
+              <div style={{ fontWeight: "bold", fontSize: "1em" }}>{contactPhone}</div>
+            </>
+          )}
         </div>
       </div>,
       document.body,

@@ -266,8 +266,6 @@ describe("печать чека в долг", () => {
   };
   const t = (key: Parameters<typeof translate>[1]) => translate("ru", key);
   const labels = {
-    brand: "StoreGo",
-    notFiscal: t("pos.receipt.notFiscal"),
     copy: t("pos.receipt.copy"),
     title: "Чек №3",
     total: t("pos.total"),
@@ -283,9 +281,10 @@ describe("печать чека в долг", () => {
     currency: t("pos.currency"),
   };
 
-  it("строка «В долг» и остаток долга клиента печатаются; чек остаётся «НЕ ФИСКАЛЬНЫЙ»", () => {
+  // С 29.11.2026 строка «НЕ ФИСКАЛЬНЫЙ» на бумажном чеке не печатается (решение владельца, DECISIONS.md).
+  it("строка «В долг» и остаток долга клиента печатаются", () => {
     const bytes = buildReceiptBytes(receipt, { width: "80", codepage: 866, storeName: "Магазин", unitLabel: () => "шт", labels });
-    for (const text of ["В долг", "15 000", "Долг клиента", "НЕ ФИСКАЛЬНЫЙ"]) expect(has(bytes, text)).toBe(true);
+    for (const text of ["В долг", "15 000", "Долг клиента"]) expect(has(bytes, text)).toBe(true);
     expect(has(buildReceiptBytes({ ...receipt, debt: null }, { width: "80", codepage: 866, storeName: "Магазин", unitLabel: () => "шт", labels }), "Долг клиента")).toBe(false);
   });
 });

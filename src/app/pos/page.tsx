@@ -6,6 +6,7 @@ import { can } from "@/lib/permissions";
 import { hasFeature } from "@/lib/plans";
 import { getSessionUser } from "@/lib/session";
 import { getPosCatalog } from "@/modules/inventory/service";
+import { resolveReceiptPhone } from "@/modules/equipment/receipt-contact";
 import { getEffectivePrinter } from "@/modules/printing/settings";
 import { getDebtAccess, getPriceOverrideAccess } from "@/modules/sales/refund-service";
 import { listSales } from "@/modules/sales/service";
@@ -58,6 +59,7 @@ export default async function KassaPage() {
       scaleProfile={catalog.scaleProfile}
       recentSales={sales.items}
       directPrint={(await getEffectivePrinter(user)).config.mode !== "off"}
+      receiptPhone={await resolveReceiptPhone(user.tenantId, user.storeId)}
       customersEnabled={customersEnabled}
       loyaltySettings={loyaltySettings}
       boosters={boosters}

@@ -141,7 +141,7 @@ describe("печать чека напрямую: выключено по умо
 });
 
 describe("печать чека напрямую: сетевой принтер", () => {
-  it("чек уходит на принтер: кодировка CP866, «НЕ ФИСКАЛЬНЫЙ», сумма, обрезка; сдача из запроса", async () => {
+  it("чек уходит на принтер: кодировка CP866, без строк «StoreGo» и «НЕ ФИСКАЛЬНЫЙ» (D98), сумма, обрезка; сдача из запроса", async () => {
     useNetworkPrinter();
     const saleId = await makeSale(owner.cookie);
     const res = await print(owner.cookie, saleId, { width: "58", locale: "ru", change: "5000" });
@@ -151,8 +151,9 @@ describe("печать чека напрямую: сетевой принтер"
     const job = lastJob();
     expect([...job.subarray(0, 5)]).toEqual([0x1b, 0x40, 0x1b, 0x74, 17]);
     expect(job.includes(Buffer.from([0x1d, 0x56, 0x42, 0x00]))).toBe(true);
-    // «НЕ ФИСКАЛЬНЫЙ ЧЕК» в CP866: Н=0x8D, Е=0x85
-    expect(job.includes(Buffer.from([0x8d, 0x85, 0x20, 0x94, 0x88, 0x91, 0x8a]))).toBe(true);
+    // «НЕ ФИСКАЛЬНЫЙ» в CP866 (Н=0x8D, Е=0x85) на бумаге не печатается — решение владельца D98.
+    expect(job.includes(Buffer.from([0x8d, 0x85, 0x20, 0x94, 0x88, 0x91, 0x8a]))).toBe(false);
+    expect(text(job)).not.toContain("StoreGo");
     expect(text(job)).toContain("25 000");
     expect(text(job)).toContain("30 000");
     // Ящик не открывается: PRINTER_DRAWER не включён.

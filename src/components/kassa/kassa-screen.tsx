@@ -38,6 +38,7 @@ export function KassaScreen({
   scaleProfile,
   recentSales,
   directPrint,
+  receiptPhone = null,
   customersEnabled,
   loyaltySettings,
   boosters,
@@ -57,6 +58,8 @@ export function KassaScreen({
   recentSales: ReceiptView[];
   // Прямая печать на принтер включена в настройках сервера (PRINTER_MODE).
   directPrint: boolean;
+  // Телефон магазина внизу чека («Оборудование → Принтер»).
+  receiptPhone?: string | null;
   // Тариф с клиентской базой и право на клиентов: на кассе есть выбор клиента чека (K1).
   customersEnabled: boolean;
   // Правила монет магазина (K2a); null — монеты недоступны на тарифе.
@@ -409,8 +412,8 @@ export function KassaScreen({
           />
         )}
         {receiptsOpen && <ShiftReceiptsDialog sales={recentSales} onOpen={setCopy} onClose={() => setReceiptsOpen(false)} />}
-        {copy && <ReceiptDialog receipt={copy} change={BigInt(0)} storeName={storeName} copy directPrint={directPrint} onClose={() => setCopy(null)} />}
-        {done && <ReceiptDialog receipt={done.receipt} change={done.change} storeName={storeName} directPrint={directPrint} onClose={() => setDone(null)} />}
+        {copy && <ReceiptDialog receipt={copy} change={BigInt(0)} storeName={storeName} copy directPrint={directPrint} contactPhone={receiptPhone} onClose={() => setCopy(null)} />}
+        {done && <ReceiptDialog receipt={done.receipt} change={done.change} storeName={storeName} directPrint={directPrint} contactPhone={receiptPhone} onClose={() => setDone(null)} />}
       </div>
     </div>
   );
