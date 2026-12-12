@@ -41,6 +41,10 @@ services:
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}
       NOTIFY_CRON_KEY: ${NOTIFY_CRON_KEY:-}
+      # Выгрузка весов по токену (D104): в .env только хеш токена; пусто — маршрут отвечает 403.
+      SCALE_SYNC_TOKEN_SHA256: ${SCALE_SYNC_TOKEN_SHA256:-}
+      SCALE_SYNC_TENANT_ID: ${SCALE_SYNC_TENANT_ID:-}
+      SCALE_SYNC_USER_ID: ${SCALE_SYNC_USER_ID:-}
     mem_limit: 480m
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
