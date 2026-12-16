@@ -81,6 +81,21 @@ const ru = {
   "dir.suggest.EXISTS": "Такой штрихкод уже есть в справочнике",
   "dir.suggest.LIMIT": "Слишком много ваших предложений ждут проверки. Попробуйте позже",
   "dir.suggest.ERROR": "Не удалось отправить предложение",
+  "cam.scan": "Камера",
+  "cam.stop": "Закрыть камеру",
+  "cam.hint": "Наведите камеру на штрихкод. Работает на телефоне по HTTPS",
+  "cam.error": "Не удалось включить камеру. Нужен адрес с HTTPS и разрешение на доступ к камере",
+  "cam.photoProduct": "Сфотографировать товар",
+  "cam.photoProduct.ready": "Фото товара готово. Загрузится после сохранения",
+  "cam.photoProduct.failed": "Товар «{name}» создан, но фото не загрузилось. Добавьте его в карточке товара",
+  "cam.photoName": "Сфотографировать название",
+  "cam.photoName.reading": "Читаю название…",
+  "cam.photoName.done": "Название подставлено. Проверьте его",
+  "cam.photoName.none": "Название на фото не разобрано. Введите его вручную",
+  "cam.photoName.limit": "Лимит чтения названий на сегодня исчерпан. Введите название вручную",
+  "cam.photoName.off": "Чтение названия не настроено на сервере. Введите его вручную",
+  "cam.photoName.failed": "Не удалось прочитать название. Введите его вручную",
+  "cam.photoName.hint": "Фото уходит на распознавание в Google Gemini и не сохраняется",
 } as const;
 
 export type QuickAddKey = keyof typeof ru;
@@ -165,6 +180,21 @@ const uzLatn: Record<QuickAddKey, string> = {
   "dir.suggest.EXISTS": "Bunday shtrixkod ma’lumotnomada bor",
   "dir.suggest.LIMIT": "Tekshiruv kutayotgan takliflaringiz juda ko‘p. Keyinroq urinib ko‘ring",
   "dir.suggest.ERROR": "Taklifni yuborib bo‘lmadi",
+  "cam.scan": "Kamera",
+  "cam.stop": "Kamerani yopish",
+  "cam.hint": "Kamerani shtrixkodga qarating. Telefonda HTTPS orqali ishlaydi",
+  "cam.error": "Kamerani yoqib bo‘lmadi. HTTPS manzil va kameraga ruxsat kerak",
+  "cam.photoProduct": "Tovarni suratga olish",
+  "cam.photoProduct.ready": "Tovar surati tayyor. Saqlangandan keyin yuklanadi",
+  "cam.photoProduct.failed": "«{name}» tovari yaratildi, lekin surat yuklanmadi. Uni tovar kartochkasida qo‘shing",
+  "cam.photoName": "Nomini suratga olish",
+  "cam.photoName.reading": "Nom o‘qilmoqda…",
+  "cam.photoName.done": "Nom qo‘yildi. Tekshirib ko‘ring",
+  "cam.photoName.none": "Suratdagi nom o‘qilmadi. Uni qo‘lda kiriting",
+  "cam.photoName.limit": "Bugungi nom o‘qish limiti tugadi. Nomni qo‘lda kiriting",
+  "cam.photoName.off": "Nom o‘qish serverda sozlanmagan. Uni qo‘lda kiriting",
+  "cam.photoName.failed": "Nomni o‘qib bo‘lmadi. Uni qo‘lda kiriting",
+  "cam.photoName.hint": "Surat aniqlash uchun Google Gemini’ga yuboriladi va saqlanmaydi",
 };
 
 export const quickaddMessages: Record<Locale, Record<QuickAddKey, string>> = { ru, "uz-Latn": uzLatn };

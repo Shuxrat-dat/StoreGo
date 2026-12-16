@@ -1,6 +1,6 @@
 "use client";
 
-import { ScanBarcode } from "lucide-react";
+import { Camera, ScanBarcode } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { CategoryOption, UnitOption } from "@/components/catalog/product-form";
@@ -12,6 +12,8 @@ import { Badge, Card, EmptyState } from "@/components/ui/page";
 import { formatMoney } from "@/lib/format";
 import { useT } from "@/lib/i18n/client";
 import { quickaddTranslate, type QuickAddKey } from "@/lib/i18n/quickadd-messages";
+import { shrinkPhoto } from "./barcode-camera";
+import { CameraScan } from "./camera-scan";
 import { copyDirectoryPhoto, fetchDirectory } from "./directory-client";
 import {
   buildProductPayload,
@@ -57,6 +59,10 @@ export function QuickAddPanel({ units, categories }: { units: UnitOption[]; cate
   // Подсказка из общего справочника для штрихкода, которого нет в магазине (D72), и согласие взять её фото.
   const [dirHit, setDirHit] = useState<DirectoryHit | null>(null);
   const [takePhoto, setTakePhoto] = useState(true);
+  // Камера телефона: чтение штрихкода, фото товара (загружается после создания) и чтение названия по фото.
+  const [cameraOn, setCameraOn] = useState(false);
+  const [productPhoto, setProductPhoto] = useState<Blob | null>(null);
+  const [nameBusy, setNameBusy] = useState(false);
   // Фокус ставится после перерисовки (когда поле уже появилось и не заблокировано), а не сразу после setState.
   // Защита от повторного запуска: сканер может прислать два Enter подряд (CR+LF), а state обновляется не мгновенно.
   const busy = useRef(false);
@@ -86,6 +92,8 @@ export function QuickAddPanel({ units, categories }: { units: UnitOption[]; cate
     setErrors({});
     setFound(null);
     setDirHit(null);
+    setProductPhoto(null);
+    setCameraOn(false);
     setRecv({ qty: "", cost: "" });
     setRecvErrors({});
     focusLater("qa-barcode");
@@ -98,8 +106,8 @@ export function QuickAddPanel({ units, categories }: { units: UnitOption[]; cate
   }
 
   // Enter или Tab в поле штрихкода (сканер присылает код и Enter; часть сканеров — Tab).
-  async function commitBarcode() {
-    const code = barcode.trim();
+  async function commitBarcode(raw: string = barcode) {
+    const code = raw.trim();
     if (!code || pending) return;
     setDiag(describeScan(code));
     setMessage(null);
@@ -124,6 +132,49 @@ export function QuickAddPanel({ units, categories }: { units: UnitOption[]; cate
       setMessage({ ok: false, text: tq("panel.error.network") });
     }
     setPending(false);
+  }
+
+  // Фото товара: сжимается сразу (и HEIC с iPhone становится JPEG), на сервер уходит после создания товара.
+  async function onProductPhoto(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      setProductPhoto(await shrinkPhoto(file, 1600));
+      setMessage({ ok: true, text: tq("cam.photoProduct.ready") });
+    } catch {
+      setMessage({ ok: false, text: tq("panel.error.network") });
+    }
+  }
+
+  // Фото названия: сервер читает его моделью, ответ — только подсказка в поле «Название».
+  async function onNamePhoto(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || nameBusy) return;
+    setNameBusy(true);
+    setMessage({ ok: true, text: tq("cam.photoName.reading") });
+    try {
+      const body = new FormData();
+      body.append("file", await shrinkPhoto(file), "name.jpg");
+      const res = await fetch("/api/v1/products/read-name", { method: "POST", body });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        const reason = data?.error?.details?.reason;
+        setMessage({
+          ok: false,
+          text: tq(data?.error?.code === "RATE_LIMITED" ? "cam.photoName.limit" : reason === "not_configured" ? "cam.photoName.off" : "cam.photoName.failed"),
+        });
+      } else if (typeof data?.name === "string" && data.name) {
+        set("name", data.name);
+        setMessage({ ok: true, text: tq("cam.photoName.done") });
+      } else {
+        setMessage({ ok: false, text: tq("cam.photoName.none") });
+      }
+    } catch {
+      setMessage({ ok: false, text: tq("cam.photoName.failed") });
+    }
+    setNameBusy(false);
   }
 
   function startWithoutBarcode() {
@@ -161,8 +212,16 @@ export function QuickAddPanel({ units, categories }: { units: UnitOption[]; cate
         if (pr.ok) received = purchase.items[0].qty;
         else setMessage({ ok: false, text: tq("panel.error.partial", { name: created.name }) });
       }
-      const wantsPhoto = takePhoto && !!dirHit?.item?.hasImage;
-      const photoFailed = wantsPhoto && !(await copyDirectoryPhoto(created.id, dirHit!.item!.id));
+      // Своё фото важнее фото справочника.
+      const ownPhoto = !!productPhoto;
+      let photoFailed = false;
+      if (productPhoto) {
+        const upload = new FormData();
+        upload.append("file", productPhoto, "photo.jpg");
+        photoFailed = !(await fetch(`/api/v1/products/${created.id}/image`, { method: "PUT", body: upload }).then((r) => r.ok, () => false));
+      } else if (takePhoto && dirHit?.item?.hasImage) {
+        photoFailed = !(await copyDirectoryPhoto(created.id, dirHit.item.id));
+      }
       setAdded((prev) => [{ id: created.id, name: created.name, salePrice: created.salePrice, unitCode: created.unitCode, received, isNew: true }, ...prev]);
       const failedPurchase = !!purchase && !received;
       reset();
@@ -170,7 +229,7 @@ export function QuickAddPanel({ units, categories }: { units: UnitOption[]; cate
         failedPurchase
           ? { ok: false, text: tq("panel.error.partial", { name: created.name }) }
           : photoFailed
-            ? { ok: false, text: tq("dir.error.photo", { name: created.name }) }
+            ? { ok: false, text: tq(ownPhoto ? "cam.photoProduct.failed" : "dir.error.photo", { name: created.name }) }
             : { ok: true, text: tq("panel.saved", { name: created.name }) },
       );
     } catch {
@@ -253,9 +312,31 @@ export function QuickAddPanel({ units, categories }: { units: UnitOption[]; cate
               </p>
             )}
             {mode === "idle" && (
-              <Button type="button" variant="outline" size="lg" className="h-11 self-start" disabled={pending} onClick={startWithoutBarcode}>
-                {tq("panel.noBarcode")}
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" variant="outline" size="lg" className="h-11" disabled={pending} onClick={() => setCameraOn((on) => !on)}>
+                  <Camera className="size-5" aria-hidden />
+                  {tq(cameraOn ? "cam.stop" : "cam.scan")}
+                </Button>
+                <Button type="button" variant="outline" size="lg" className="h-11" disabled={pending} onClick={startWithoutBarcode}>
+                  {tq("panel.noBarcode")}
+                </Button>
+              </div>
+            )}
+            {mode === "idle" && cameraOn && (
+              <div className="flex flex-col gap-2">
+                <CameraScan
+                  onCode={(code) => {
+                    setCameraOn(false);
+                    setBarcode(code);
+                    void guarded(() => commitBarcode(code));
+                  }}
+                  onError={() => {
+                    setCameraOn(false);
+                    setMessage({ ok: false, text: tq("cam.error") });
+                  }}
+                />
+                <p className="text-xs text-pos-muted">{tq("cam.hint")}</p>
+              </div>
             )}
           </div>
 
@@ -350,8 +431,21 @@ export function QuickAddPanel({ units, categories }: { units: UnitOption[]; cate
               )}
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="qa-name">{tq("panel.field.name")}</Label>
-                <Input id="qa-name" value={form.name} disabled={pending} onChange={(e) => set("name", e.target.value)} aria-invalid={!!errors.name} className="h-11" />
+                <Input id="qa-name" value={form.name} disabled={pending || nameBusy} onChange={(e) => set("name", e.target.value)} aria-invalid={!!errors.name} className="h-11" />
                 {fieldError(errors.name)}
+                <div className="flex flex-wrap gap-2">
+                  <label className={`inline-flex h-11 cursor-pointer items-center gap-2 rounded-lg border border-border px-3 text-sm font-medium hover:bg-muted ${pending || nameBusy ? "pointer-events-none opacity-60" : ""}`}>
+                    <Camera className="size-5" aria-hidden />
+                    {tq("cam.photoName")}
+                    <input type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => void onNamePhoto(e)} />
+                  </label>
+                  <label className={`inline-flex h-11 cursor-pointer items-center gap-2 rounded-lg border border-border px-3 text-sm font-medium hover:bg-muted ${pending ? "pointer-events-none opacity-60" : ""}`}>
+                    <Camera className="size-5" aria-hidden />
+                    {tq("cam.photoProduct")}
+                    <input type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => void onProductPhoto(e)} />
+                  </label>
+                </div>
+                <p className="text-xs text-pos-muted">{tq(productPhoto ? "cam.photoProduct.ready" : "cam.photoName.hint")}</p>
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="flex flex-col gap-1.5">

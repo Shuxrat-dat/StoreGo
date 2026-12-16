@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { cameraAvailable, loadDetector } from "@/components/catalog/barcode-camera";
 import { catalogRequest, type CatalogErrorKey } from "./catalog-api";
 import { CATALOG_UNITS, fill } from "./catalog-tools";
 import { barcodeWarning, dayKey, findExact, isValidBarcode, normalizeCategory, normalizeName } from "./quick-entry-logic";
@@ -50,22 +51,6 @@ type Message = { kind: "ok" | "error" | "warn"; text: string };
 const COUNT_KEY = "storego-quick-count";
 const RECENT_LIMIT = 10;
 const emptyForm = (unitCode: string): Form => ({ name: "", category: "", unitCode });
-
-// Минимальное описание BarcodeDetector. Встроенный есть не везде (Chrome на Android, часть настольных; в Safari на iPhone нет).
-type DetectorCtor = new (options: { formats: string[] }) => { detect(source: HTMLVideoElement): Promise<{ rawValue: string }[]> };
-
-const cameraAvailable = () => typeof navigator !== "undefined" && !!navigator.mediaDevices?.getUserMedia;
-
-// Встроенный распознаватель, а если его нет — библиотека barcode-detector (ZXing); её .wasm отдаётся с нашего сервера (public/zxing),
-// а не с чужого CDN, и подгружается только при первом нажатии «Камера».
-async function loadDetector(): Promise<DetectorCtor> {
-  if ("BarcodeDetector" in window) return (window as unknown as { BarcodeDetector: DetectorCtor }).BarcodeDetector;
-  const lib = await import("barcode-detector/ponyfill");
-  lib.prepareZXingModule({
-    overrides: { locateFile: (path: string, prefix: string) => (path.endsWith(".wasm") ? `/zxing/${path}` : prefix + path) },
-  });
-  return lib.BarcodeDetector as unknown as DetectorCtor;
-}
 
 function readCount(): number {
   try {
