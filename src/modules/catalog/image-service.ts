@@ -5,6 +5,7 @@ import { AppError } from "@/lib/errors";
 import { assertCan } from "@/lib/permissions";
 import { withTenant } from "@/lib/tenant-context";
 import type { CurrentUser } from "@/modules/auth/service";
+import { processImageFallback } from "./image-fallback";
 import { findProduct } from "./queries";
 import { idParamSchema } from "./schema";
 
@@ -41,11 +42,22 @@ async function processImage(bytes: Uint8Array) {
   if (!format) throw new AppError("VALIDATION_ERROR", "Only JPG, PNG or WebP images are allowed", { reason: "type" });
   // sharp подключается только здесь, а не при загрузке страницы: на сервере с процессором без SSE4/SIMD (виртуальный QEMU у части
   // хостингов) его бинарный модуль не загружается, и из-за верхнего import падали бы все страницы, где он упомянут (справочник, товары).
-  let sharp: typeof import("sharp").default;
-  try {
-    sharp = (await import("sharp")).default;
-  } catch {
-    throw new AppError("INTERNAL", "Image processing is not available on this server", { reason: "image_engine_unavailable" });
+  // Если sharp не загрузился (или задан IMAGE_ENGINE=js), работает запасной путь без бинарных модулей (D108).
+  let sharp: typeof import("sharp").default | null = null;
+  if (process.env.IMAGE_ENGINE !== "js") {
+    try {
+      sharp = (await import("sharp")).default;
+    } catch {
+      sharp = null;
+    }
+  }
+  if (!sharp) {
+    try {
+      return await processImageFallback(bytes, format, MAX_SIDE);
+    } catch (e) {
+      console.error("image fallback failed", e); // в журнале сервера видно причину (файл битый или не загрузился модуль)
+      throw new AppError("VALIDATION_ERROR", "The image file is damaged or cannot be read", { reason: "unreadable" });
+    }
   }
   try {
     const { data, info } = await sharp(bytes, { limitInputPixels: MAX_INPUT_PIXELS, failOn: "error" })
