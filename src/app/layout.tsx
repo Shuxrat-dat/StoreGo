@@ -1,10 +1,13 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { LanguageBar } from "@/components/language-bar";
+import { LocaleProvider } from "@/lib/i18n/client";
+import { getT } from "@/lib/i18n/server";
 import "./globals.css";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
-  subsets: ["latin"],
+  subsets: ["latin", "cyrillic"],
 });
 
 const geistMono = Geist_Mono({
@@ -12,18 +15,38 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
-export const metadata: Metadata = {
-  title: process.env.APP_NAME ?? "POS",
-  description: "POS",
+export const viewport: Viewport = {
+  themeColor: "#09090b",
+  width: "device-width",
+  initialScale: 1,
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getT();
+  return {
+    title: process.env.APP_NAME ?? t("app.title"),
+    description: t("app.description"),
+    appleWebApp: {
+      capable: true,
+      statusBarStyle: "default",
+      title: "StoreGo",
+    },
+  };
+}
+
+export default async function RootLayout({ children }: LayoutProps<"/">) {
+  const { locale } = await getT();
   return (
     <html
-      lang="en"
+      lang={locale === "uz-Latn" ? "uz" : "ru"}
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col">{children}</body>
+      <body className="min-h-full flex flex-col">
+        <LocaleProvider locale={locale}>
+          <LanguageBar />
+          {children}
+        </LocaleProvider>
+      </body>
     </html>
   );
 }

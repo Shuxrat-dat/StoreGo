@@ -1,0 +1,478 @@
+{
+ "source": "Wikimedia Commons; Open Food Facts / Open Beauty Facts / Open Products Facts (по штрихкоду)",
+ "note": "Фото сжаты до 800 px (WebP). Лицензии: CC0, общественное достояние, CC BY, CC BY-SA; для CC BY и CC BY-SA указывайте автора.",
+ "images": [
+  {
+   "product": "LEMON",
+   "file": "Lemon.jpg",
+   "license": "CC BY-SA 2.5",
+   "author": "André Karwath aka Aka",
+   "page": "https://commons.wikimedia.org/wiki/File:Lemon.jpg",
+   "original": "https://upload.wikimedia.org/wikipedia/commons/e/e4/Lemon.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+  },
+  {
+   "product": "Анор Катта",
+   "file": "Pomegranate fruit - whole and piece with arils.jpg",
+   "license": "CC BY-SA 4.0",
+   "author": "Ivar Leidus",
+   "page": "https://commons.wikimedia.org/wiki/File:Pomegranate_fruit_-_whole_and_piece_with_arils.jpg",
+   "original": "https://upload.wikimedia.org/wikipedia/commons/f/fa/Pomegranate_fruit_-_whole_and_piece_with_arils.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+  },
+  {
+   "product": "Анор Средний",
+   "file": "Pomegranate fruit - whole and piece with arils.jpg",
+   "license": "CC BY-SA 4.0",
+   "author": "Ivar Leidus",
+   "page": "https://commons.wikimedia.org/wiki/File:Pomegranate_fruit_-_whole_and_piece_with_arils.jpg",
+   "original": "https://upload.wikimedia.org/wikipedia/commons/f/fa/Pomegranate_fruit_-_whole_and_piece_with_arils.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+  },
+  {
+   "product": "Кизил олма",
+   "file": "Red Apple.jpg",
+   "license": "CC BY 2.0",
+   "author": "Abhijit Tembhekar from Mumbai, India",
+   "page": "https://commons.wikimedia.org/wiki/File:Red_Apple.jpg",
+   "original": "https://upload.wikimedia.org/wikipedia/commons/1/15/Red_Apple.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+  },
+  {
+   "product": "Кизил олма \"Pink\" Катта",
+   "file": "Red Apple.jpg",
+   "license": "CC BY 2.0",
+   "author": "Abhijit Tembhekar from Mumbai, India",
+   "page": "https://commons.wikimedia.org/wiki/File:Red_Apple.jpg",
+   "original": "https://upload.wikimedia.org/wikipedia/commons/1/15/Red_Apple.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+  },
+  {
+   "product": "Кизил олма \"Pink\" Майда",
+   "file": "Red Apple.jpg",
+   "license": "CC BY 2.0",
+   "author": "Abhijit Tembhekar from Mumbai, India",
+   "page": "https://commons.wikimedia.org/wiki/File:Red_Apple.jpg",
+   "original": "https://upload.wikimedia.org/wikipedia/commons/1/15/Red_Apple.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+  },
+  {
+   "product": "Сарик олма Местный",
+   "file": "Golden Delicious apples.jpg",
+   "license": "CC BY-SA 4.0",
+   "author": "Ivar Leidus",
+   "page": "https://commons.wikimedia.org/wiki/File:Golden_Delicious_apples.jpg",
+   "original": "https://upload.wikimedia.org/wikipedia/commons/0/0f/Golden_Delicious_apples.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+  },
+  {
+   "product": "Сарик олма Эрон",
+   "file": "Golden Delicious apples.jpg",
+   "license": "CC BY-SA 4.0",
+   "author": "Ivar Leidus",
+   "page": "https://commons.wikimedia.org/wiki/File:Golden_Delicious_apples.jpg",
+   "original": "https://upload.wikimedia.org/wikipedia/commons/0/0f/Golden_Delicious_apples.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+  },
+  {
+   "product": "Мандарин \"Турция\"",
+   "file": "Mandarin Oranges (Citrus Reticulata).jpg",
+   "license": "CC BY-SA 3.0",
+   "author": "Joe Ravi",
+   "page": "https://commons.wikimedia.org/wiki/File:Mandarin_Oranges_(Citrus_Reticulata).jpg",
+   "original": "https://upload.wikimedia.org/wikipedia/commons/4/49/Mandarin_Oranges_%28Citrus_Reticulata%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+  },
+  {
+   "product": "Мандарин катта \"Покистон\"",
+   "file": "Mandarin Oranges (Citrus Reticulata).jpg",
+   "license": "CC BY-SA 3.0",
+   "author": "Joe Ravi",
+   "page": "https://commons.wikimedia.org/wiki/File:Mandarin_Oranges_(Citrus_Reticulata).jpg",
+   "original": "https://upload.wikimedia.org/wikipedia/commons/4/49/Mandarin_Oranges_%28Citrus_Reticulata%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+  },
+  {
+   "product": "Мандаринча",
+   "file": "Mandarin Oranges (Citrus Reticulata).jpg",
+   "license": "CC BY-SA 3.0",
+   "author": "Joe Ravi",
+   "page": "https://commons.wikimedia.org/wiki/File:Mandarin_Oranges_(Citrus_Reticulata).jpg",
+   "original": "https://upload.wikimedia.org/wikipedia/commons/4/49/Mandarin_Oranges_%28Citrus_Reticulata%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+  },
+  {
+   "product": "Мандаринча \"Райхон\"",
+   "file": "Mandarin Oranges (Citrus Reticulata).jpg",
+   "license": "CC BY-SA 3.0",
+   "author": "Joe Ravi",
+   "page": "https://commons.wikimedia.org/wiki/File:Mandarin_Oranges_(Citrus_Reticulata).jpg",
+   "original": "https://upload.wikimedia.org/wikipedia/commons/4/49/Mandarin_Oranges_%28Citrus_Reticulata%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+  },
+  {
+   "product": "Chosh sut Гоуда 0.3",
+   "file": "Winterswijk (NL), Wochenmarkt -- 2024 -- 4337.jpg",
+   "license": "CC BY-SA 4.0",
+   "author": "Dietmar Rabich",
+   "page": "https://commons.wikimedia.org/wiki/File:Winterswijk_(NL),_Wochenmarkt_--_2024_--_4337.jpg",
+   "original": "https://upload.wikimedia.org/wikipedia/commons/d/dd/Winterswijk_%28NL%29%2C_Wochenmarkt_--_2024_--_4337.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+  },
+  {
+   "product": "Сыр Gouda",
+   "file": "Winterswijk (NL), Wochenmarkt -- 2024 -- 4337.jpg",
+   "license": "CC BY-SA 4.0",
+   "author": "Dietmar Rabich",
+   "page": "https://commons.wikimedia.org/wiki/File:Winterswijk_(NL),_Wochenmarkt_--_2024_--_4337.jpg",
+   "original": "https://upload.wikimedia.org/wikipedia/commons/d/dd/Winterswijk_%28NL%29%2C_Wochenmarkt_--_2024_--_4337.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+  },
+  {
+   "product": "Печенье",
+   "file": "Shortbread fingers.jpg",
+   "license": "CC BY-SA 2.5",
+   "author": "User:Dave souza",
+   "page": "https://commons.wikimedia.org/wiki/File:Shortbread_fingers.jpg",
+   "original": "https://upload.wikimedia.org/wikipedia/commons/d/d4/Shortbread_fingers.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+  },
+  {
+   "product": "Домашний печенье",
+   "file": "Shortbread fingers.jpg",
+   "license": "CC BY-SA 2.5",
+   "author": "User:Dave souza",
+   "page": "https://commons.wikimedia.org/wiki/File:Shortbread_fingers.jpg",
+   "original": "https://upload.wikimedia.org/wikipedia/commons/d/d4/Shortbread_fingers.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+  },
+  {
+   "product": "Yangi Печенье",
+   "file": "Shortbread fingers.jpg",
+   "license": "CC BY-SA 2.5",
+   "author": "User:Dave souza",
+   "page": "https://commons.wikimedia.org/wiki/File:Shortbread_fingers.jpg",
+   "original": "https://upload.wikimedia.org/wikipedia/commons/d/d4/Shortbread_fingers.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+  },
+  {
+   "product": "Шоколадный печенье",
+   "file": "Choc-Chip-Cookie.jpg",
+   "license": "Public domain",
+   "author": "Evan-Amos",
+   "page": "https://commons.wikimedia.org/wiki/File:Choc-Chip-Cookie.jpg",
+   "original": "https://upload.wikimedia.org/wikipedia/commons/1/16/Choc-Chip-Cookie.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+  },
+  {
+   "product": "Медовик",
+   "file": "Six-layered Russian honeycake (Медовик).jpg",
+   "license": "CC BY-SA 4.0",
+   "author": "NDElsga",
+   "page": "https://commons.wikimedia.org/wiki/File:Six-layered_Russian_honeycake_(%D0%9C%D0%B5%D0%B4%D0%BE%D0%B2%D0%B8%D0%BA).jpg",
+   "original": "https://upload.wikimedia.org/wikipedia/commons/8/84/Six-layered_Russian_honeycake_%28%D0%9C%D0%B5%D0%B4%D0%BE%D0%B2%D0%B8%D0%BA%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+  },
+  {
+   "product": "Рулет Mehribon",
+   "file": "Classic roll cake - Ikigai Coffee 2024-09-21.jpg",
+   "license": "CC0",
+   "author": "Andy Li",
+   "page": "https://commons.wikimedia.org/wiki/File:Classic_roll_cake_-_Ikigai_Coffee_2024-09-21.jpg",
+   "original": "https://upload.wikimedia.org/wikipedia/commons/4/4c/Classic_roll_cake_-_Ikigai_Coffee_2024-09-21.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+  },
+  {
+   "product": "QIZIL LAVLAGI",
+   "file": "Beets-Bundle.jpg",
+   "license": "CC0",
+   "author": "Evan-Amos",
+   "page": "https://commons.wikimedia.org/wiki/File:Beets-Bundle.jpg",
+   "original": "https://upload.wikimedia.org/wikipedia/commons/2/21/Beets-Bundle.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+  },
+  {
+   "product": "Ananas Kolly",
+   "file": "barcode 8858871842036",
+   "license": "CC BY-SA 3.0",
+   "author": "Open Food Facts contributors",
+   "page": "https://world.openfoodfacts.org/product/8858871842036",
+   "original": "https://images.openfoodfacts.org/images/products/885/887/184/2036/front_ru.5.400.jpg"
+  },
+  {
+   "product": "ANANAS  Konserva 580gr",
+   "file": "barcode 8938501097200",
+   "license": "CC BY-SA 3.0",
+   "author": "Open Food Facts contributors",
+   "page": "https://world.openfoodfacts.org/product/8938501097200",
+   "original": "https://images.openfoodfacts.org/images/products/893/850/109/7200/front_uz.3.400.jpg"
+  },
+  {
+   "product": "Arktea 1.25 l",
+   "file": "barcode 4780044573000",
+   "license": "CC BY-SA 3.0",
+   "author": "Open Food Facts contributors",
+   "page": "https://world.openfoodfacts.org/product/4780044573000",
+   "original": "https://images.openfoodfacts.org/images/products/478/004/457/3000/front_en.3.400.jpg"
+  },
+  {
+   "product": "AXE 150 ml",
+   "file": "barcode 8720181029370",
+   "license": "CC BY-SA 3.0",
+   "author": "Open Food Facts contributors",
+   "page": "https://world.openbeautyfacts.org/product/8720181029370",
+   "original": "https://images.openbeautyfacts.org/images/products/872/018/102/9370/front_en.5.400.jpg"
+  },
+  {
+   "product": "Bon Debut 200gr",
+   "file": "barcode 4780034560614",
+   "license": "CC BY-SA 3.0",
+   "author": "Open Food Facts contributors",
+   "page": "https://world.openfoodfacts.org/product/4780034560614",
+   "original": "https://images.openfoodfacts.org/images/products/478/003/456/0614/front_ru.4.400.jpg"
+  },
+  {
+   "product": "Colget MaxFresh 125 gr",
+   "file": "barcode 8718951291010",
+   "license": "CC BY-SA 3.0",
+   "author": "Open Food Facts contributors",
+   "page": "https://world.openbeautyfacts.org/product/8718951291010",
+   "original": "https://images.openbeautyfacts.org/images/products/871/895/129/1010/front_en.10.400.jpg"
+  },
+  {
+   "product": "Dove 250 ml",
+   "file": "barcode 8718114216324",
+   "license": "CC BY-SA 3.0",
+   "author": "Open Food Facts contributors",
+   "page": "https://world.openbeautyfacts.org/product/8718114216324",
+   "original": "https://images.openbeautyfacts.org/images/products/871/811/421/6324/front_en.12.400.jpg"
+  },
+  {
+   "product": "Dove 250 ml",
+   "file": "barcode 8717163997383",
+   "license": "CC BY-SA 3.0",
+   "author": "Open Food Facts contributors",
+   "page": "https://world.openbeautyfacts.org/product/8717163997383",
+   "original": "https://images.openbeautyfacts.org/images/products/871/716/399/7383/front_en.4.400.jpg"
+  },
+  {
+   "product": "Garnier fructis  400ml",
+   "file": "barcode 3600541285774",
+   "license": "CC BY-SA 3.0",
+   "author": "Open Food Facts contributors",
+   "page": "https://world.openbeautyfacts.org/product/3600541285774",
+   "original": "https://images.openbeautyfacts.org/images/products/360/054/128/5774/front_uz.5.400.jpg"
+  },
+  {
+   "product": "GRASS Azilit 600ml original",
+   "file": "barcode 4780140570026",
+   "license": "CC BY-SA 3.0",
+   "author": "Open Food Facts contributors",
+   "page": "https://world.openfoodfacts.org/product/4780140570026",
+   "original": "https://images.openfoodfacts.org/images/products/478/014/057/0026/front_uz.3.400.jpg"
+  },
+  {
+   "product": "LIPTON Limon 1.5l",
+   "file": "barcode 4780022620856",
+   "license": "CC BY-SA 3.0",
+   "author": "Open Food Facts contributors",
+   "page": "https://world.openfoodfacts.org/product/4780022620856",
+   "original": "https://images.openfoodfacts.org/images/products/478/002/262/0856/front_uz.3.400.jpg"
+  },
+  {
+   "product": "Loreal Elseve     400ml",
+   "file": "barcode 3600523586356",
+   "license": "CC BY-SA 3.0",
+   "author": "Open Food Facts contributors",
+   "page": "https://world.openbeautyfacts.org/product/3600523586356",
+   "original": "https://images.openbeautyfacts.org/images/products/360/052/358/6356/front_ru.10.400.jpg"
+  },
+  {
+   "product": "MAX FUN   130gr",
+   "file": "barcode 7622202397448",
+   "license": "CC BY-SA 3.0",
+   "author": "Open Food Facts contributors",
+   "page": "https://world.openfoodfacts.org/product/7622202397448",
+   "original": "https://images.openfoodfacts.org/images/products/762/220/239/7448/front_uz.4.400.jpg"
+  },
+  {
+   "product": "MAXITO  FRESH",
+   "file": "barcode 4600068058058",
+   "license": "CC BY-SA 3.0",
+   "author": "Open Food Facts contributors",
+   "page": "https://world.openfoodfacts.org/product/4600068058058",
+   "original": "https://images.openfoodfacts.org/images/products/460/006/805/8058/front_ru.3.400.jpg"
+  },
+  {
+   "product": "Mirinda 1.5l",
+   "file": "barcode 4780022620115",
+   "license": "CC BY-SA 3.0",
+   "author": "Open Food Facts contributors",
+   "page": "https://world.openfoodfacts.org/product/4780022620115",
+   "original": "https://images.openfoodfacts.org/images/products/478/002/262/0115/front_ru.3.400.jpg"
+  },
+  {
+   "product": "Nan №1 800 г",
+   "file": "barcode 7613032405700",
+   "license": "CC BY-SA 3.0",
+   "author": "Open Food Facts contributors",
+   "page": "https://world.openfoodfacts.org/product/7613032405700",
+   "original": "https://images.openfoodfacts.org/images/products/761/303/240/5700/front_en.11.400.jpg"
+  },
+  {
+   "product": "Nan №2 400 г",
+   "file": "barcode 8445291009875",
+   "license": "CC BY-SA 3.0",
+   "author": "Open Food Facts contributors",
+   "page": "https://world.openfoodfacts.org/product/8445291009875",
+   "original": "https://images.openfoodfacts.org/images/products/844/529/100/9875/front_uz.3.400.jpg"
+  },
+  {
+   "product": "Nan №3 400 г",
+   "file": "barcode 8445291009110",
+   "license": "CC BY-SA 3.0",
+   "author": "Open Food Facts contributors",
+   "page": "https://world.openfoodfacts.org/product/8445291009110",
+   "original": "https://images.openfoodfacts.org/images/products/844/529/100/9110/front_uz.3.400.jpg"
+  },
+  {
+   "product": "Nescafe Classic 47,5 г",
+   "file": "barcode 46226686",
+   "license": "CC BY-SA 3.0",
+   "author": "Open Food Facts contributors",
+   "page": "https://world.openfoodfacts.org/product/46226686",
+   "original": "https://images.openfoodfacts.org/images/products/000/004/622/6686/front_en.18.400.jpg"
+  },
+  {
+   "product": "Nesquik  CACOA 420 gr",
+   "file": "barcode 8445290452979",
+   "license": "CC BY-SA 3.0",
+   "author": "Open Food Facts contributors",
+   "page": "https://world.openfoodfacts.org/product/8445290452979",
+   "original": "https://images.openfoodfacts.org/images/products/844/529/045/2979/front_en.9.400.jpg"
+  },
+  {
+   "product": "Nesquik  KAKAO 200 gr",
+   "file": "barcode 8445290521408",
+   "license": "CC BY-SA 3.0",
+   "author": "Open Food Facts contributors",
+   "page": "https://world.openfoodfacts.org/product/8445290521408",
+   "original": "https://images.openfoodfacts.org/images/products/844/529/052/1408/front_en.7.400.jpg"
+  },
+  {
+   "product": "Orbit",
+   "file": "barcode 46116482",
+   "license": "CC BY-SA 3.0",
+   "author": "Open Food Facts contributors",
+   "page": "https://world.openfoodfacts.org/product/46116482",
+   "original": "https://images.openfoodfacts.org/images/products/000/004/611/6482/front_ru.6.400.jpg"
+  },
+  {
+   "product": "PEPSI  1L",
+   "file": "barcode 4780022622577",
+   "license": "CC BY-SA 3.0",
+   "author": "Open Food Facts contributors",
+   "page": "https://world.openfoodfacts.org/product/4780022622577",
+   "original": "https://images.openfoodfacts.org/images/products/478/002/262/2577/front_ru.3.400.jpg"
+  },
+  {
+   "product": "PEPSI 250ml",
+   "file": "barcode 4780022620948",
+   "license": "CC BY-SA 3.0",
+   "author": "Open Food Facts contributors",
+   "page": "https://world.openfoodfacts.org/product/4780022620948",
+   "original": "https://images.openfoodfacts.org/images/products/478/002/262/0948/front_uz.3.400.jpg"
+  },
+  {
+   "product": "PEPSI  449ml",
+   "file": "barcode 4780022621303",
+   "license": "CC BY-SA 3.0",
+   "author": "Open Food Facts contributors",
+   "page": "https://world.openfoodfacts.org/product/4780022621303",
+   "original": "https://images.openfoodfacts.org/images/products/478/002/262/1303/front_uz.3.400.jpg"
+  },
+  {
+   "product": "Pulsar 2.3",
+   "file": "barcode 4780036191069",
+   "license": "CC BY-SA 3.0",
+   "author": "Open Food Facts contributors",
+   "page": "https://world.openfoodfacts.org/product/4780036191069",
+   "original": "https://images.openfoodfacts.org/images/products/478/003/619/1069/front_uz.3.400.jpg"
+  },
+  {
+   "product": "Rexona Men 200ml",
+   "file": "barcode 8714100019801",
+   "license": "CC BY-SA 3.0",
+   "author": "Open Food Facts contributors",
+   "page": "https://world.openbeautyfacts.org/product/8714100019801",
+   "original": "https://images.openbeautyfacts.org/images/products/871/410/001/9801/front_en.6.400.jpg"
+  },
+  {
+   "product": "Rexona Women 200ml",
+   "file": "barcode 8717644086605",
+   "license": "CC BY-SA 3.0",
+   "author": "Open Food Facts contributors",
+   "page": "https://world.openbeautyfacts.org/product/8717644086605",
+   "original": "https://images.openbeautyfacts.org/images/products/871/764/408/6605/front_fr.19.400.jpg"
+  },
+  {
+   "product": "Rexona Women 200ml",
+   "file": "barcode 8710447492178",
+   "license": "CC BY-SA 3.0",
+   "author": "Open Food Facts contributors",
+   "page": "https://world.openbeautyfacts.org/product/8710447492178",
+   "original": "https://images.openbeautyfacts.org/images/products/871/044/749/2178/front_es.7.400.jpg"
+  },
+  {
+   "product": "ROSHEN  +",
+   "file": "barcode 4823077604553",
+   "license": "CC BY-SA 3.0",
+   "author": "Open Food Facts contributors",
+   "page": "https://world.openfoodfacts.org/product/4823077604553",
+   "original": "https://images.openfoodfacts.org/images/products/482/307/760/4553/front_en.12.400.jpg"
+  },
+  {
+   "product": "SHIN RAMYUN 120 gr",
+   "file": "barcode 6920238090618",
+   "license": "CC BY-SA 3.0",
+   "author": "Open Food Facts contributors",
+   "page": "https://world.openfoodfacts.org/product/6920238090618",
+   "original": "https://images.openfoodfacts.org/images/products/692/023/809/0618/front_en.54.400.jpg"
+  },
+  {
+   "product": "Гель \"\"Max Gel\"\" 1 л",
+   "file": "barcode 4780015354157",
+   "license": "CC BY-SA 3.0",
+   "author": "Open Food Facts contributors",
+   "page": "https://world.openfoodfacts.org/product/4780015354157",
+   "original": "https://images.openfoodfacts.org/images/products/478/001/535/4157/front_uz.3.400.jpg"
+  },
+  {
+   "product": "Сукумбрия",
+   "file": "barcode 4751007730020",
+   "license": "CC BY-SA 3.0",
+   "author": "Open Food Facts contributors",
+   "page": "https://world.openfoodfacts.org/product/4751007730020",
+   "original": "https://images.openfoodfacts.org/images/products/475/100/773/0020/front_lv.7.400.jpg"
+  },
+  {
+   "product": "Творог \"\"PureMilky\"\" 5%",
+   "file": "barcode 4780080130694",
+   "license": "CC BY-SA 3.0",
+   "author": "Open Food Facts contributors",
+   "page": "https://world.openfoodfacts.org/product/4780080130694",
+   "original": "https://images.openfoodfacts.org/images/products/478/008/013/0694/front_it.4.400.jpg"
+  },
+  {
+   "product": "Творог \"\"PureMilky\"\" 9%",
+   "file": "barcode 4780080130700",
+   "license": "CC BY-SA 3.0",
+   "author": "Open Food Facts contributors",
+   "page": "https://world.openfoodfacts.org/product/4780080130700",
+   "original": "https://images.openfoodfacts.org/images/products/478/008/013/0700/front_ru.3.400.jpg"
+  },
+  {
+   "product": "Шоколад \"\"Milka\"\" Alpine Milk",
+   "file": "barcode 7622210371638",
+   "license": "CC BY-SA 3.0",
+   "author": "Open Food Facts contributors",
+   "page": "https://world.openfoodfacts.org/product/7622210371638",
+   "original": "https://images.openfoodfacts.org/images/products/762/221/037/1638/front_en.29.400.jpg"
+  },
+  {
+   "product": "Щедрое лето 200 г",
+   "file": "barcode 4601576001345",
+   "license": "CC BY-SA 3.0",
+   "author": "Open Food Facts contributors",
+   "page": "https://world.openfoodfacts.org/product/4601576001345",
+   "original": "https://images.openfoodfacts.org/images/products/460/157/600/1345/front_ru.4.400.jpg"
+  },
+  {
+   "product": "Щедрое Солнце 200 г",
+   "file": "barcode 4780025740995",
+   "license": "CC BY-SA 3.0",
+   "author": "Open Food Facts contributors",
+   "page": "https://world.openfoodfacts.org/product/4780025740995",
+   "original": "https://images.openfoodfacts.org/images/products/478/002/574/0995/front_ru.4.400.jpg"
+  }
+ ]
+}

@@ -43,3 +43,8 @@ next-env.d.ts
 
 # Prisma client
 /src/generated
+
+# запуск на моноблоке: копии БД, логи, готовые сборки
+/backups/
+/logs/
+/release/

@@ -1,0 +1,12 @@
+# Добавка к docker-compose.prod.yml для сервера с ОБЩИМ прокси (189.74.100.159): порты 80/443 держит Caddy другого проекта
+# (marvel-crm), он и выдаёт HTTPS для app.storego.yurtora.uz и storego.yurtora.uz. Свой caddy StoreGo здесь не запускается
+# (deploy.ps1 -SharedProxy поднимает только postgres, app, notify-worker, landing).
+# Программа и лендинг публикуются только на адресе моста Docker 172.18.0.1 (через него общий Caddy ходит ко всем проектам
+# сервера), наружу эти порты не видны. Адрес и порты можно поменять в ~/storego/.env.
+services:
+  app:
+    ports:
+      - "${PROXY_BIND_IP:-172.18.0.1}:${APP_PROXY_PORT:-8051}:3000"
+  landing:
+    ports:
+      - "${PROXY_BIND_IP:-172.18.0.1}:${LANDING_PROXY_PORT:-8052}:3101"
