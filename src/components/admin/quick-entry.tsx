@@ -4,9 +4,11 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cameraAvailable, loadDetector, shrinkPhoto } from "@/components/catalog/barcode-camera";
+import { mergeSpoken } from "@/components/catalog/dictation";
+import { DictationButton } from "@/components/catalog/dictation-button";
 import { catalogRequest, type CatalogErrorKey } from "./catalog-api";
 import { fill } from "./catalog-tools";
-import { barcodeWarning, dayKey, findExact, isValidBarcode, normalizeName } from "./quick-entry-logic";
+import { barcodeWarning, dayKey, findExact, isValidBarcode, joinSeries, normalizeName } from "./quick-entry-logic";
 
 export type QuickLabels = {
   errors: Record<CatalogErrorKey, string>;
@@ -36,6 +38,19 @@ export type QuickLabels = {
   more: string;
   carry: string;
   carryClear: string;
+  // Диктовка названия голосом (язык распознавания — по языку интерфейса).
+  voiceLang: string;
+  voiceStart: string;
+  voiceStop: string;
+  voiceError: string;
+  // Серия оттенков: общее начало + оттенок.
+  series: string;
+  seriesPrefix: string;
+  seriesPrefixPlaceholder: string;
+  seriesShade: string;
+  seriesHint: string;
+  seriesPreview: string;
+  errorShade: string;
   today: string;
   recent: string;
   del: string;
@@ -94,11 +109,20 @@ export function QuickEntry({ labels }: { labels: QuickLabels }) {
   const [cameraSupported, setCameraSupported] = useState(false);
   // «Ещё штрихкод» для того же товара: название и фото переносятся на следующий штрихкод. Ref нужен, потому что камера
   // вызывает lookup из старого замыкания; state — только для показа подсказки.
-  const carryRef = useRef<{ name: string; photo: File | null } | null>(null);
+  // shade — то, что подставится в поле, когда включена серия (оттенок без общего начала).
+  const carryRef = useRef<{ name: string; shade: string; photo: File | null } | null>(null);
   const [carryName, setCarryName] = useState<string | null>(null);
-  const setCarry = (value: { name: string; photo: File | null } | null) => {
+  const setCarry = (value: { name: string; shade: string; photo: File | null } | null) => {
     carryRef.current = value;
     setCarryName(value?.name ?? null);
+  };
+  // Серия оттенков: общее начало запоминается между товарами, вводится только оттенок. Ref нужен камере (старое замыкание).
+  const [series, setSeries] = useState(false);
+  const [prefix, setPrefix] = useState("");
+  const seriesRef = useRef(false);
+  const toggleSeries = (on: boolean) => {
+    seriesRef.current = on;
+    setSeries(on);
   };
 
   useEffect(() => {
@@ -156,7 +180,7 @@ export function QuickEntry({ labels }: { labels: QuickLabels }) {
       setPhase("found");
     } else {
       setFound(null);
-      setName(carryRef.current?.name ?? "");
+      setName(carryRef.current ? (seriesRef.current ? carryRef.current.shade : carryRef.current.name) : "");
       setPhase("new");
       focusLater(nameRef);
     }
@@ -164,7 +188,14 @@ export function QuickEntry({ labels }: { labels: QuickLabels }) {
 
   async function save(more = false) {
     if (pending) return;
-    const clean = normalizeName(name);
+    const seriesNew = series && !found;
+    const shade = normalizeName(name);
+    if (seriesNew && !shade) {
+      setMessage({ kind: "error", text: labels.errorShade });
+      focusLater(nameRef);
+      return;
+    }
+    const clean = seriesNew ? joinSeries(prefix, name) : shade;
     if (!clean) {
       setMessage({ kind: "error", text: labels.errorName });
       focusLater(nameRef);
@@ -183,7 +214,7 @@ export function QuickEntry({ labels }: { labels: QuickLabels }) {
     }
     const item = result.data;
     const photo = fileRef.current?.files?.[0] ?? carryRef.current?.photo ?? undefined;
-    setCarry(more ? { name: item.name, photo: photo ?? null } : null);
+    setCarry(more ? { name: item.name, shade: seriesNew ? shade : item.name, photo: photo ?? null } : null);
     setPending(false);
     setRecent((r) => [item, ...r.filter((x) => x.id !== item.id)].slice(0, RECENT_LIMIT));
     if (!found) {
@@ -257,12 +288,13 @@ export function QuickEntry({ labels }: { labels: QuickLabels }) {
     }
   }
 
+  const seriesNew = series && !found;
   const fields = (
     <div className="flex flex-col gap-3">
       <input
         ref={nameRef}
-        aria-label={labels.name}
-        placeholder={labels.name}
+        aria-label={seriesNew ? labels.seriesShade : labels.name}
+        placeholder={seriesNew ? labels.seriesShade : labels.name}
         value={name}
         maxLength={200}
         disabled={pending}
@@ -275,6 +307,18 @@ export function QuickEntry({ labels }: { labels: QuickLabels }) {
         }}
         className={inputClass}
       />
+      {seriesNew && <p className="text-sm text-neutral-600">{fill(labels.seriesPreview, { name: joinSeries(prefix, name) || "…" })}</p>}
+      <div className="flex flex-wrap gap-2">
+        <DictationButton
+          lang={labels.voiceLang}
+          startLabel={labels.voiceStart}
+          stopLabel={labels.voiceStop}
+          errorLabel={labels.voiceError}
+          disabled={pending}
+          className="h-12 rounded-xl border border-input bg-background px-4 text-base"
+          onText={(spoken) => setName((n) => mergeSpoken(n, spoken))}
+        />
+      </div>
       <label className="flex flex-col gap-1 text-sm text-neutral-500">
         {labels.photo}
         <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" capture="environment" disabled={pending} className="text-base" />
@@ -300,6 +344,27 @@ export function QuickEntry({ labels }: { labels: QuickLabels }) {
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between gap-3 text-sm text-neutral-500">
         <span>{fill(labels.today, { count })}</span>
+      </div>
+
+      <div className="flex flex-col gap-2 rounded-xl border p-4">
+        <label className="flex items-center gap-3 text-base font-medium">
+          <input type="checkbox" checked={series} disabled={pending} onChange={(e) => toggleSeries(e.target.checked)} className="size-5" />
+          {labels.series}
+        </label>
+        {series && (
+          <>
+            <input
+              aria-label={labels.seriesPrefix}
+              placeholder={labels.seriesPrefixPlaceholder}
+              value={prefix}
+              maxLength={150}
+              disabled={pending}
+              onChange={(e) => setPrefix(e.target.value)}
+              className={inputClass}
+            />
+            <p className="text-xs text-neutral-500">{labels.seriesHint}</p>
+          </>
+        )}
       </div>
 
       <div className="flex flex-col gap-2 rounded-xl border p-4">

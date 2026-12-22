@@ -15,6 +15,9 @@ export function barcodeWarning(code: string): "badCheckDigit" | null {
 
 export const normalizeName = (typed: string): string => typed.replace(/\s+/g, " ").trim();
 
+// Серия оттенков: общее начало («Лак Essie») + оттенок («04») = «Лак Essie 04». Не длиннее 200 знаков, как название записи.
+export const joinSeries = (prefix: string, shade: string): string => normalizeName(`${normalizeName(prefix)} ${normalizeName(shade)}`).slice(0, 200).trim();
+
 // Категория: если такая уже есть (без учёта регистра и лишних пробелов), берём её написание, чтобы не плодить «Вода», «вода», «Воды».
 // Новая категория получает заглавную первую букву, остальное остаётся как введено.
 export function normalizeCategory(typed: string, existing: readonly string[]): string {

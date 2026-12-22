@@ -96,6 +96,9 @@ const ru = {
   "cam.photoName.off": "Чтение названия не настроено на сервере. Введите его вручную",
   "cam.photoName.failed": "Не удалось прочитать название. Введите его вручную",
   "cam.photoName.hint": "Фото уходит на распознавание в Google Gemini и не сохраняется",
+  "voice.start": "Диктовать",
+  "voice.stop": "Остановить",
+  "voice.error": "Не удалось распознать речь. Разрешите микрофон и проверьте интернет",
 } as const;
 
 export type QuickAddKey = keyof typeof ru;
@@ -195,6 +198,9 @@ const uzLatn: Record<QuickAddKey, string> = {
   "cam.photoName.off": "Nom o‘qish serverda sozlanmagan. Uni qo‘lda kiriting",
   "cam.photoName.failed": "Nomni o‘qib bo‘lmadi. Uni qo‘lda kiriting",
   "cam.photoName.hint": "Surat aniqlash uchun Google Gemini’ga yuboriladi va saqlanmaydi",
+  "voice.start": "Gapirib kiritish",
+  "voice.stop": "To‘xtatish",
+  "voice.error": "Nutqni aniqlab bo‘lmadi. Mikrofonga ruxsat bering va internetni tekshiring",
 };
 
 export const quickaddMessages: Record<Locale, Record<QuickAddKey, string>> = { ru, "uz-Latn": uzLatn };

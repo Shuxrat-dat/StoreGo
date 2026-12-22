@@ -14,6 +14,8 @@ import { useT } from "@/lib/i18n/client";
 import { quickaddTranslate, type QuickAddKey } from "@/lib/i18n/quickadd-messages";
 import { shrinkPhoto } from "./barcode-camera";
 import { CameraScan } from "./camera-scan";
+import { dictationLang, mergeSpoken } from "./dictation";
+import { DictationButton } from "./dictation-button";
 import { copyDirectoryPhoto, fetchDirectory } from "./directory-client";
 import {
   buildProductPayload,
@@ -434,6 +436,15 @@ export function QuickAddPanel({ units, categories }: { units: UnitOption[]; cate
                 <Input id="qa-name" value={form.name} disabled={pending || nameBusy} onChange={(e) => set("name", e.target.value)} aria-invalid={!!errors.name} className="h-11" />
                 {fieldError(errors.name)}
                 <div className="flex flex-wrap gap-2">
+                  <DictationButton
+                    lang={dictationLang(locale)}
+                    startLabel={tq("voice.start")}
+                    stopLabel={tq("voice.stop")}
+                    errorLabel={tq("voice.error")}
+                    disabled={pending || nameBusy}
+                    className="h-11 rounded-lg border border-border px-3 text-sm font-medium hover:bg-muted"
+                    onText={(spoken) => setForm((f) => ({ ...f, name: mergeSpoken(f.name, spoken) }))}
+                  />
                   <label className={`inline-flex h-11 cursor-pointer items-center gap-2 rounded-lg border border-border px-3 text-sm font-medium hover:bg-muted ${pending || nameBusy ? "pointer-events-none opacity-60" : ""}`}>
                     <Camera className="size-5" aria-hidden />
                     {tq("cam.photoName")}

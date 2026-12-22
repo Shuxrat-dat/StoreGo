@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { AdminLogoutButton } from "@/components/admin/logout-button";
 import { QuickEntry, type QuickLabels } from "@/components/admin/quick-entry";
 import { buttonVariants } from "@/components/ui/button";
+import { dictationLang } from "@/components/catalog/dictation";
 import { getAdminSession } from "@/lib/admin-session";
 import type { AdminKey } from "@/lib/i18n/admin-messages";
 import { getAdminT } from "@/lib/i18n/admin-server";
@@ -12,7 +13,7 @@ import { CATALOG_STATUSES } from "@/modules/platform/catalog";
 export default async function AdminCatalogQuickPage() {
   const session = await getAdminSession();
   if (!session) redirect("/admin/login");
-  const { t } = await getAdminT();
+  const { t, locale } = await getAdminT();
 
   const labels: QuickLabels = {
     errors: {
@@ -55,6 +56,17 @@ export default async function AdminCatalogQuickPage() {
     more: t("quick.more"),
     carry: t("quick.carry"),
     carryClear: t("quick.carry.clear"),
+    voiceLang: dictationLang(locale),
+    voiceStart: t("quick.voice.start"),
+    voiceStop: t("quick.voice.stop"),
+    voiceError: t("quick.voice.error"),
+    series: t("quick.series"),
+    seriesPrefix: t("quick.series.prefix"),
+    seriesPrefixPlaceholder: t("quick.series.prefix.placeholder"),
+    seriesShade: t("quick.series.shade"),
+    seriesHint: t("quick.series.hint"),
+    seriesPreview: t("quick.series.preview"),
+    errorShade: t("quick.error.shade"),
     today: t("quick.today"),
     recent: t("quick.recent"),
     del: t("catalog.delete"),
