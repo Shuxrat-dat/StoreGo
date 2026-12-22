@@ -13,7 +13,6 @@ src/generated
 *.tsbuildinfo
 # Служебное:
 .git
-.claude
 .gitattributes
 # Тесты и документы в образ не нужны:
 tests
