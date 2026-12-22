@@ -143,6 +143,7 @@ const ru = {
   "quick.delete.confirm": "Удалить запись «{name}» из справочника?",
   "quick.deleted": "Удалено: {name}",
   "catalog.import.template": "Скачать шаблон CSV",
+  "catalog.export": "Выгрузить справочник файлом (CSV)",
   "quick.save": "Сохранить и дальше",
   "quick.next": "Следующий",
 } as const;
@@ -291,6 +292,7 @@ const uzLatn: Record<AdminKey, string> = {
   "quick.delete.confirm": "«{name}» yozuvi ma’lumotnomadan o‘chirilsinmi?",
   "quick.deleted": "O‘chirildi: {name}",
   "catalog.import.template": "CSV shablonini yuklab olish",
+  "catalog.export": "Katalogni fayl (CSV) qilib yuklab olish",
   "quick.save": "Saqlash va keyingisi",
   "quick.next": "Keyingisi",
 };

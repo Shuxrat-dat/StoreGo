@@ -1,3 +1,10 @@
+// Выгрузка справочника в CSV (колонки barcode, name, category, unit), которую принимает загрузка из файла. UTF-8 с BOM для Excel.
+const csvCell = (v: string) => (/[",;\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+export function catalogToCsv(items: { barcode: string; name: string; category: string; unitCode: string }[]): string {
+  const lines = items.map((i) => [i.barcode, i.name, i.category, i.unitCode].map(csvCell).join(","));
+  return `\uFEFF${["barcode,name,category,unit", ...lines].join("\r\n")}\r\n`;
+}
+
 // Разбор CSV (RFC 4180): кавычки, "" внутри кавычек, переводы строк в ячейках.
 // Разделитель определяется по первой строке: ; или табуляция или запятая.
 export function parseCsv(input: string): string[][] {

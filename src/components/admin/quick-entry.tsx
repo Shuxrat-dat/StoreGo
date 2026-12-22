@@ -5,13 +5,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cameraAvailable, loadDetector } from "@/components/catalog/barcode-camera";
 import { catalogRequest, type CatalogErrorKey } from "./catalog-api";
-import { CATALOG_UNITS, fill } from "./catalog-tools";
-import { barcodeWarning, dayKey, findExact, isValidBarcode, normalizeCategory, normalizeName } from "./quick-entry-logic";
+import { fill } from "./catalog-tools";
+import { barcodeWarning, dayKey, findExact, isValidBarcode, normalizeName } from "./quick-entry-logic";
 
 export type QuickLabels = {
   errors: Record<CatalogErrorKey, string>;
   statuses: Record<string, string>;
-  units: Record<string, string>;
   barcode: string;
   barcodePlaceholder: string;
   find: string;
@@ -20,8 +19,6 @@ export type QuickLabels = {
   cameraHint: string;
   cameraError: string;
   name: string;
-  category: string;
-  unit: string;
   photo: string;
   photoHint: string;
   save: string;
@@ -43,14 +40,12 @@ export type QuickLabels = {
   deleted: string;
 };
 
-type Item = { id: string; barcode: string; name: string; category: string; unitCode: string; status: string; hasImage: boolean; updatedAt: string };
+type Item = { id: string; barcode: string; name: string; status: string; hasImage: boolean; updatedAt: string };
 type Phase = "idle" | "found" | "new";
-type Form = { name: string; category: string; unitCode: string };
 type Message = { kind: "ok" | "error" | "warn"; text: string };
 
 const COUNT_KEY = "storego-quick-count";
 const RECENT_LIMIT = 10;
-const emptyForm = (unitCode: string): Form => ({ name: "", category: "", unitCode });
 
 function readCount(): number {
   try {
@@ -70,13 +65,13 @@ function writeCount(count: number) {
 
 const inputClass = "h-14 w-full min-w-0 rounded-xl border border-input bg-background px-4 text-lg";
 
-// Быстрый ввод в общий справочник (B1c): штрихкод со сканера, клавиатуры или камеры -> название и категория -> Enter -> следующий товар.
+// Быстрый ввод в общий справочник (B1c): штрихкод со сканера, клавиатуры или камеры -> название и фото -> Enter -> следующий товар.
+// Категория, единица и цены здесь не вводятся (по решению владельца): сервер ставит единицу «шт» и пустую категорию.
 // Все правила (уникальность штрихкода, права) проверяет сервер; здесь только удобство и подсказки.
-export function QuickEntry({ labels, initialCategories }: { labels: QuickLabels; initialCategories: string[] }) {
+export function QuickEntry({ labels }: { labels: QuickLabels }) {
   const router = useRouter();
   const barcodeRef = useRef<HTMLInputElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
-  const categoryRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -86,8 +81,7 @@ export function QuickEntry({ labels, initialCategories }: { labels: QuickLabels;
   const [phase, setPhase] = useState<Phase>("idle");
   const [found, setFound] = useState<Item | null>(null);
   const [editing, setEditing] = useState(false);
-  const [form, setForm] = useState<Form>(() => emptyForm("pcs"));
-  const [categories, setCategories] = useState<string[]>(initialCategories);
+  const [name, setName] = useState("");
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<Message | null>(null);
   const [recent, setRecent] = useState<Item[]>([]);
@@ -123,7 +117,7 @@ export function QuickEntry({ labels, initialCategories }: { labels: QuickLabels;
     setFound(null);
     setEditing(false);
     setBarcode("");
-    setForm((f) => emptyForm(f.unitCode));
+    setName("");
     if (fileRef.current) fileRef.current.value = "";
     if (!keepMessage) setMessage(null);
     focusLater(barcodeRef);
@@ -145,12 +139,12 @@ export function QuickEntry({ labels, initialCategories }: { labels: QuickLabels;
     setBarcode(code);
     if (exact) {
       setFound(exact);
-      setForm({ name: exact.name, category: exact.category, unitCode: exact.unitCode });
+      setName(exact.name);
       setEditing(false);
       setPhase("found");
     } else {
       setFound(null);
-      setForm((f) => emptyForm(f.unitCode));
+      setName("");
       setPhase("new");
       focusLater(nameRef);
     }
@@ -158,19 +152,17 @@ export function QuickEntry({ labels, initialCategories }: { labels: QuickLabels;
 
   async function save() {
     if (pending) return;
-    const name = normalizeName(form.name);
-    if (!name) {
+    const clean = normalizeName(name);
+    if (!clean) {
       setMessage({ kind: "error", text: labels.errorName });
       focusLater(nameRef);
       return;
     }
-    const category = normalizeCategory(form.category, categories);
     setPending(true);
     setMessage(null);
-    const body = { name, category, unitCode: form.unitCode };
     const result = found
-      ? await catalogRequest<Item>("PATCH", `/${found.id}`, body)
-      : await catalogRequest<Item>("POST", "", { barcode: barcode.trim(), ...body });
+      ? await catalogRequest<Item>("PATCH", `/${found.id}`, { name: clean })
+      : await catalogRequest<Item>("POST", "", { barcode: barcode.trim(), name: clean });
     if (!result.ok) {
       setPending(false);
       // Кто-то (или другой экран) уже добавил этот штрихкод: показываем найденную запись вместо ошибки.
@@ -187,7 +179,6 @@ export function QuickEntry({ labels, initialCategories }: { labels: QuickLabels;
       photoFailed = !up.ok;
     }
     setPending(false);
-    if (category && !categories.includes(category)) setCategories((c) => [...c, category]);
     setRecent((r) => [item, ...r.filter((x) => x.id !== item.id)].slice(0, RECENT_LIMIT));
     if (!found) {
       const next = count + 1;
@@ -249,50 +240,16 @@ export function QuickEntry({ labels, initialCategories }: { labels: QuickLabels;
     }
   }
 
-  const unitButtons = (
-    <div className="flex gap-2" role="group" aria-label={labels.unit}>
-      {CATALOG_UNITS.map((u) => (
-        <button
-          key={u}
-          type="button"
-          aria-pressed={form.unitCode === u}
-          disabled={pending}
-          onClick={() => setForm({ ...form, unitCode: u })}
-          className={`h-14 min-w-16 flex-1 rounded-xl border text-lg font-semibold ${form.unitCode === u ? "border-primary bg-primary text-primary-foreground" : "border-input bg-background"}`}
-        >
-          {labels.units[u]}
-        </button>
-      ))}
-    </div>
-  );
-
   const fields = (
     <div className="flex flex-col gap-3">
       <input
         ref={nameRef}
         aria-label={labels.name}
         placeholder={labels.name}
-        value={form.name}
+        value={name}
         maxLength={200}
         disabled={pending}
-        onChange={(e) => setForm({ ...form, name: e.target.value })}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") {
-            e.preventDefault();
-            categoryRef.current?.focus();
-          }
-        }}
-        className={inputClass}
-      />
-      <input
-        ref={categoryRef}
-        aria-label={labels.category}
-        placeholder={labels.category}
-        list="quick-categories"
-        value={form.category}
-        maxLength={100}
-        disabled={pending}
-        onChange={(e) => setForm({ ...form, category: e.target.value })}
+        onChange={(e) => setName(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === "Enter") {
             e.preventDefault();
@@ -301,12 +258,6 @@ export function QuickEntry({ labels, initialCategories }: { labels: QuickLabels;
         }}
         className={inputClass}
       />
-      <datalist id="quick-categories">
-        {categories.map((c) => (
-          <option key={c} value={c} />
-        ))}
-      </datalist>
-      {unitButtons}
       <label className="flex flex-col gap-1 text-sm text-neutral-500">
         {labels.photo}
         <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" capture="environment" disabled={pending} className="text-base" />
@@ -392,9 +343,7 @@ export function QuickEntry({ labels, initialCategories }: { labels: QuickLabels;
           ) : (
             <>
               <p className="text-xl font-semibold">{found.name}</p>
-              <p className="text-base text-neutral-600">
-                {[found.category, labels.units[found.unitCode] ?? found.unitCode, labels.statuses[found.status] ?? found.status].filter(Boolean).join(" · ")}
-              </p>
+              <p className="text-base text-neutral-600">{labels.statuses[found.status] ?? found.status}</p>
               <div className="flex flex-wrap gap-2">
                 <Button type="button" size="lg" className="h-14 flex-1 text-lg" onClick={() => reset()}>
                   {labels.next}
@@ -415,10 +364,7 @@ export function QuickEntry({ labels, initialCategories }: { labels: QuickLabels;
             {recent.map((r) => (
               <li key={r.id} className="flex flex-wrap items-baseline justify-between gap-2 px-4 py-2">
                 <span className="min-w-0 break-words font-medium">{r.name}</span>
-                <span className="font-mono text-sm text-neutral-500">
-                  {r.barcode}
-                  {r.category ? ` · ${r.category}` : ""}
-                </span>
+                <span className="font-mono text-sm text-neutral-500">{r.barcode}</span>
                 <Button type="button" size="sm" variant="ghost" disabled={pending} onClick={() => void remove(r)}>
                   {labels.del}
                 </Button>

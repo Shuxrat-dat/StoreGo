@@ -4,26 +4,15 @@ import { AdminLogoutButton } from "@/components/admin/logout-button";
 import { QuickEntry, type QuickLabels } from "@/components/admin/quick-entry";
 import { buttonVariants } from "@/components/ui/button";
 import { getAdminSession } from "@/lib/admin-session";
-import { AppError } from "@/lib/errors";
 import type { AdminKey } from "@/lib/i18n/admin-messages";
 import { getAdminT } from "@/lib/i18n/admin-server";
-import { CATALOG_STATUSES, listCatalogCategories } from "@/modules/platform/catalog";
+import { CATALOG_STATUSES } from "@/modules/platform/catalog";
 
 // Быстрый ввод в общий справочник (B1c): для обхода магазинов, работает на телефоне, планшете и компьютере со сканером.
 export default async function AdminCatalogQuickPage() {
   const session = await getAdminSession();
   if (!session) redirect("/admin/login");
   const { t } = await getAdminT();
-
-  let categories: string[] = [];
-  let unauthenticated = false;
-  try {
-    categories = (await listCatalogCategories(session.token)).items.map((c) => c.category);
-  } catch (e) {
-    if (e instanceof AppError && e.code === "UNAUTHENTICATED") unauthenticated = true;
-    else throw e;
-  }
-  if (unauthenticated) redirect("/admin/login");
 
   const labels: QuickLabels = {
     errors: {
@@ -41,7 +30,6 @@ export default async function AdminCatalogQuickPage() {
       tooBig: t("catalog.err.tooBig"),
     },
     statuses: Object.fromEntries(CATALOG_STATUSES.map((s) => [s, t(`catalog.status.${s}` as AdminKey)])),
-    units: { pcs: t("catalog.unit.pcs"), kg: t("catalog.unit.kg"), l: t("catalog.unit.l") },
     barcode: t("quick.barcode"),
     barcodePlaceholder: t("quick.barcode.placeholder"),
     find: t("quick.find"),
@@ -50,8 +38,6 @@ export default async function AdminCatalogQuickPage() {
     cameraHint: t("quick.camera.hint"),
     cameraError: t("quick.camera.error"),
     name: t("catalog.field.name"),
-    category: t("catalog.field.category"),
-    unit: t("catalog.field.unit"),
     photo: t("quick.photo"),
     photoHint: t("quick.photo.hint"),
     save: t("quick.save"),
@@ -91,7 +77,7 @@ export default async function AdminCatalogQuickPage() {
 
       <p className="text-sm text-neutral-500">{t("quick.hint")}</p>
 
-      <QuickEntry labels={labels} initialCategories={categories} />
+      <QuickEntry labels={labels} />
     </main>
   );
 }

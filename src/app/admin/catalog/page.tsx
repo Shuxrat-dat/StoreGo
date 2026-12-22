@@ -118,9 +118,14 @@ export default async function AdminCatalogPage({ searchParams }: PageProps<"/adm
 
       <p className="text-sm text-neutral-500">{t("catalog.hint")}</p>
 
-      <Link href="/admin/catalog/quick" className={`${buttonVariants({ size: "lg", variant: "default" })} self-start`}>
-        {t("quick.nav")}
-      </Link>
+      <div className="flex flex-wrap gap-2">
+        <Link href="/admin/catalog/quick" className={buttonVariants({ size: "lg", variant: "default" })}>
+          {t("quick.nav")}
+        </Link>
+        <a href="/api/v1/admin/catalog/export" download className={buttonVariants({ size: "lg", variant: "outline" })}>
+          {t("catalog.export")}
+        </a>
+      </div>
 
       <CatalogTools labels={labels} />
 

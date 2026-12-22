@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { hashToken } from "@/modules/auth/service";
+import { catalogToCsv } from "@/modules/catalog/csv";
 import { readRows, MAX_IMPORT_BYTES, MAX_IMPORT_ROWS } from "@/modules/catalog/import-parse";
 import { processProductImage } from "@/modules/catalog/image-service";
 
@@ -209,6 +210,25 @@ export async function parseCatalogFile(fileName: string, bytes: Uint8Array) {
     }
   }
   return { valid, errors, total: rows.length };
+}
+
+// Выгрузка справочника в CSV тех же колонок, что принимает загрузка (barcode, name, category, unit): перенос в другую установку.
+// Фото в файл не входят. Только одобренные записи (APPROVED), как и создаёт быстрый ввод.
+
+export async function exportCatalogCsv(token: string | undefined) {
+  const hash = tokenHash(token);
+  const items: ReturnType<typeof toDto>[] = [];
+  try {
+    for (let page = 0; page < 100000; page++) {
+      const rows = await prisma.$queryRaw<ItemRow[]>`
+        SELECT * FROM admin_catalog_list(${hash}, 'APPROVED'::text, NULL::text, ${CATALOG_PAGE_SIZE}::int, ${page * CATALOG_PAGE_SIZE}::int)`;
+      items.push(...rows.map(toDto));
+      if (rows.length < CATALOG_PAGE_SIZE) break;
+    }
+  } catch (e) {
+    return mapDbError(e);
+  }
+  return catalogToCsv(items);
 }
 
 const IMPORT_CHUNK = 500;
