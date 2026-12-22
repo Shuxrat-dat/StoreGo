@@ -11,6 +11,7 @@ export const ACTIONS = [
   "shift.manage", // открытие/закрытие смены
   "catalog.view", // товары и цены продажи: просмотр
   "catalog.edit", // товары и цены продажи: изменение
+  "catalog.quickCreate", // быстрое заведение товара на кассе (название + цена): владелец, администратор, кассир (решение владельца)
   "stock.manage", // приход и склад
   "stock.stocktakePost", // ревизия (H2): провести или отменить — владелец и администратор; считать может кладовщик (stock.manage)
   "suppliers.pay", // долг поставщикам (H4): видеть долги и вносить оплаты — владелец и администратор
@@ -79,6 +80,7 @@ export function can(actor: Actor, action: Action, resource: PermissionResource =
     case "customers.edit":
       return role === "OWNER" || role === "ADMIN";
     case "customers.use":
+    case "catalog.quickCreate":
       return role === "OWNER" || role === "ADMIN" || role === "CASHIER";
     case "sales.refund":
       if (role === "OWNER" || role === "ADMIN") return true;

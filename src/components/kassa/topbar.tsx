@@ -1,6 +1,6 @@
 "use client";
 
-import { Printer, ReceiptText, Scale, ScanBarcode, ScanLine, Search, Smartphone } from "lucide-react";
+import { Plus, Printer, ReceiptText, Scale, ScanBarcode, ScanLine, Search, Smartphone } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useSyncExternalStore, useTransition, type RefObject } from "react";
 import { LOCALES, type Locale } from "@/lib/i18n/config";
@@ -68,6 +68,7 @@ export function Topbar({
   onQuery,
   onEnter,
   inputRef,
+  onNewProduct,
   userName,
   roleLabel,
 }: {
@@ -75,6 +76,8 @@ export function Topbar({
   onQuery: (value: string) => void;
   onEnter: () => void;
   inputRef: RefObject<HTMLInputElement | null>;
+  // Открыть окно «Новый товар» (товар без штрихкода или с ручным вводом).
+  onNewProduct: () => void;
   userName: string;
   roleLabel: string;
 }) {
@@ -118,6 +121,16 @@ export function Topbar({
         className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-pos-primary/30 bg-pos-primary-soft text-pos-primary"
       >
         <ScanBarcode className="size-5" aria-hidden />
+      </button>
+
+      <button
+        type="button"
+        title={t("pos.quick.new")}
+        onClick={onNewProduct}
+        className="flex h-11 shrink-0 items-center gap-1.5 rounded-xl border border-pos-line bg-white px-3 text-sm font-semibold shadow-pos-card hover:bg-pos-tint"
+      >
+        <Plus className="size-[18px]" aria-hidden />
+        <span className="hidden min-[1100px]:inline">{t("pos.quick.new")}</span>
       </button>
 
       <ul className="hidden items-center gap-2 min-[1280px]:flex">

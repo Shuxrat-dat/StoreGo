@@ -94,15 +94,21 @@ export async function generateProductBarcode(actor: CurrentUser, rawId: unknown)
     if (!product) throw new AppError("NOT_FOUND", "Product not found");
     if (product.barcodes[0]) return { productId: id, code: product.barcodes[0].code, created: false };
     if (product.archivedAt) throw new AppError("CONFLICT", "Product is archived", { reason: "PRODUCT_ARCHIVED" });
-    const profiles = await scaleProfiles(tx);
-    // Совпадение со штрихкодом другого товара проверяем заранее: ошибка уникальности прервала бы транзакцию.
-    for (let attempt = 0; attempt < 10; attempt++) {
-      const code = makeInternalEan13(profiles);
-      if (!code) break;
-      if (await tx.barcode.findFirst({ where: { code }, select: { id: true } })) continue;
-      await tx.barcode.create({ data: { tenantId: actor.tenantId, productId: id, code } });
-      return { productId: id, code, created: true };
-    }
-    throw new AppError("CONFLICT", "Could not generate a barcode", { reason: "BARCODE_GENERATION_FAILED" });
+    const code = await allocateInternalBarcode(tx);
+    await tx.barcode.create({ data: { tenantId: actor.tenantId, productId: id, code } });
+    return { productId: id, code, created: true };
   });
+}
+
+// Свободный внутренний EAN-13 для нового товара (запись штрихкода делает вызывающий в той же транзакции).
+// Совпадение со штрихкодом другого товара проверяем заранее: ошибка уникальности прервала бы транзакцию.
+export async function allocateInternalBarcode(tx: TenantTx): Promise<string> {
+  const profiles = await scaleProfiles(tx);
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const code = makeInternalEan13(profiles);
+    if (!code) break;
+    if (await tx.barcode.findFirst({ where: { code }, select: { id: true } })) continue;
+    return code;
+  }
+  throw new AppError("CONFLICT", "Could not generate a barcode", { reason: "BARCODE_GENERATION_FAILED" });
 }

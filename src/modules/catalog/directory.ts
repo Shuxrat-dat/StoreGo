@@ -45,7 +45,7 @@ export async function suggestDirectory(actor: CurrentUser, raw: unknown): Promis
 
 // Подсказку просят те, кто заводит товары: владелец и администратор (каталог) и кладовщик (приход).
 export async function lookupDirectory(actor: CurrentUser, rawBarcode: unknown): Promise<DirectoryLookup> {
-  if (!can(actor, "catalog.edit") && !can(actor, "stock.manage")) throw new AppError("FORBIDDEN", "Forbidden");
+  if (!can(actor, "catalog.edit") && !can(actor, "stock.manage") && !can(actor, "catalog.quickCreate")) throw new AppError("FORBIDDEN", "Forbidden");
   const barcode = barcodeSchema.parse(rawBarcode);
   const rows = await prisma.$queryRaw<{ id: string; barcode: string; name: string; category: string; unit_code: string; has_image: boolean }[]>`
     SELECT * FROM catalog_lookup(${barcode})`;

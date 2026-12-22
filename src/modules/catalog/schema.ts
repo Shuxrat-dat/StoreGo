@@ -69,6 +69,13 @@ export const updateProductSchema = z
 
 export const addBarcodeSchema = z.object({ code: barcodeCode });
 
+// Быстрое заведение товара на кассе: только название и цена (больше нуля); без штрихкода создаётся внутренний.
+export const quickCreateSchema = z.object({
+  name,
+  salePrice: moneySchema.refine((v) => Number(v) > 0, "Price must be greater than zero"),
+  barcode: barcodeCode.nullish(),
+});
+
 // Фасовка (F1, D87): «Пачка» из qty базовых единиц со своей ценой; штрихкоды упаковки — список целиком.
 const packageFields = {
   name: z.string().trim().min(1).max(60),

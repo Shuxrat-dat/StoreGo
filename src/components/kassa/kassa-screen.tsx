@@ -14,6 +14,7 @@ import { CustomerPicker, type CustomerChoice } from "./customer-picker";
 import { DebtPayDialog } from "./debt-pay-dialog";
 import { HeldCartsDialog } from "./held-carts-dialog";
 import { heldKey, holdCart, MAX_HELD, parseHeld, readHeldRaw, removeHeld, subscribeHeld, takeCart, writeHeld, type HeldCart } from "./held-carts";
+import { QuickProductDialog } from "./quick-product-dialog";
 import { ReceiptDialog } from "./receipt-dialog";
 import { newClientUuid, postSale, type ReceiptView } from "./sale-api";
 import { EMPTY_CAPTURE, feedKey, isEditableTarget } from "./scan-capture";
@@ -33,7 +34,7 @@ export function KassaScreen({
   roleLabel,
   shift,
   registers,
-  products,
+  products: catalogProducts,
   categories,
   scaleProfile,
   recentSales,
@@ -95,6 +96,16 @@ export function KassaScreen({
   const [receiptsOpen, setReceiptsOpen] = useState(false);
   // Окно «Погасить долг» для выбранного клиента (H1).
   const [debtPayOpen, setDebtPayOpen] = useState(false);
+  // Товары, заведённые на кассе после загрузки страницы: сразу доступны для скана и поиска. После обновления страницы приходят из каталога.
+  const [addedProducts, setAddedProducts] = useState<PosProduct[]>([]);
+  const products = useMemo(() => {
+    const ids = new Set(catalogProducts.map((p) => p.id));
+    return [...catalogProducts, ...addedProducts.filter((p) => !ids.has(p.id))];
+  }, [catalogProducts, addedProducts]);
+  // Окно «Добавить товар»: штрихкод из скана (null — без штрихкода) и название, если товар без цены уже есть в базе.
+  const [quick, setQuick] = useState<{ code: string | null; name: string } | null>(null);
+  // Кнопка «Добавить товар» в сообщении «не найден»: показывается, только пока на экране именно это сообщение.
+  const [addOffer, setAddOffer] = useState<{ code: string; name: string; msg: string } | null>(null);
   // Отложенные чеки (H5, D96): только на этой кассе (localStorage), до MAX_HELD, отдельно для смены и кассира.
   const [heldOpen, setHeldOpen] = useState(false);
   const storageKey = shift ? heldKey(userId, shift.id) : null;
@@ -182,14 +193,27 @@ export function KassaScreen({
 
   // Кассовый каталог не содержит товары без цены (B4): если штрихкод есть в каталоге магазина, подсказываем, что нужна цена.
   async function reportNotFound(code: string) {
-    let noPrice = false;
+    let existingName: string | null = null;
     try {
       const res = await fetch(`/api/v1/products?barcode=${encodeURIComponent(code)}`);
-      if (res.ok) noPrice = ((await res.json()) as { items?: unknown[] }).items?.length ? true : false;
+      if (res.ok) existingName = ((await res.json()) as { items?: { name: string }[] }).items?.[0]?.name ?? null;
     } catch {
       // нет связи: показываем обычное сообщение
     }
-    setNotice(t(noPrice ? "pos.scan.noPrice" : "pos.scan.notFound", { code }));
+    const msg = t(existingName !== null ? "pos.scan.noPrice" : "pos.scan.notFound", { code });
+    setNotice(msg);
+    setAddOffer({ code, name: existingName ?? "", msg });
+  }
+
+  // Товар заведён на кассе: сразу в чек и в каталог этого экрана.
+  function onQuickCreated(product: PosProduct) {
+    setAddedProducts((cur) => [...cur.filter((p) => p.id !== product.id), product]);
+    add(product);
+    setQuick(null);
+    setAddOffer(null);
+    setQuery("");
+    setInfo(t("pos.quick.done", { name: product.name }));
+    searchRef.current?.focus();
   }
 
   // Скан вне поля поиска (курсор на кнопке или на странице): ищем только точное совпадение штрихкода.
@@ -288,6 +312,7 @@ export function KassaScreen({
           onQuery={setQuery}
           onEnter={onSearchEnter}
           inputRef={searchRef}
+          onNewProduct={() => setQuick({ code: null, name: "" })}
           userName={userName}
           roleLabel={roleLabel}
         />
@@ -303,7 +328,16 @@ export function KassaScreen({
             )}
             {notice && (
               <p role="alert" className="flex items-center justify-between gap-3 rounded-xl bg-pos-danger-soft px-4 py-2.5 text-sm font-semibold text-pos-danger">
-                {notice}
+                <span className="min-w-0 flex-1">{notice}</span>
+                {addOffer && addOffer.msg === notice && (
+                  <button
+                    type="button"
+                    onClick={() => setQuick({ code: addOffer.code, name: addOffer.name })}
+                    className="h-9 shrink-0 rounded-lg bg-pos-danger px-3 text-sm font-bold text-white"
+                  >
+                    {t("pos.quick.add")}
+                  </button>
+                )}
                 <button type="button" aria-label="×" onClick={() => setNotice(undefined)} className="shrink-0">
                   <X className="size-4" aria-hidden />
                 </button>
@@ -394,6 +428,7 @@ export function KassaScreen({
             }}
           />
         )}
+        {quick && <QuickProductDialog code={quick.code} initialName={quick.name} onCreated={onQuickCreated} onClose={() => setQuick(null)} />}
         {debtPayOpen && shift && customer && (
           <DebtPayDialog
             customer={customer}
