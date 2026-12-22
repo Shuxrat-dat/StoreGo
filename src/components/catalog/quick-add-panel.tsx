@@ -3,6 +3,7 @@
 import { Camera, ScanBarcode } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { joinSeries } from "@/components/admin/quick-entry-logic";
 import type { CategoryOption, UnitOption } from "@/components/catalog/product-form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -24,12 +25,14 @@ import {
   describeScan,
   emptyForm,
   mergeDirectory,
+  seriesCarry,
   validateQuick,
   validateReceive,
   type DirectoryHit,
   type QuickErrors,
   type QuickForm,
   type ReceiveForm,
+  type SeriesCarry,
 } from "./quick-add-flow";
 
 type Mode = "idle" | "new" | "found" | "receive";
@@ -65,6 +68,10 @@ export function QuickAddPanel({ units, categories }: { units: UnitOption[]; cate
   const [cameraOn, setCameraOn] = useState(false);
   const [productPhoto, setProductPhoto] = useState<Blob | null>(null);
   const [nameBusy, setNameBusy] = useState(false);
+  // Серия оттенков: в поле названия только оттенок, общее начало и поля прошлого оттенка подставляются сами.
+  const [series, setSeries] = useState(false);
+  const [prefix, setPrefix] = useState("");
+  const [carry, setCarry] = useState<SeriesCarry | null>(null);
   // Фокус ставится после перерисовки (когда поле уже появилось и не заблокировано), а не сразу после setState.
   // Защита от повторного запуска: сканер может прислать два Enter подряд (CR+LF), а state обновляется не мгновенно.
   const busy = useRef(false);
@@ -123,12 +130,15 @@ export function QuickAddPanel({ units, categories }: { units: UnitOption[]; cate
         setMode("found");
       } else {
         const hit = await fetchDirectory(code);
-        setForm(hit ? mergeDirectory({ ...emptyForm(defaultUnitId), barcode: code }, hit, defaultUnitId) : { ...emptyForm(defaultUnitId), barcode: code });
+        const base = { ...emptyForm(defaultUnitId), barcode: code };
+        const merged = hit ? mergeDirectory(base, hit, defaultUnitId) : base;
+        // В серии название из справочника не подставляется: в поле вводится только оттенок.
+        setForm(series ? { ...merged, ...carry, name: "" } : merged);
         setDirHit(hit);
         setTakePhoto(true);
         setErrors({});
         setMode("new");
-        focusLater(hit ? "qa-price" : "qa-name");
+        focusLater(hit && !series ? "qa-price" : "qa-name");
       }
     } catch {
       setMessage({ ok: false, text: tq("panel.error.network") });
@@ -183,7 +193,7 @@ export function QuickAddPanel({ units, categories }: { units: UnitOption[]; cate
     setBarcode("");
     setDiag(null);
     setMessage(null);
-    setForm(emptyForm(defaultUnitId));
+    setForm({ ...emptyForm(defaultUnitId), ...(series ? carry : null) });
     setDirHit(null);
     setErrors({});
     setMode("new");
@@ -193,12 +203,14 @@ export function QuickAddPanel({ units, categories }: { units: UnitOption[]; cate
   async function saveNew() {
     if (pending) return;
     const errs = validateQuick(form, { allowsFraction: !!selectedUnit?.allowsFraction });
+    if (series && errs.name) errs.name = "series.error";
     setErrors(errs);
     if (Object.keys(errs).length > 0) return;
     setPending(true);
     setMessage(null);
     try {
-      const res = await fetch("/api/v1/products", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(buildProductPayload(form)) });
+      const payload = buildProductPayload(series ? { ...form, name: joinSeries(prefix, form.name) } : form);
+      const res = await fetch("/api/v1/products", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
       if (!res.ok) {
         const data = await res.json().catch(() => null);
         if (data?.error?.code === "CONFLICT") setErrors({ barcode: "quick.error.taken" });
@@ -226,6 +238,7 @@ export function QuickAddPanel({ units, categories }: { units: UnitOption[]; cate
       }
       setAdded((prev) => [{ id: created.id, name: created.name, salePrice: created.salePrice, unitCode: created.unitCode, received, isNew: true }, ...prev]);
       const failedPurchase = !!purchase && !received;
+      if (series) setCarry(seriesCarry(form));
       reset();
       setMessage(
         failedPurchase
@@ -283,6 +296,42 @@ export function QuickAddPanel({ units, categories }: { units: UnitOption[]; cate
     <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
       <Card>
         <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-2 rounded-xl border border-pos-line p-3">
+            <label className="flex items-center gap-2 text-sm font-medium">
+              <input
+                type="checkbox"
+                checked={series}
+                disabled={pending}
+                onChange={(e) => {
+                  setSeries(e.target.checked);
+                  setCarry(null);
+                }}
+                className="size-4"
+              />
+              {tq("series.toggle")}
+            </label>
+            {series && (
+              <>
+                <Label htmlFor="qa-prefix">{tq("series.prefix")}</Label>
+                <Input
+                  id="qa-prefix"
+                  value={prefix}
+                  disabled={pending}
+                  placeholder={tq("series.placeholder")}
+                  onChange={(e) => {
+                    // Другое начало — другая серия: цена прошлой не должна перейти молча.
+                    setPrefix(e.target.value);
+                    setCarry(null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") focusLater("qa-barcode");
+                  }}
+                  className="h-11"
+                />
+                <p className="text-xs text-pos-muted">{tq("series.hint")}</p>
+              </>
+            )}
+          </div>
           <div className="flex flex-col gap-2">
             <Label htmlFor="qa-barcode" className="text-base">
               {tq("panel.barcode")}
@@ -432,9 +481,10 @@ export function QuickAddPanel({ units, categories }: { units: UnitOption[]; cate
                 </div>
               )}
               <div className="flex flex-col gap-1.5">
-                <Label htmlFor="qa-name">{tq("panel.field.name")}</Label>
+                <Label htmlFor="qa-name">{tq(series ? "series.shade" : "panel.field.name")}</Label>
                 <Input id="qa-name" value={form.name} disabled={pending || nameBusy} onChange={(e) => set("name", e.target.value)} aria-invalid={!!errors.name} className="h-11" />
                 {fieldError(errors.name)}
+                {series && <p className="text-sm text-pos-muted">{tq("series.preview", { name: joinSeries(prefix, form.name) || "…" })}</p>}
                 <div className="flex flex-wrap gap-2">
                   <DictationButton
                     lang={dictationLang(locale)}
@@ -445,18 +495,21 @@ export function QuickAddPanel({ units, categories }: { units: UnitOption[]; cate
                     className="h-11 rounded-lg border border-border px-3 text-sm font-medium hover:bg-muted"
                     onText={(spoken) => setForm((f) => ({ ...f, name: mergeSpoken(f.name, spoken) }))}
                   />
-                  <label className={`inline-flex h-11 cursor-pointer items-center gap-2 rounded-lg border border-border px-3 text-sm font-medium hover:bg-muted ${pending || nameBusy ? "pointer-events-none opacity-60" : ""}`}>
-                    <Camera className="size-5" aria-hidden />
-                    {tq("cam.photoName")}
-                    <input type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => void onNamePhoto(e)} />
-                  </label>
+                  {/* Фото названия читает название целиком: в серии оно задвоило бы общее начало. */}
+                  {!series && (
+                    <label className={`inline-flex h-11 cursor-pointer items-center gap-2 rounded-lg border border-border px-3 text-sm font-medium hover:bg-muted ${pending || nameBusy ? "pointer-events-none opacity-60" : ""}`}>
+                      <Camera className="size-5" aria-hidden />
+                      {tq("cam.photoName")}
+                      <input type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => void onNamePhoto(e)} />
+                    </label>
+                  )}
                   <label className={`inline-flex h-11 cursor-pointer items-center gap-2 rounded-lg border border-border px-3 text-sm font-medium hover:bg-muted ${pending ? "pointer-events-none opacity-60" : ""}`}>
                     <Camera className="size-5" aria-hidden />
                     {tq("cam.photoProduct")}
                     <input type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => void onProductPhoto(e)} />
                   </label>
                 </div>
-                <p className="text-xs text-pos-muted">{tq(productPhoto ? "cam.photoProduct.ready" : "cam.photoName.hint")}</p>
+                {(productPhoto || !series) && <p className="text-xs text-pos-muted">{tq(productPhoto ? "cam.photoProduct.ready" : "cam.photoName.hint")}</p>}
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="flex flex-col gap-1.5">

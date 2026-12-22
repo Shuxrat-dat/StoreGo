@@ -1,5 +1,12 @@
 import { dictationLang, mergeSpoken } from "@/components/catalog/dictation";
 import { joinSeries } from "@/components/admin/quick-entry-logic";
+import { emptyForm, seriesCarry } from "@/components/catalog/quick-add-flow";
+
+test("серия в магазине: цена, цена прихода, категория и единица переходят; название, код и количество нет", () => {
+  const saved = { ...emptyForm("u1"), barcode: "4601", name: "04", categoryId: "c1", salePrice: "25000", costPrice: "18000", qty: "3" };
+  const next = { ...emptyForm("pcs"), barcode: "4602", ...seriesCarry(saved) };
+  expect(next).toMatchObject({ unitId: "u1", categoryId: "c1", salePrice: "25000", costPrice: "18000", barcode: "4602", name: "", qty: "" });
+});
 
 describe("серия оттенков: общее начало + оттенок", () => {
   test("«Лак Essie» + «04» = «Лак Essie 04», лишние пробелы убираются", () => {

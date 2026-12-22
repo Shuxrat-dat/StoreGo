@@ -99,6 +99,13 @@ const ru = {
   "voice.start": "Диктовать",
   "voice.stop": "Остановить",
   "voice.error": "Не удалось распознать речь. Разрешите микрофон и проверьте интернет",
+  "series.toggle": "Серия оттенков",
+  "series.prefix": "Общее начало названия",
+  "series.placeholder": "Например: Лак Golden Rose",
+  "series.hint": "Вводите только оттенок. Цена, цена прихода, категория и единица переходят на следующий",
+  "series.shade": "Оттенок",
+  "series.preview": "Название: {name}",
+  "series.error": "Укажите оттенок",
 } as const;
 
 export type QuickAddKey = keyof typeof ru;
@@ -201,6 +208,13 @@ const uzLatn: Record<QuickAddKey, string> = {
   "voice.start": "Gapirib kiritish",
   "voice.stop": "To‘xtatish",
   "voice.error": "Nutqni aniqlab bo‘lmadi. Mikrofonga ruxsat bering va internetni tekshiring",
+  "series.toggle": "Tuslar seriyasi",
+  "series.prefix": "Nomning umumiy boshlanishi",
+  "series.placeholder": "Masalan: Golden Rose laki",
+  "series.hint": "Faqat tusni kiriting. Narx, xarid narxi, toifa va birlik keyingisiga o‘tadi",
+  "series.shade": "Tus",
+  "series.preview": "Nomi: {name}",
+  "series.error": "Tusni kiriting",
 };
 
 export const quickaddMessages: Record<Locale, Record<QuickAddKey, string>> = { ru, "uz-Latn": uzLatn };

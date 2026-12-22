@@ -74,6 +74,10 @@ export function buildPurchasePayload(productId: string, f: QuickForm) {
   return { items: [{ productId, qty, unitCost: num(f.costPrice) }] };
 }
 
+// Серия оттенков: что переходит на следующий оттенок. Количество, штрихкод и фото каждый раз новые.
+export const seriesCarry = ({ unitId, isWeighed, categoryId, salePrice, costPrice }: QuickForm) => ({ unitId, isWeighed, categoryId, salePrice, costPrice });
+export type SeriesCarry = ReturnType<typeof seriesCarry>;
+
 export type ReceiveForm = { qty: string; cost: string };
 
 export function validateReceive(f: ReceiveForm, opts: { allowsFraction: boolean }): Partial<Record<"qty" | "cost", QuickAddKey>> {
