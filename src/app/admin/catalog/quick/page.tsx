@@ -78,8 +78,6 @@ export default async function AdminCatalogQuickPage() {
         </Link>
       </nav>
 
-      <p className="text-sm text-neutral-500">{t("quick.hint")}</p>
-
       <QuickEntry labels={labels} />
     </main>
   );
