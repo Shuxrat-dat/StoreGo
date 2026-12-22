@@ -92,6 +92,17 @@ describe("автономный установщик: сборка и масте�
     expect(r.stdout).toContain("Нет архива программы");
   });
 
+  (win ? it : it.skip)("скрипты флешки: BOM есть, PowerShell их разбирает, распаковщик Seagull получает путь без кавычек", () => {
+    for (const f of ["setup.ps1", "system.ps1"]) {
+      const file = path.resolve("scripts", "installer", "flash", f);
+      expect([...readFileSync(file).subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+      const parse = `$e=$null;$t=$null;[void][System.Management.Automation.Language.Parser]::ParseFile('${file}',[ref]$t,[ref]$e);$e|ForEach-Object{$_.Message}`;
+      const p = spawnSync("powershell", ["-NoProfile", "-Command", parse], { encoding: "utf8" });
+      expect(p.stdout + p.stderr).toBe("");
+    }
+    expect(readFileSync(path.join("scripts", "installer", "flash", "system.ps1"), "utf8")).toContain('-ArgumentList $out, "/x"');
+  });
+
   it("cmd-файлы запуска берут Node.js из runtime, если он есть", () => {
     for (const f of ["run-pos.cmd", "run-backup.cmd"]) {
       const text = readFileSync(path.join("scripts", "ops", f), "utf8");

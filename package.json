@@ -28,6 +28,7 @@
     "release": "tsx scripts/ops/release.ts",
     "installer": "tsx scripts/installer/build.ts",
     "installer:offline": "tsx scripts/installer/build-offline.ts",
+    "installer:flash": "tsx scripts/installer/build-flash.ts",
     "notify:worker": "tsx scripts/notify-worker.ts",
     "postinstall": "prisma generate"
   },

@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { Client } from "pg";
 import { GET as healthGet } from "@/app/api/health/route";
 import { POST as registerRoute } from "@/app/api/v1/auth/register/route";
@@ -93,6 +94,32 @@ describe("первый владелец командой (owner:create)", () => 
     const { rows } = await db.query("SELECT count(*)::int AS c FROM tenants");
     expect(rows[0].c).toBe(1);
   });
+});
+
+describe("офлайн-установка: владелец через stdin и подписка без срока", () => {
+  const tsx = (args: string[], env: Record<string, string>, input = "") =>
+    spawnSync(process.execPath, ["node_modules/tsx/dist/cli.mjs", ...args], {
+      encoding: "utf8",
+      input,
+      env: { ...process.env, NODE_OPTIONS: "", MIGRATION_DATABASE_URL: ownerUrl, ...env },
+    });
+  const subscription = async () =>
+    (await db.query("SELECT t.name, t.plan, s.status, s.current_period_end > now() + interval '90 years' AS endless FROM tenants t JOIN subscriptions s ON s.tenant_id = t.id")).rows;
+
+  it("создаёт владельца из JSON (кириллица цела); срок снимается только со встроенной базой", async () => {
+    const owner = JSON.stringify({ storeName: "Магазин Ўзбек", fullName: "Анвар", login: "+998901234567", password: "long-enough-pass" });
+    const created = tsx(["scripts/create-owner.ts", "--stdin"], {}, `\uFEFF${owner}\r\n`);
+    expect(created.stderr).toBe("");
+    expect(created.stdout).not.toContain("long-enough-pass");
+
+    const cloud = tsx(["scripts/ops/local-unlimited.ts"], { DB_MODE: "docker", PG_DATA_DIR: "" });
+    expect(cloud.status).toBe(1);
+    expect(await subscription()).toEqual([{ name: "Магазин Ўзбек", plan: "START", status: "TRIAL", endless: false }]);
+
+    const local = tsx(["scripts/ops/local-unlimited.ts"], { DB_MODE: "native", PG_DATA_DIR: "data/pg" });
+    expect(local.stderr).toBe("");
+    expect(await subscription()).toEqual([{ name: "Магазин Ўзбек", plan: "PRO", status: "ACTIVE", endless: true }]);
+  }, 60_000);
 });
 
 describe("сброс пароля владельца (owner:reset-password)", () => {

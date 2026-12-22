@@ -244,12 +244,12 @@ describe("магазин: поиск по штрихкоду", () => {
     expect(await (await lookup(owner.cookie, "5555555555555")).json()).toMatchObject({ found: true, unitId: null, categoryId: null });
   });
 
-  it("права: владелец, администратор и кладовщик могут, кассир нет, без входа — 401, плохой штрихкод — 422", async () => {
+  it("права: владелец, администратор, кладовщик и кассир (D110) могут, без входа — 401, плохой штрихкод — 422", async () => {
     const owner = await registerOwner("owner@example.com");
     await create({ barcode: "2222222222222", name: "Молоко" });
     expect((await lookup(await staff(owner.tenantId, "ADMIN"), "2222222222222")).status).toBe(200);
     expect((await lookup(await staff(owner.tenantId, "STOREKEEPER"), "2222222222222")).status).toBe(200);
-    expect((await lookup(await staff(owner.tenantId, "CASHIER"), "2222222222222")).status).toBe(403);
+    expect((await lookup(await staff(owner.tenantId, "CASHIER"), "2222222222222")).status).toBe(200);
     expect((await lookup(undefined, "2222222222222")).status).toBe(401);
     expect((await lookup(owner.cookie, "12")).status).toBe(422);
   });
