@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { cameraAvailable, loadDetector } from "@/components/catalog/barcode-camera";
+import { cameraAvailable, loadDetector, shrinkPhoto } from "@/components/catalog/barcode-camera";
 import { catalogRequest, type CatalogErrorKey } from "./catalog-api";
 import { fill } from "./catalog-tools";
 import { barcodeWarning, dayKey, findExact, isValidBarcode, normalizeName } from "./quick-entry-logic";
@@ -46,6 +46,7 @@ type Message = { kind: "ok" | "error" | "warn"; text: string };
 
 const COUNT_KEY = "storego-quick-count";
 const RECENT_LIMIT = 10;
+const PHOTO_MAX_SIDE = 800; // столько же, сколько хранит сервер: больше пересылать незачем
 
 function readCount(): number {
   try {
@@ -170,14 +171,7 @@ export function QuickEntry({ labels }: { labels: QuickLabels }) {
       return fail(result.errorKey);
     }
     const item = result.data;
-    let photoFailed = false;
     const photo = fileRef.current?.files?.[0];
-    if (photo) {
-      const upload = new FormData();
-      upload.append("file", photo, photo.name);
-      const up = await catalogRequest("PUT", `/${item.id}/image`, upload);
-      photoFailed = !up.ok;
-    }
     setPending(false);
     setRecent((r) => [item, ...r.filter((x) => x.id !== item.id)].slice(0, RECENT_LIMIT));
     if (!found) {
@@ -186,11 +180,22 @@ export function QuickEntry({ labels }: { labels: QuickLabels }) {
       writeCount(next);
     }
     reset(true);
-    setMessage(
-      photoFailed
-        ? { kind: "warn", text: labels.photoFailed }
-        : { kind: "ok", text: fill(found ? labels.updated : labels.saved, { name: item.name }) },
-    );
+    setMessage({ kind: "ok", text: fill(found ? labels.updated : labels.saved, { name: item.name }) });
+    // Фото грузится в фоне: можно сразу вводить следующий товар. Сначала телефон уменьшает снимок (на сервер идёт ~100 КБ, а не 4 МБ).
+    if (photo) void uploadPhoto(item.id, photo);
+  }
+
+  async function uploadPhoto(id: string, photo: File) {
+    let body: Blob = photo;
+    try {
+      body = await shrinkPhoto(photo, PHOTO_MAX_SIDE);
+    } catch {
+      // Браузер не смог уменьшить (редкий формат): отправляем как есть, сервер обработает сам.
+    }
+    const upload = new FormData();
+    upload.append("file", body, "photo.jpg");
+    const up = await catalogRequest("PUT", `/${id}/image`, upload);
+    if (!up.ok) setMessage({ kind: "warn", text: labels.photoFailed });
   }
 
   // Удаление только что введённой записи (опечатка): та же функция сервера, что и в /admin/catalog.
