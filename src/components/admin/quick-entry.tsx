@@ -33,6 +33,9 @@ export type QuickLabels = {
   saved: string;
   updated: string;
   photoFailed: string;
+  more: string;
+  carry: string;
+  carryClear: string;
   today: string;
   recent: string;
   del: string;
@@ -89,6 +92,14 @@ export function QuickEntry({ labels }: { labels: QuickLabels }) {
   const [count, setCount] = useState(0);
   const [cameraOn, setCameraOn] = useState(false);
   const [cameraSupported, setCameraSupported] = useState(false);
+  // «Ещё штрихкод» для того же товара: название и фото переносятся на следующий штрихкод. Ref нужен, потому что камера
+  // вызывает lookup из старого замыкания; state — только для показа подсказки.
+  const carryRef = useRef<{ name: string; photo: File | null } | null>(null);
+  const [carryName, setCarryName] = useState<string | null>(null);
+  const setCarry = (value: { name: string; photo: File | null } | null) => {
+    carryRef.current = value;
+    setCarryName(value?.name ?? null);
+  };
 
   useEffect(() => {
     // Только после загрузки страницы: значения зависят от браузера, на сервере их нет.
@@ -145,13 +156,13 @@ export function QuickEntry({ labels }: { labels: QuickLabels }) {
       setPhase("found");
     } else {
       setFound(null);
-      setName("");
+      setName(carryRef.current?.name ?? "");
       setPhase("new");
       focusLater(nameRef);
     }
   }
 
-  async function save() {
+  async function save(more = false) {
     if (pending) return;
     const clean = normalizeName(name);
     if (!clean) {
@@ -171,7 +182,8 @@ export function QuickEntry({ labels }: { labels: QuickLabels }) {
       return fail(result.errorKey);
     }
     const item = result.data;
-    const photo = fileRef.current?.files?.[0];
+    const photo = fileRef.current?.files?.[0] ?? carryRef.current?.photo ?? undefined;
+    setCarry(more ? { name: item.name, photo: photo ?? null } : null);
     setPending(false);
     setRecent((r) => [item, ...r.filter((x) => x.id !== item.id)].slice(0, RECENT_LIMIT));
     if (!found) {
@@ -272,6 +284,11 @@ export function QuickEntry({ labels }: { labels: QuickLabels }) {
         <Button type="button" size="lg" className="h-14 flex-1 text-lg" disabled={pending} onClick={() => void save()}>
           {labels.save}
         </Button>
+        {!found && (
+          <Button type="button" size="lg" variant="outline" className="h-14 text-lg" disabled={pending} onClick={() => void save(true)}>
+            {labels.more}
+          </Button>
+        )}
         <Button type="button" size="lg" variant="outline" className="h-14 text-lg" disabled={pending} onClick={() => (editing ? setEditing(false) : reset())}>
           {labels.cancel}
         </Button>
@@ -322,6 +339,15 @@ export function QuickEntry({ labels }: { labels: QuickLabels }) {
         )}
         <video ref={videoRef} playsInline muted className={cameraOn ? "w-full max-w-md rounded-xl bg-black" : "hidden"} />
       </div>
+
+      {carryName && phase !== "found" && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed p-3 text-base">
+          <span>{fill(labels.carry, { name: carryName })}</span>
+          <Button type="button" size="sm" variant="ghost" onClick={() => setCarry(null)}>
+            {labels.carryClear}
+          </Button>
+        </div>
+      )}
 
       {message && (
         <p role={message.kind === "error" ? "alert" : "status"} className={`text-base font-medium ${message.kind === "error" ? "text-red-600" : message.kind === "warn" ? "text-amber-700" : "text-green-700"}`}>
